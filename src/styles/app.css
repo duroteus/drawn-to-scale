@@ -1845,7 +1845,7 @@
   font-size: 13px;
 }
 
-/* ───────────── soluções e conta (só com Supabase) ───────────── */
+/* ───────────── soluções e conta (só com login) ───────────── */
 
 /* O modal de soluções usa a mesma folha do índice de pranchas. */
 .solutions {

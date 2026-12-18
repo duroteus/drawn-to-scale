@@ -1,0 +1,2339 @@
+import { createClerkClient } from "@clerk/backend";
+import { attachDatabasePool } from "@vercel/functions";
+import pg from "pg";
+// src/game/levels.ts
+/** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
+var CASE_IDS = ["encurtador"];
+/** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
+function p(kind, n, x, y, tag = "") {
+	return {
+		id: `${kind}-${n}`,
+		kind,
+		tag,
+		x,
+		y,
+		fixed: true
+	};
+}
+function w(from, to) {
+	return {
+		id: `${from}>${to}`,
+		from,
+		to
+	};
+}
+function design(nodes, wires) {
+	return {
+		nodes,
+		wires: wires.map(([a, b]) => w(a, b))
+	};
+}
+var USERS = "client-1";
+/** Poucos itens concentram quase todos os acessos ao cardápio. */
+var MENU = {
+	count: 40,
+	skew: 1.15
+};
+/** São sempre as mesmas dez fotos. */
+var PHOTOS = {
+	count: 10,
+	skew: .6
+};
+var LEVELS = [
+	{
+		id: "no-ar",
+		number: 1,
+		kind: "project",
+		tier: "tutorial",
+		seed: 11,
+		duration: 15,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [[0, 2]],
+			keys: MENU
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 15,
+			tone: "calm"
+		}],
+		requirements: [{
+			type: "success",
+			min: .99
+		}],
+		inventory: {
+			server: 1,
+			db: 1
+		},
+		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		id: "maquina-maior",
+		number: 2,
+		kind: "project",
+		tier: "tutorial",
+		seed: 17,
+		duration: 24,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [
+				[0, 2],
+				[4, 2],
+				[9, 6],
+				[24, 6]
+			],
+			keys: MENU
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 4,
+			tone: "calm"
+		}, {
+			from: 4,
+			to: 24,
+			tone: "peak"
+		}],
+		requirements: [{
+			type: "success",
+			min: .97
+		}, {
+			type: "budget",
+			max: 560
+		}],
+		inventory: {
+			lb: 1,
+			server: 2
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("server", 1, 480, 300, "A"),
+			p("db", 1, 920, 300)
+		], [[USERS, "server-1"], ["server-1", "db-1"]])
+	},
+	{
+		id: "saiu-no-jornal",
+		number: 3,
+		kind: "project",
+		tier: "junior",
+		seed: 23,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [
+				[0, 3],
+				[5, 3],
+				[11, 12],
+				[26, 12]
+			],
+			keys: MENU
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 5,
+			tone: "calm"
+		}, {
+			from: 5,
+			to: 26,
+			tone: "peak"
+		}],
+		requirements: [{
+			type: "success",
+			min: .97
+		}, {
+			type: "budget",
+			max: 900
+		}],
+		inventory: {
+			server: 3,
+			lb: 1
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("server", 1, 480, 300, "A"),
+			p("db", 1, 920, 300)
+		], [[USERS, "server-1"], ["server-1", "db-1"]])
+	},
+	{
+		id: "pane-as-seis",
+		number: 4,
+		kind: "project",
+		tier: "junior",
+		seed: 37,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [[0, 6]],
+			keys: MENU
+		}] },
+		events: [{
+			at: 10,
+			type: "crash",
+			target: {
+				kind: "server",
+				pick: "busiest"
+			}
+		}],
+		phases: [{
+			from: 0,
+			to: 10,
+			tone: "calm"
+		}, {
+			from: 10,
+			to: 26,
+			tone: "chaos"
+		}],
+		requirements: [{
+			type: "success",
+			min: .94
+		}, {
+			type: "budget",
+			max: 560
+		}],
+		inventory: { server: 2 },
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("lb", 1, 260, 300),
+			p("server", 1, 480, 220, "A"),
+			p("server", 2, 480, 380, "B"),
+			p("db", 1, 920, 300)
+		], [
+			[USERS, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["server-1", "db-1"],
+			["server-2", "db-1"]
+		])
+	},
+	{
+		id: "cardapio",
+		number: 5,
+		kind: "project",
+		tier: "pleno",
+		seed: 41,
+		duration: 28,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [
+				[0, 4],
+				[4, 4],
+				[12, 14],
+				[28, 14]
+			],
+			keys: MENU
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 4,
+			tone: "calm"
+		}, {
+			from: 4,
+			to: 28,
+			tone: "peak"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .97
+			},
+			{
+				type: "p95",
+				max: 2500
+			},
+			{
+				type: "budget",
+				max: 720
+			}
+		],
+		inventory: {
+			server: 2,
+			cache: 1
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("lb", 1, 260, 300),
+			p("server", 1, 480, 120, "A"),
+			p("server", 2, 480, 240, "B"),
+			p("server", 3, 480, 360, "C"),
+			p("server", 4, 480, 480, "D"),
+			p("db", 1, 920, 300)
+		], [
+			[USERS, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["lb-1", "server-3"],
+			["lb-1", "server-4"],
+			["server-1", "db-1"],
+			["server-2", "db-1"],
+			["server-3", "db-1"],
+			["server-4", "db-1"]
+		])
+	},
+	{
+		id: "nota-fiscal",
+		number: 6,
+		kind: "project",
+		tier: "pleno",
+		seed: 53,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [[0, 4]],
+			keys: MENU
+		}, {
+			kind: "job",
+			rate: [
+				[0, 0],
+				[6, 0],
+				[6, 2.5],
+				[14, 2.5],
+				[14, 0]
+			]
+		}] },
+		events: [],
+		phases: [
+			{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			},
+			{
+				from: 6,
+				to: 14,
+				tone: "peak"
+			},
+			{
+				from: 14,
+				to: 26,
+				tone: "calm"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .97
+			},
+			{
+				type: "jobs",
+				min: 1
+			},
+			{
+				type: "budget",
+				max: 640
+			}
+		],
+		inventory: {
+			queue: 1,
+			worker: 3
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 200),
+			p("lb", 1, 260, 200),
+			p("server", 1, 480, 120, "A"),
+			p("server", 2, 480, 280, "B"),
+			p("db", 1, 920, 200)
+		], [
+			[USERS, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["server-1", "db-1"],
+			["server-2", "db-1"]
+		])
+	},
+	{
+		id: "foto-de-pao",
+		number: 7,
+		kind: "project",
+		tier: "pleno",
+		seed: 67,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [[0, 4]],
+			keys: MENU
+		}, {
+			kind: "static",
+			rate: [
+				[0, 4],
+				[4, 4],
+				[10, 12],
+				[26, 12]
+			],
+			keys: PHOTOS
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 4,
+			tone: "calm"
+		}, {
+			from: 4,
+			to: 26,
+			tone: "peak"
+		}],
+		requirements: [{
+			type: "success",
+			min: .97
+		}, {
+			type: "budget",
+			max: 500
+		}],
+		inventory: {
+			cdn: 1,
+			server: 2
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 340),
+			p("lb", 1, 320, 340),
+			p("server", 1, 540, 260, "A"),
+			p("server", 2, 540, 420, "B"),
+			p("db", 1, 920, 340)
+		], [
+			[USERS, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["server-1", "db-1"],
+			["server-2", "db-1"]
+		])
+	},
+	{
+		id: "banco-tropecou",
+		number: 8,
+		kind: "project",
+		tier: "senior",
+		seed: 71,
+		duration: 28,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [[0, 5]],
+			keys: MENU
+		}, {
+			kind: "write",
+			rate: [[0, 1.5]]
+		}] },
+		events: [{
+			at: 12,
+			type: "crash",
+			target: { id: "db-1" }
+		}],
+		phases: [{
+			from: 0,
+			to: 12,
+			tone: "calm"
+		}, {
+			from: 12,
+			to: 28,
+			tone: "chaos"
+		}],
+		requirements: [{
+			type: "success",
+			min: .9
+		}, {
+			type: "budget",
+			max: 700
+		}],
+		inventory: { replica: 1 },
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("lb", 1, 260, 300),
+			p("server", 1, 480, 160, "A"),
+			p("server", 2, 480, 300, "B"),
+			p("server", 3, 480, 440, "C"),
+			p("db", 1, 920, 200)
+		], [
+			[USERS, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["lb-1", "server-3"],
+			["server-1", "db-1"],
+			["server-2", "db-1"],
+			["server-3", "db-1"]
+		])
+	},
+	{
+		id: "dia-das-maes",
+		number: 9,
+		kind: "project",
+		tier: "senior",
+		seed: 89,
+		duration: 32,
+		drain: 7,
+		traffic: { [USERS]: [
+			{
+				kind: "read",
+				rate: [
+					[0, 3],
+					[6, 3],
+					[14, 12],
+					[32, 12]
+				],
+				keys: MENU
+			},
+			{
+				kind: "static",
+				rate: [
+					[0, 3],
+					[6, 3],
+					[14, 10],
+					[32, 10]
+				],
+				keys: PHOTOS
+			},
+			{
+				kind: "write",
+				rate: [
+					[0, .5],
+					[6, .5],
+					[14, 1.5],
+					[32, 1.5]
+				]
+			},
+			{
+				kind: "job",
+				rate: [
+					[0, 0],
+					[8, 0],
+					[8, 2],
+					[18, 2],
+					[18, 0]
+				]
+			}
+		] },
+		events: [{
+			at: 18,
+			type: "crash",
+			target: {
+				kind: "server",
+				pick: "busiest"
+			}
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			},
+			{
+				from: 6,
+				to: 18,
+				tone: "peak"
+			},
+			{
+				from: 18,
+				to: 32,
+				tone: "chaos"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .97
+			},
+			{
+				type: "jobs",
+				min: 1
+			},
+			{
+				type: "budget",
+				max: 960
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 3,
+			cache: 1,
+			cdn: 1,
+			queue: 1,
+			worker: 3
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("server", 1, 480, 300, "A"),
+			p("db", 1, 920, 260)
+		], [[USERS, "server-1"], ["server-1", "db-1"]])
+	}
+];
+/**
+* O que toda etapa de entrevista tem: a folha começa só com os usuários, toda peça está
+* liberada (como num quadro branco) e as máquinas mudam de tamanho. Quem limita é o orçamento.
+*/
+var INTERVIEW = {
+	preset: design([p("client", 1, 40, 300)], []),
+	inventory: {
+		cdn: 1,
+		lb: 1,
+		server: 6,
+		cache: 1,
+		db: 1,
+		replica: 1,
+		queue: 1,
+		worker: 3
+	},
+	resize: true
+};
+/** Links encurtados: muitos links, e poucos concentram quase todos os acessos. */
+var LINKS = {
+	count: 300,
+	skew: 1.05
+};
+/** O link que viralizou: um só, aberto por todo mundo. */
+var VIRAL = {
+	count: 1,
+	skew: 0
+};
+var CASES = { encurtador: [
+	{
+		...INTERVIEW,
+		kind: "case",
+		case: "encurtador",
+		id: "encurtador-1",
+		number: 1,
+		seed: 101,
+		duration: 24,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [
+				[0, 2],
+				[4, 2],
+				[9, 6],
+				[24, 6]
+			],
+			keys: LINKS
+		}, {
+			kind: "write",
+			rate: [
+				[0, .2],
+				[4, .2],
+				[9, .6],
+				[24, .6]
+			]
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 4,
+			tone: "calm"
+		}, {
+			from: 4,
+			to: 24,
+			tone: "peak"
+		}],
+		requirements: [{
+			type: "success",
+			min: .99
+		}, {
+			type: "budget",
+			max: 560
+		}]
+	},
+	{
+		...INTERVIEW,
+		kind: "case",
+		case: "encurtador",
+		id: "encurtador-2",
+		number: 2,
+		seed: 103,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS]: [
+			{
+				kind: "read",
+				rate: [[0, 6]],
+				keys: LINKS
+			},
+			{
+				kind: "write",
+				rate: [[0, .6]]
+			},
+			{
+				kind: "read",
+				rate: [
+					[0, 0],
+					[6, 0],
+					[11, 7],
+					[26, 7]
+				],
+				keys: VIRAL
+			}
+		] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 6,
+			tone: "calm"
+		}, {
+			from: 6,
+			to: 26,
+			tone: "peak"
+		}],
+		requirements: [{
+			type: "success",
+			min: .99
+		}, {
+			type: "budget",
+			max: 640
+		}]
+	},
+	{
+		...INTERVIEW,
+		kind: "case",
+		case: "encurtador",
+		id: "encurtador-3",
+		number: 3,
+		seed: 107,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS]: [{
+			kind: "read",
+			rate: [[0, 6]],
+			keys: LINKS
+		}, {
+			kind: "write",
+			rate: [[0, .6]]
+		}] },
+		events: [{
+			at: 10,
+			type: "crash",
+			target: { id: "db-1" }
+		}],
+		phases: [{
+			from: 0,
+			to: 10,
+			tone: "calm"
+		}, {
+			from: 10,
+			to: 26,
+			tone: "chaos"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .95,
+				kinds: ["read"]
+			},
+			{
+				type: "success",
+				min: .75,
+				kinds: ["write"]
+			},
+			{
+				type: "budget",
+				max: 800
+			}
+		]
+	}
+] };
+/** Toda folha que se joga, das pranchas às etapas de entrevista. */
+var SHEETS = [...LEVELS, ...CASE_IDS.flatMap((id) => CASES[id])];
+function levelById(id) {
+	return SHEETS.find((l) => l.id === id) ?? LEVELS[0];
+}
+// src/engine/pieces.ts
+var base = {
+	slots: 1e400,
+	queue: 0,
+	work: 0,
+	staticMs: 0,
+	jobMs: 0,
+	readMs: 0,
+	writeMs: 0,
+	cap: 0
+};
+var SPECS = {
+	client: {
+		...base,
+		kind: "client",
+		cost: 0
+	},
+	cdn: {
+		...base,
+		kind: "cdn",
+		cost: 50,
+		work: 20,
+		cap: 64
+	},
+	lb: {
+		...base,
+		kind: "lb",
+		cost: 40
+	},
+	server: {
+		...base,
+		kind: "server",
+		cost: 100,
+		slots: 3,
+		queue: 3,
+		work: 150,
+		staticMs: 250,
+		jobMs: 2500
+	},
+	cache: {
+		...base,
+		kind: "cache",
+		cost: 60,
+		slots: 16,
+		queue: 16,
+		work: 20,
+		cap: 24
+	},
+	db: {
+		...base,
+		kind: "db",
+		cost: 200,
+		slots: 3,
+		queue: 3,
+		readMs: 300,
+		writeMs: 450
+	},
+	replica: {
+		...base,
+		kind: "replica",
+		cost: 160,
+		slots: 3,
+		queue: 3,
+		readMs: 300,
+		writeMs: 450
+	},
+	queue: {
+		...base,
+		kind: "queue",
+		cost: 30,
+		cap: 80
+	},
+	worker: {
+		...base,
+		kind: "worker",
+		cost: 80,
+		slots: 2,
+		jobMs: 2500
+	}
+};
+/** Tempos gerais do mundo, em ms. */
+var TIMING = {
+	/** Quanto o usuário espera antes de desistir. */
+	patience: 6e3,
+	/** Quanto os vizinhos demoram pra perceber que uma peça caiu (ou voltou). */
+	detect: 1e3,
+	/** Quanto a réplica demora pra assumir quando o banco principal cai. */
+	failover: 2500,
+	/** Espera antes de tentar de novo uma tarefa que falhou no worker. */
+	retry: 600,
+	/** Quantas tentativas uma tarefa tem no worker. */
+	attempts: 3,
+	/** Intervalo de amostragem do estado das peças. */
+	sample: 100
+};
+/** Tempo de viagem por um fio, em ms. Depende só dos tipos das pontas, não do desenho. */
+function hopMs(from, to) {
+	if (to === "cdn") return 120;
+	if (to === "cache") return 100;
+	if (from === "client" || from === "cdn") return 300;
+	return 200;
+}
+/** Quem pode chamar quem. A direção do fio sai daqui: nunca existem os dois sentidos. */
+var CAN_CALL = {
+	client: [
+		"cdn",
+		"lb",
+		"server"
+	],
+	cdn: ["lb", "server"],
+	lb: ["server"],
+	server: [
+		"cache",
+		"db",
+		"replica",
+		"queue"
+	],
+	cache: [],
+	db: ["replica"],
+	replica: [],
+	queue: ["worker"],
+	worker: ["db"]
+};
+/** Os tamanhos, do menor pro maior. Cada degrau dobra as vagas e a sala de espera. */
+var SIZES = [
+	1,
+	2,
+	4
+];
+/** As peças que existem em mais de um tamanho: as máquinas que atendem com vagas. */
+var SIZABLE = [
+	"server",
+	"db",
+	"replica"
+];
+/**
+* Custo por mês de cada tamanho, na ordem de SIZES (o primeiro é o de SPECS). Sobe mais
+* rápido que as vagas: a máquina com o dobro de vagas custa mais que duas pequenas, e a
+* grande custa mais que quatro. É o preço de não precisar mexer no desenho.
+*/
+var SIZE_COSTS = {
+	server: [
+		100,
+		220,
+		500
+	],
+	db: [
+		200,
+		440,
+		1e3
+	],
+	replica: [
+		160,
+		350,
+		800
+	]
+};
+var sizeOf = (node) => node.size ?? 1;
+function canResize(kind) {
+	return SIZABLE.includes(kind);
+}
+/** Custo por mês de um tipo de peça num tamanho. */
+function costAt(kind, size) {
+	return SIZE_COSTS[kind]?.[SIZES.indexOf(size)] ?? SPECS[kind].cost;
+}
+/** Os números de uma peça no tamanho dela. */
+function specOf(node) {
+	const base = SPECS[node.kind];
+	const size = sizeOf(node);
+	if (size === 1 || !canResize(node.kind)) return base;
+	return {
+		...base,
+		slots: base.slots * size,
+		queue: base.queue * size,
+		cost: costAt(node.kind, size)
+	};
+}
+// src/engine/design.ts
+/** Tamanho lógico da folha de desenho e das peças, em unidades do desenho. */
+var SHEET = {
+	w: 1100,
+	h: 580,
+	grid: 20
+};
+/** A peça na folha: uma miniatura em pé com o nome embaixo. */
+var PIECE = {
+	w: 120,
+	h: 100
+};
+/**
+* Decide se duas peças podem ser ligadas e em que sentido. O jogador arrasta de
+* qualquer uma pra outra: o sentido certo sai dos tipos das peças.
+*/
+function resolveWire(design, aId, bId) {
+	if (aId === bId) return {
+		ok: false,
+		why: { code: "self" }
+	};
+	const a = design.nodes.find((n) => n.id === aId);
+	const b = design.nodes.find((n) => n.id === bId);
+	if (!a || !b) return {
+		ok: false,
+		why: { code: "missing" }
+	};
+	let from;
+	let to;
+	if (CAN_CALL[a.kind].includes(b.kind)) [from, to] = [a, b];
+	else if (CAN_CALL[b.kind].includes(a.kind)) [from, to] = [b, a];
+	else return {
+		ok: false,
+		why: {
+			code: "pair",
+			a: a.kind,
+			b: b.kind
+		}
+	};
+	if (design.wires.some((w) => w.from === from.id && w.to === to.id)) return {
+		ok: false,
+		why: { code: "duplicate" }
+	};
+	if (from.kind === "client") {
+		const old = design.wires.find((w) => w.from === from.id);
+		if (old) return {
+			ok: true,
+			from: from.id,
+			to: to.id,
+			replaces: old.id,
+			movedFrom: old.to
+		};
+	}
+	if (to.kind === "replica" && from.kind === "db") {
+		const feeds = (w) => w.to === to.id && design.nodes.find((n) => n.id === w.from)?.kind === "db";
+		if (design.wires.some(feeds)) return {
+			ok: false,
+			why: { code: "replica-fed" }
+		};
+	}
+	if (to.kind === "worker" && design.wires.some((w) => w.to === to.id)) return {
+		ok: false,
+		why: { code: "worker-fed" }
+	};
+	return {
+		ok: true,
+		from: from.id,
+		to: to.id
+	};
+}
+function snap(v) {
+	return Math.round(v / SHEET.grid) * SHEET.grid;
+}
+/** Mantém a peça inteira dentro da folha, alinhada à grade. */
+function clampToSheet(x, y) {
+	return {
+		x: Math.max(0, Math.min(SHEET.w - PIECE.w, snap(x))),
+		y: Math.max(0, Math.min(SHEET.h - PIECE.h, snap(y)))
+	};
+}
+/** Quantas peças de cada tipo o jogador acrescentou (as que vieram na prancha não contam). */
+function addedCount(design, kind) {
+	return design.nodes.filter((n) => n.kind === kind && !n.fixed).length;
+}
+function addWire(design, aId, bId) {
+	const verdict = resolveWire(design, aId, bId);
+	if (!verdict.ok) return {
+		design,
+		verdict
+	};
+	const wires = design.wires.filter((w) => w.id !== verdict.replaces);
+	wires.push({
+		id: `${verdict.from}>${verdict.to}`,
+		from: verdict.from,
+		to: verdict.to
+	});
+	return {
+		design: {
+			nodes: design.nodes,
+			wires
+		},
+		verdict
+	};
+}
+/** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
+function savedSize(n, kind, level) {
+	if (n.size === void 0 || n.size === 1) return 1;
+	if (!SIZES.includes(n.size) || !canResize(kind) || !level.resize) return null;
+	return n.size;
+}
+/**
+* A marca de uma peça guardada. Antes de o jogo ter mais de um idioma, a peça guardava
+* o nome já escrito ("Servidor A", "Banco 2"): a marca é o que vem depois do tipo.
+*/
+function tagOf(n) {
+	if (typeof n.tag === "string") return /^([A-Z]|\d{1,3})?$/.test(n.tag) ? n.tag : null;
+	if (typeof n.name === "string") return / ([A-Z]|\d{1,3})$/.exec(n.name)?.[1] ?? "";
+	return null;
+}
+/**
+* Confere um desenho guardado no navegador contra a prancha atual. Se algo não bate
+* (a prancha mudou, o dado está corrompido), volta pro desenho original da prancha.
+*/
+function restore(saved, level) {
+	const preset = structuredClone(level.preset);
+	if (!saved || typeof saved !== "object") return preset;
+	const d = saved;
+	if (!Array.isArray(d.nodes) || !Array.isArray(d.wires)) return preset;
+	const nodes = [];
+	const ids = /* @__PURE__ */ new Set();
+	for (const n of d.nodes) {
+		if (!n || typeof n.id !== "string" || typeof n.kind !== "string" || !Object.hasOwn(SPECS, n.kind) || ids.has(n.id)) return preset;
+		if (typeof n.x !== "number" || typeof n.y !== "number") return preset;
+		const tag = tagOf(n);
+		const size = savedSize(n, n.kind, level);
+		if (tag === null || size === null) return preset;
+		ids.add(n.id);
+		const original = level.preset.nodes.find((p) => p.id === n.id);
+		if (n.fixed ? !original || original.kind !== n.kind : original) return preset;
+		const node = {
+			id: n.id,
+			kind: n.kind,
+			tag: original ? original.tag : tag,
+			...clampToSheet(n.x, n.y)
+		};
+		if (size !== 1) node.size = size;
+		if (original) node.fixed = true;
+		nodes.push(node);
+	}
+	if (level.preset.nodes.some((p) => !ids.has(p.id))) return preset;
+	let clean = {
+		nodes,
+		wires: []
+	};
+	for (const kind of Object.keys(SPECS)) if (addedCount(clean, kind) > (level.inventory[kind] ?? 0)) return preset;
+	for (const w of d.wires) {
+		if (!w || typeof w.from !== "string" || typeof w.to !== "string" || !ids.has(w.from) || !ids.has(w.to)) return preset;
+		const from = nodes.find((n) => n.id === w.from);
+		const to = nodes.find((n) => n.id === w.to);
+		if (!CAN_CALL[from.kind].includes(to.kind)) return preset;
+		const next = addWire(clean, w.from, w.to);
+		if (next.verdict.ok) clean = next.design;
+	}
+	return clean;
+}
+// src/engine/rng.ts
+/** Gerador pseudoaleatório com semente: o mesmo ensaio dá sempre o mesmo resultado. */
+function mulberry32(seed) {
+	let a = seed >>> 0;
+	return () => {
+		a = a + 0x6d2b79f5 >>> 0;
+		let t = a;
+		t = Math.imul(t ^ t >>> 15, t | 1);
+		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+}
+/**
+* Sorteia itens de 0 a count-1 com popularidade desigual (Zipf):
+* poucos itens concentram a maior parte dos acessos. skew 0 = todos iguais.
+*/
+function zipfSampler(count, skew) {
+	const cum = [];
+	let sum = 0;
+	for (let i = 0; i < count; i++) {
+		sum += 1 / Math.pow(i + 1, skew);
+		cum.push(sum);
+	}
+	return (rng) => {
+		const x = rng() * sum;
+		let lo = 0;
+		let hi = count - 1;
+		while (lo < hi) {
+			const mid = lo + hi >> 1;
+			if (cum[mid] < x) lo = mid + 1;
+			else hi = mid;
+		}
+		return lo;
+	};
+}
+// src/engine/simulate.ts
+var OK = { ok: true };
+var noop = () => {};
+/** Agenda de eventos: fila de prioridade por tempo; empates saem na ordem em que entraram. */
+var Agenda = class {
+	now = 0;
+	heap = [];
+	seq = 0;
+	at(t, fn) {
+		const ev = {
+			t: t < this.now ? this.now : t,
+			seq: this.seq++,
+			fn
+		};
+		const h = this.heap;
+		let i = h.length;
+		h.push(ev);
+		while (i > 0) {
+			const p = i - 1 >> 1;
+			if (before(h[p], ev)) break;
+			h[i] = h[p];
+			i = p;
+		}
+		h[i] = ev;
+	}
+	after(ms, fn) {
+		this.at(this.now + ms, fn);
+	}
+	run(until) {
+		const h = this.heap;
+		while (h.length && h[0].t <= until) {
+			const top = h[0];
+			const last = h.pop();
+			if (h.length) {
+				let i = 0;
+				for (;;) {
+					let c = 2 * i + 1;
+					if (c >= h.length) break;
+					if (c + 1 < h.length && before(h[c + 1], h[c])) c++;
+					if (before(last, h[c])) break;
+					h[i] = h[c];
+					i = c;
+				}
+				h[i] = last;
+			}
+			this.now = top.t;
+			top.fn();
+		}
+		this.now = until;
+	}
+};
+function before(a, b) {
+	return a.t < b.t || a.t === b.t && a.seq < b.seq;
+}
+function rateAt(points, s) {
+	if (!points.length) return 0;
+	if (s <= points[0][0]) return points[0][1];
+	for (let i = 1; i < points.length; i++) {
+		const [t1, r1] = points[i];
+		if (s <= t1) {
+			const [t0, r0] = points[i - 1];
+			return t1 === t0 ? r1 : r0 + (r1 - r0) * (s - t0) / (t1 - t0);
+		}
+	}
+	return points[points.length - 1][1];
+}
+/**
+* Gera os pedidos da prancha. Depende só da prancha (nunca do desenho), então todo
+* projeto enfrenta exatamente o mesmo tráfego. Os intervalos têm um pouco de
+* irregularidade, mas sem rajadas aleatórias: os limites ficam nítidos.
+*/
+function arrivals(level) {
+	const rng = mulberry32(level.seed);
+	const out = [];
+	const step = 10;
+	for (const client of Object.keys(level.traffic).sort()) for (const s of level.traffic[client]) {
+		const pick = s.keys ? zipfSampler(s.keys.count, s.keys.skew) : null;
+		let acc = 0;
+		let next = .3 + rng() * .7;
+		for (let t = 0; t < level.duration * 1e3; t += step) {
+			acc += rateAt(s.rate, t / 1e3) * step / 1e3;
+			while (acc >= next) {
+				out.push({
+					t,
+					client,
+					kind: s.kind,
+					key: pick ? pick(rng) : 0
+				});
+				next += .6 + rng() * .8;
+			}
+		}
+	}
+	out.sort((a, b) => a.t - b.t);
+	return out;
+}
+function emptyStats() {
+	return {
+		received: 0,
+		done: 0,
+		rejected: 0,
+		lost: 0,
+		hits: 0,
+		misses: 0,
+		peakQueue: 0
+	};
+}
+function simulate(design, level) {
+	const ag = new Agenda();
+	const trafficEnd = level.duration * 1e3;
+	const end = trafficEnd + Math.max(level.drain * 1e3, TIMING.patience + 500);
+	const n = design.nodes.length;
+	const hops = [];
+	const fx = [];
+	const events = [];
+	const reqs = [];
+	const noted = /* @__PURE__ */ new Set();
+	const rts = design.nodes.map((node, i) => ({
+		i,
+		node,
+		kind: node.kind,
+		spec: specOf(node),
+		out: [],
+		inn: [],
+		up: true,
+		visibleUp: true,
+		epoch: 0,
+		busy: 0,
+		waiting: [],
+		active: /* @__PURE__ */ new Set(),
+		rr: 0,
+		rrRead: 0,
+		store: /* @__PURE__ */ new Map(),
+		msgs: [],
+		jobs: /* @__PURE__ */ new Set(),
+		linked: false,
+		promoted: false,
+		stats: emptyStats()
+	}));
+	const byId = /* @__PURE__ */ new Map();
+	for (const r of rts) byId.set(r.node.id, r);
+	design.wires.forEach((w, wire) => {
+		const a = byId.get(w.from);
+		const b = byId.get(w.to);
+		if (!a || !b || a === b) return;
+		a.out.push({
+			to: b,
+			wire
+		});
+		b.inn.push(a);
+	});
+	for (const r of rts) r.linked = r.kind === "replica" && r.inn.some((p) => p.kind === "db");
+	function emit(tone, body) {
+		events.push({
+			t: ag.now,
+			tone,
+			...body
+		});
+	}
+	/** Narra só a primeira vez que algo acontece (senão vira ruído). */
+	function once(key, tone, body) {
+		if (noted.has(key)) return;
+		noted.add(key);
+		emit(tone, body);
+	}
+	function call(from, o, msg, req, cb) {
+		const d = hopMs(from.kind, o.to.kind);
+		hops.push({
+			wire: o.wire,
+			dir: 1,
+			t0: ag.now,
+			t1: ag.now + d,
+			req: req.id,
+			kind: req.kind,
+			shape: msg === "req" ? "req" : "sub"
+		});
+		const ctx = {
+			req,
+			msg,
+			from,
+			to: o.to,
+			wire: o.wire,
+			cb,
+			dead: false,
+			replied: false
+		};
+		ag.after(d, () => receive(ctx));
+	}
+	function reply(ctx, r) {
+		if (ctx.replied) return;
+		ctx.replied = true;
+		const d = hopMs(ctx.from.kind, ctx.to.kind);
+		const shape = !r.ok ? "err" : ctx.msg === "get" && !r.hit ? "miss" : "ok";
+		hops.push({
+			wire: ctx.wire,
+			dir: -1,
+			t0: ag.now,
+			t1: ag.now + d,
+			req: ctx.req.id,
+			kind: ctx.req.kind,
+			shape
+		});
+		ag.after(d, () => ctx.cb(r));
+	}
+	/** Aviso de mão única: não espera resposta (gravar no cache, replicar pro banco reserva). */
+	function send(from, o, req, onArrive) {
+		const d = hopMs(from.kind, o.to.kind);
+		hops.push({
+			wire: o.wire,
+			dir: 1,
+			t0: ag.now,
+			t1: ag.now + d,
+			req: req.id,
+			kind: req.kind,
+			shape: "aux"
+		});
+		ag.after(d, onArrive);
+	}
+	/** Registra que `node` não conseguiu atender, e devolve o erro pra quem chamou. */
+	function fail(node, reason, type = "reject") {
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type
+		});
+		once(`fail:${reason}:${node.i}`, "bad", {
+			code: "fail",
+			reason,
+			node: node.i
+		});
+		return {
+			ok: false,
+			reason,
+			at: node.i
+		};
+	}
+	function refuse(ctx, reason, type = "reject") {
+		reply(ctx, fail(ctx.to, reason, type));
+	}
+	function receive(ctx) {
+		const node = ctx.to;
+		ctx.req.where = node.i;
+		if (!node.up) {
+			node.stats.lost++;
+			return refuse(ctx, "down", "lost");
+		}
+		node.stats.received++;
+		switch (node.kind) {
+			case "lb": return lbRecv(node, ctx);
+			case "cdn": return cdnRecv(node, ctx);
+			case "server": return admit(node, ctx, () => serverRun(node, ctx));
+			case "cache": return admit(node, ctx, () => cacheRun(node, ctx));
+			case "db":
+			case "replica": return dbRecv(node, ctx);
+			case "queue": return queueRecv(node, ctx);
+			default: return refuse(ctx, "no-handler");
+		}
+	}
+	function admit(node, ctx, run) {
+		if (node.busy < node.spec.slots) {
+			node.busy++;
+			node.active.add(ctx);
+			run();
+		} else if (node.waiting.length < node.spec.queue) {
+			node.waiting.push({
+				ctx,
+				run
+			});
+			if (node.waiting.length > node.stats.peakQueue) node.stats.peakQueue = node.waiting.length;
+		} else {
+			node.stats.rejected++;
+			refuse(ctx, "overload");
+		}
+	}
+	function finish(node, ctx, r) {
+		if (ctx.dead) return;
+		node.active.delete(ctx);
+		node.busy--;
+		node.stats.done++;
+		reply(ctx, r);
+		const next = node.waiting.shift();
+		if (next) {
+			node.busy++;
+			node.active.add(next.ctx);
+			next.run();
+		}
+	}
+	function pick(node, kind) {
+		return node.out.find((o) => o.to.kind === kind && o.to.visibleUp);
+	}
+	/**
+	* A ordem do rodízio: cada vizinho entra tantas vezes quanto o tamanho dele, intercalado
+	* (P, M → P, M, M). Com todos do mesmo tamanho é a própria lista, na ordem dos fios.
+	*/
+	function rotation(outs) {
+		let most = 1;
+		for (const o of outs) most = Math.max(most, sizeOf(o.to.node));
+		if (most === 1) return outs;
+		const order = [];
+		for (let k = 0; k < most; k++) for (const o of outs) if (sizeOf(o.to.node) > k) order.push(o);
+		return order;
+	}
+	function isData(o) {
+		return o.to.kind === "db" || o.to.kind === "replica";
+	}
+	/** Leituras se revezam entre o banco principal e as réplicas. */
+	function pickRead(node) {
+		const c = rotation(node.out.filter((o) => isData(o) && o.to.visibleUp));
+		return c.length ? c[node.rrRead++ % c.length] : void 0;
+	}
+	/** Escritas vão só pro principal (ou pra réplica que assumiu o lugar dele). */
+	function pickPrimary(node) {
+		return pick(node, "db") ?? node.out.find((o) => o.to.kind === "replica" && o.to.promoted && o.to.visibleUp);
+	}
+	function noData(node) {
+		return fail(node, node.out.some(isData) ? "db-down" : node.kind === "worker" ? "worker-no-db" : "no-db");
+	}
+	function serverRun(node, ctx) {
+		const req = ctx.req;
+		ag.after(node.spec.work, () => {
+			if (ctx.dead) return;
+			if (req.kind === "static") ag.after(node.spec.staticMs, () => finish(node, ctx, OK));
+			else if (req.kind === "read") readData(node, ctx, (r) => finish(node, ctx, r));
+			else if (req.kind === "write") writeData(node, req, (r) => finish(node, ctx, r));
+			else {
+				const q = pick(node, "queue");
+				if (q) call(node, q, "enqueue", req, (r) => finish(node, ctx, r));
+				else ag.after(node.spec.jobMs, () => {
+					if (ctx.dead) return;
+					writeData(node, req, (r) => {
+						if (r.ok && !ctx.dead) req.jobDone = ag.now;
+						finish(node, ctx, r);
+					});
+				});
+			}
+		});
+	}
+	function readData(node, ctx, done) {
+		const req = ctx.req;
+		const cache = pick(node, "cache");
+		const fromDb = (fill) => {
+			const src = pickRead(node);
+			if (!src) return done(noData(node));
+			call(node, src, "read", req, (r) => {
+				if (ctx.dead) return;
+				if (r.ok && fill && fill.to.up) send(node, fill, req, () => put(fill.to, req.key));
+				done(r);
+			});
+		};
+		if (!cache) return fromDb(void 0);
+		call(node, cache, "get", req, (r) => {
+			if (ctx.dead) return;
+			if (r.ok && r.hit) return done(r);
+			fromDb(r.ok ? cache : void 0);
+		});
+	}
+	function writeData(node, req, done) {
+		const primary = pickPrimary(node);
+		if (!primary) return done(noData(node));
+		call(node, primary, "write", req, done);
+	}
+	function dbRecv(node, ctx) {
+		const write = ctx.msg === "write";
+		if (node.kind === "replica" && !node.promoted) {
+			if (write) return refuse(ctx, "replica-readonly");
+			if (!node.linked) return refuse(ctx, "replica-empty");
+		}
+		admit(node, ctx, () => {
+			ag.after(write ? node.spec.writeMs : node.spec.readMs, () => {
+				if (ctx.dead) return;
+				if (write) {
+					for (const o of node.out) if (o.to.kind === "replica" && o.to.up) send(node, o, ctx.req, noop);
+				}
+				finish(node, ctx, OK);
+			});
+		});
+	}
+	function put(node, key) {
+		if (!node.up) return;
+		node.store.delete(key);
+		node.store.set(key, true);
+		if (node.store.size > node.spec.cap) node.store.delete(node.store.keys().next().value);
+	}
+	function lookup(node, key) {
+		const hit = node.store.has(key);
+		if (hit) {
+			node.store.delete(key);
+			node.store.set(key, true);
+			node.stats.hits++;
+		} else node.stats.misses++;
+		const total = node.stats.hits + node.stats.misses;
+		if (total >= 20 && node.stats.hits / total >= .5) once(`warm:${node.i}`, "good", {
+			code: "cache-warm",
+			node: node.i
+		});
+		return hit;
+	}
+	function cacheRun(node, ctx) {
+		ag.after(node.spec.work, () => {
+			if (ctx.dead) return;
+			finish(node, ctx, {
+				ok: true,
+				hit: lookup(node, ctx.req.key)
+			});
+		});
+	}
+	function cdnRecv(node, ctx) {
+		const req = ctx.req;
+		node.active.add(ctx);
+		const done = (r) => {
+			if (ctx.dead) return;
+			node.active.delete(ctx);
+			node.stats.done++;
+			reply(ctx, r);
+		};
+		const relay = (keep) => {
+			const origin = node.out.find((o) => (o.to.kind === "lb" || o.to.kind === "server") && o.to.visibleUp);
+			if (!origin) return done(fail(node, "cdn-no-origin"));
+			call(node, origin, "req", req, (r) => {
+				if (ctx.dead) return;
+				if (r.ok && keep) put(node, req.key);
+				done(r);
+			});
+		};
+		if (req.kind !== "static") return relay(false);
+		ag.after(node.spec.work, () => {
+			if (ctx.dead) return;
+			if (lookup(node, req.key)) done({
+				ok: true,
+				hit: true
+			});
+			else relay(true);
+		});
+	}
+	function lbRecv(node, ctx) {
+		const servers = node.out.filter((o) => o.to.kind === "server");
+		const alive = servers.filter((o) => o.to.visibleUp);
+		if (!alive.length) return refuse(ctx, servers.length ? "lb-no-healthy" : "lb-empty");
+		node.active.add(ctx);
+		const order = rotation(alive);
+		call(node, order[node.rr++ % order.length], "req", ctx.req, (r) => {
+			if (ctx.dead) return;
+			node.active.delete(ctx);
+			node.stats.done++;
+			reply(ctx, r);
+		});
+	}
+	function queueRecv(node, ctx) {
+		if (node.msgs.length >= node.spec.cap) {
+			node.stats.rejected++;
+			return refuse(ctx, "queue-full");
+		}
+		node.msgs.push({
+			req: ctx.req,
+			attempts: 0,
+			queue: node
+		});
+		ctx.req.jobAt = node.i;
+		if (node.msgs.length > node.stats.peakQueue) node.stats.peakQueue = node.msgs.length;
+		if (node.msgs.length >= 6) once(`backlog:${node.i}`, "info", {
+			code: "backlog",
+			node: node.i,
+			depth: node.msgs.length
+		});
+		node.stats.done++;
+		reply(ctx, OK);
+		pump(node);
+	}
+	/** Entrega mensagens pros workers que têm vaga, revezando entre eles. */
+	function pump(q) {
+		if (!q.up) return;
+		const workers = q.out.filter((o) => o.to.kind === "worker");
+		let moved = workers.length > 0;
+		while (q.msgs.length && moved) {
+			moved = false;
+			for (let k = 0; k < workers.length; k++) {
+				const o = workers[(q.rr + k) % workers.length];
+				if (o.to.up && o.to.busy < o.to.spec.slots) {
+					q.rr = (q.rr + k + 1) % workers.length;
+					o.to.busy++;
+					deliver(q, o, q.msgs.shift());
+					moved = true;
+					break;
+				}
+			}
+		}
+	}
+	function requeue(m) {
+		m.req.jobAt = m.queue.i;
+		m.queue.msgs.unshift(m);
+		pump(m.queue);
+	}
+	function deliver(q, o, m) {
+		const w = o.to;
+		const epoch = w.epoch;
+		const d = hopMs(q.kind, w.kind);
+		hops.push({
+			wire: o.wire,
+			dir: 1,
+			t0: ag.now,
+			t1: ag.now + d,
+			req: m.req.id,
+			kind: m.req.kind,
+			shape: "req"
+		});
+		ag.after(d, () => {
+			if (w.epoch !== epoch) return requeue(m);
+			m.req.jobAt = w.i;
+			w.jobs.add(m);
+			w.stats.received++;
+			const settle = (r) => {
+				if (w.epoch !== epoch || !w.jobs.has(m)) return;
+				w.jobs.delete(m);
+				w.busy--;
+				if (r.ok) {
+					m.req.jobDone = ag.now;
+					w.stats.done++;
+					hops.push({
+						wire: o.wire,
+						dir: -1,
+						t0: ag.now,
+						t1: ag.now + d,
+						req: m.req.id,
+						kind: m.req.kind,
+						shape: "ok"
+					});
+					const idle = q.out.every((x) => x.to.kind !== "worker" || x.to.busy === 0);
+					if (!q.msgs.length && idle && noted.has(`backlog:${q.i}`)) once(`drained:${q.i}`, "good", {
+						code: "drained",
+						node: q.i
+					});
+				} else if (++m.attempts >= TIMING.attempts) {
+					m.req.jobFail = r.reason;
+					m.req.jobAt = r.at;
+					w.stats.rejected++;
+				} else ag.after(TIMING.retry, () => requeue(m));
+				pump(q);
+			};
+			ag.after(w.spec.jobMs, () => {
+				if (w.epoch !== epoch || !w.jobs.has(m)) return;
+				const primary = pickPrimary(w);
+				if (!primary) return settle(noData(w));
+				call(w, primary, "write", m.req, settle);
+			});
+		});
+	}
+	function crash(node) {
+		if (!node.up) return;
+		node.up = false;
+		const epoch = ++node.epoch;
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type: "crash"
+		});
+		emit("bad", {
+			code: "crash",
+			node: node.i
+		});
+		const dropped = [...node.active, ...node.waiting.map((w) => w.ctx)];
+		node.active.clear();
+		node.waiting = [];
+		node.busy = 0;
+		node.store.clear();
+		node.stats.lost += dropped.length;
+		for (const ctx of dropped) {
+			ctx.dead = true;
+			reply(ctx, {
+				ok: false,
+				reason: "down",
+				at: node.i
+			});
+		}
+		const orphans = [...node.jobs];
+		node.jobs.clear();
+		for (const m of orphans) requeue(m);
+		ag.after(TIMING.detect, () => {
+			if (node.epoch !== epoch) return;
+			node.visibleUp = false;
+			const by = node.inn.filter((p) => p.kind !== "client" && p.kind !== "db").map((p) => p.i);
+			if (by.length) emit("info", {
+				code: "detected",
+				node: node.i,
+				by
+			});
+		});
+		if (node.kind === "db") {
+			const heir = node.out.map((o) => o.to).find((r) => r.kind === "replica" && r.up);
+			if (heir) ag.after(TIMING.failover, () => {
+				if (node.up || !heir.up) return;
+				heir.promoted = true;
+				emit("good", {
+					code: "promoted",
+					node: heir.i,
+					from: node.i
+				});
+			});
+		}
+	}
+	function recover(node) {
+		if (node.up) return;
+		node.up = true;
+		const epoch = ++node.epoch;
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type: "recover"
+		});
+		emit("good", {
+			code: "recover",
+			node: node.i
+		});
+		ag.after(TIMING.detect, () => {
+			if (node.epoch === epoch) node.visibleUp = true;
+		});
+		if (node.kind === "worker") {
+			for (const p of node.inn) if (p.kind === "queue") pump(p);
+		}
+	}
+	function resolve(target) {
+		if ("id" in target) return byId.get(target.id);
+		const c = rts.filter((r) => r.kind === target.kind && r.up);
+		if (!c.length) return void 0;
+		if (target.pick === "first") return c[0];
+		return c.reduce((a, b) => b.stats.received > a.stats.received ? b : a);
+	}
+	function settle(req, r) {
+		req.t1 = ag.now;
+		if (r.ok) {
+			req.ok = true;
+			once("first-ok", "good", { code: "first-ok" });
+		} else {
+			req.reason = r.reason;
+			req.at = r.at;
+		}
+	}
+	function fire(a) {
+		const client = byId.get(a.client);
+		if (!client) return;
+		const req = {
+			id: reqs.length,
+			kind: a.kind,
+			client: client.i,
+			key: a.key,
+			t0: ag.now,
+			t1: -1,
+			ok: false,
+			where: client.i
+		};
+		reqs.push(req);
+		client.stats.received++;
+		const entry = client.out[0];
+		if (!entry) return settle(req, fail(client, "no-entry"));
+		ag.after(TIMING.patience, () => {
+			if (req.t1 >= 0) return;
+			fx.push({
+				t: ag.now,
+				node: client.i,
+				type: "timeout"
+			});
+			once(`fail:timeout:${req.where}`, "bad", {
+				code: "fail",
+				reason: "timeout",
+				node: req.where
+			});
+			settle(req, {
+				ok: false,
+				reason: "timeout",
+				at: req.where
+			});
+		});
+		call(client, entry, "req", req, (r) => {
+			if (req.t1 < 0) settle(req, r);
+		});
+	}
+	const count = Math.floor(end / TIMING.sample) + 1;
+	const frames = {
+		dt: TIMING.sample,
+		count,
+		n,
+		busy: new Uint16Array(count * n),
+		queue: new Uint16Array(count * n),
+		up: new Uint8Array(count * n),
+		aux: new Float32Array(count * n)
+	};
+	function sample(f) {
+		for (const r of rts) {
+			const k = f * n + r.i;
+			frames.busy[k] = r.busy;
+			frames.queue[k] = r.kind === "queue" ? r.msgs.length : r.waiting.length;
+			frames.up[k] = r.up ? 1 : 0;
+			const looked = r.stats.hits + r.stats.misses;
+			frames.aux[k] = r.kind === "replica" ? r.promoted ? 1 : 0 : looked ? r.stats.hits / looked : -1;
+		}
+	}
+	level.phases.forEach((p, index) => {
+		ag.at(p.from * 1e3, () => emit(p.tone === "calm" ? "info" : "warn", {
+			code: "phase",
+			index
+		}));
+	});
+	for (const ev of level.events) ag.at(ev.at * 1e3, () => {
+		const target = resolve(ev.target);
+		if (!target) return;
+		crash(target);
+		if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1e3, () => recover(target));
+	});
+	ag.at(trafficEnd, () => emit("info", { code: "traffic-end" }));
+	for (const a of arrivals(level)) ag.at(a.t, () => fire(a));
+	for (let f = 0; f < count; f++) ag.at(f * TIMING.sample, () => ag.after(0, () => sample(f)));
+	ag.run(end);
+	for (const req of reqs) {
+		if (req.t1 < 0) settle(req, {
+			ok: false,
+			reason: "timeout",
+			at: req.where
+		});
+		if (req.kind === "job" && req.ok && req.jobDone == null && !req.jobFail) req.jobFail = "job-stuck";
+	}
+	let maxHop = 0;
+	let quiet = trafficEnd;
+	for (const h of hops) {
+		if (h.t1 - h.t0 > maxHop) maxHop = h.t1 - h.t0;
+		if (h.t1 > quiet) quiet = h.t1;
+	}
+	for (const req of reqs) if (req.t1 > quiet) quiet = req.t1;
+	quiet = Math.min(quiet, end);
+	return {
+		end,
+		trafficEnd,
+		quiet,
+		hops,
+		maxHop,
+		fx,
+		events,
+		reqs,
+		stats: rts.map((r) => r.stats),
+		frames
+	};
+}
+// src/engine/evaluate.ts
+function costOf(design) {
+	let total = 0;
+	for (const node of design.nodes) total += specOf(node).cost;
+	return total;
+}
+function matches(req, kinds) {
+	return !kinds || kinds.includes(req.kind);
+}
+/** p95 pelo método do posto mais próximo, sobre uma lista já ordenada. */
+function p95(sorted) {
+	if (!sorted.length) return NaN;
+	return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * .95) - 1)];
+}
+function insertSorted(list, v) {
+	let lo = 0;
+	let hi = list.length;
+	while (lo < hi) {
+		const mid = lo + hi >> 1;
+		if (list[mid] < v) lo = mid + 1;
+		else hi = mid;
+	}
+	list.splice(lo, 0, v);
+}
+/**
+* Mede um requisito e também a evolução dele quadro a quadro, pra interface
+* mostrar o medidor subindo ou caindo durante o ensaio.
+*/
+function check(req, run, cost) {
+	const { frames } = run;
+	const series = new Float32Array(frames.count);
+	if (req.type === "budget") {
+		series.fill(cost);
+		return {
+			req,
+			value: cost,
+			pass: cost <= req.max,
+			series
+		};
+	}
+	if (req.type === "jobs") {
+		const jobs = run.reqs.filter((r) => r.kind === "job");
+		const accepted = jobs.filter((r) => r.ok);
+		const done = accepted.filter((r) => r.jobDone != null).sort((a, b) => a.jobDone - b.jobDone);
+		const none = jobs.length ? 0 : 1;
+		let i = 0;
+		for (let f = 0; f < frames.count; f++) {
+			const t = f * frames.dt;
+			while (i < done.length && done[i].jobDone <= t) i++;
+			series[f] = accepted.length ? i / accepted.length : none;
+		}
+		const value = accepted.length ? done.length / accepted.length : none;
+		return {
+			req,
+			value,
+			pass: value >= req.min,
+			series
+		};
+	}
+	const pool = run.reqs.filter((r) => matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1);
+	if (req.type === "success") {
+		let i = 0;
+		let ok = 0;
+		for (let f = 0; f < frames.count; f++) {
+			const t = f * frames.dt;
+			while (i < pool.length && pool[i].t1 <= t) {
+				if (pool[i].ok) ok++;
+				i++;
+			}
+			series[f] = i ? ok / i : NaN;
+		}
+		const total = pool.length;
+		const value = total ? pool.filter((r) => r.ok).length / total : 1;
+		return {
+			req,
+			value,
+			pass: value >= req.min,
+			series
+		};
+	}
+	const sorted = [];
+	let i = 0;
+	for (let f = 0; f < frames.count; f++) {
+		const t = f * frames.dt;
+		while (i < pool.length && pool[i].t1 <= t) {
+			if (pool[i].ok) insertSorted(sorted, pool[i].t1 - pool[i].t0);
+			i++;
+		}
+		series[f] = p95(sorted);
+	}
+	const value = p95(sorted);
+	return {
+		req,
+		value,
+		pass: value <= req.max,
+		series
+	};
+}
+function causes(run) {
+	const map = /* @__PURE__ */ new Map();
+	const add = (reason, node, job) => {
+		const key = `${reason}:${node}:${job}`;
+		const c = map.get(key);
+		if (c) c.count++;
+		else map.set(key, {
+			reason,
+			node,
+			count: 1,
+			job
+		});
+	};
+	for (const r of run.reqs) if (!r.ok && r.reason) add(r.reason, r.at ?? r.where, false);
+	else if (r.ok && r.jobFail) add(r.jobFail, r.jobAt ?? r.where, true);
+	return [...map.values()].sort((a, b) => b.count - a.count);
+}
+function evaluate(run, design, level) {
+	const cost = costOf(design);
+	const checks = level.requirements.map((r) => check(r, run, cost));
+	return {
+		passed: checks.every((c) => c.pass),
+		checks,
+		causes: causes(run),
+		total: run.reqs.length,
+		ok: run.reqs.filter((r) => r.ok).length,
+		cost
+	};
+}
+/** Roda o ensaio e já devolve o laudo junto. */
+function runTest(design, level) {
+	const run = simulate(design, level);
+	return {
+		...run,
+		verdict: evaluate(run, design, level)
+	};
+}
+// src/game/score.ts
+/**
+* Suba este número quando mudar o jeito de o simulador calcular (não os números das
+* peças nem das pranchas, que já entram na versão sozinhos): toda nota antiga deixa de valer.
+*/
+var ENGINE_VERSION = 1;
+/** FNV-1a de 32 bits, em hexadecimal: curto e estável, só pra saber se algo mudou. */
+function hash(text) {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+	return (h >>> 0).toString(16).padStart(8, "0");
+}
+/**
+* A versão de uma prancha: muda quando muda qualquer coisa que mexe na nota (tráfego,
+* quedas, requisitos, estoque, o preço ou a capacidade das peças). A galeria só mostra
+* soluções da versão atual, então mudar uma prancha recomeça a galeria dela.
+*/
+function levelVersion(level) {
+	return hash(JSON.stringify({
+		engine: ENGINE_VERSION,
+		level,
+		SPECS,
+		SIZE_COSTS,
+		TIMING
+	}));
+}
+/** As peças (com tamanho) e as ligações, em ordem estável. Mover peça não muda a solução. */
+function fingerprint(design) {
+	const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}`).sort();
+	const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort();
+	return `${nodes.join(",")}|${wires.join(",")}`;
+}
+function p95Of(times) {
+	if (!times.length) return null;
+	const sorted = [...times].sort((a, b) => a - b);
+	return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * .95) - 1)];
+}
+/**
+* Roda o ensaio de um desenho mandado de fora (do navegador, pela rede) e dá a nota.
+* Devolve null se a prancha não existe ou se o desenho não é válido pra ela: peça que
+* o estoque não tem, ligação proibida, tamanho que a prancha não deixa. Nesses casos
+* `restore` volta pro desenho original da prancha, e a diferença denuncia.
+*/
+function scoreDesign(levelId, raw) {
+	const level = SHEETS.find((l) => l.id === levelId);
+	if (!level) return null;
+	const design = restore(raw, level);
+	let claimed;
+	try {
+		claimed = fingerprint(raw);
+	} catch {
+		return null;
+	}
+	if (claimed !== fingerprint(design)) return null;
+	const res = runTest(design, level);
+	const served = res.reqs.filter((r) => r.ok);
+	return {
+		levelId,
+		version: levelVersion(level),
+		passed: res.verdict.passed,
+		cost: res.verdict.cost,
+		success: res.reqs.length ? served.length / res.reqs.length : 1,
+		p95: p95Of(served.map((r) => r.t1 - r.t0)),
+		pieces: design.nodes.length,
+		wires: design.wires.length,
+		fingerprint: fingerprint(design)
+	};
+}
+/**
+* Qual de duas soluções é melhor: primeiro a que passou; depois a que gastou menos; no
+* empate, a que respondeu mais rápido; depois a que atendeu mais; por fim, o desenho
+* mais enxuto. A função `submit` usa isso pra guardar só a melhor de cada jogador.
+*/
+function compareScores(a, b) {
+	if (a.passed !== b.passed) return a.passed ? -1 : 1;
+	if (a.cost !== b.cost) return a.cost - b.cost;
+	const pa = a.p95 ?? 1e400;
+	const pb = b.p95 ?? 1e400;
+	if (pa !== pb) return pa - pb;
+	if (a.success !== b.success) return b.success - a.success;
+	return a.pieces + a.wires - (b.pieces + b.wires);
+}
+// src/online/stats.ts
+/** Junta as soluções iguais: o mesmo desenho aparece uma vez, com todo mundo que chegou nele. */
+function groupGallery(rows, me) {
+	const byPrint = /* @__PURE__ */ new Map();
+	for (const r of rows) {
+		let entry = byPrint.get(r.fingerprint);
+		if (!entry) {
+			entry = {
+				fingerprint: r.fingerprint,
+				cost: r.cost,
+				p95: r.p95,
+				authors: [],
+				design: r.design,
+				mine: false
+			};
+			byPrint.set(r.fingerprint, entry);
+		}
+		if (r.user_id === me) entry.mine = true;
+		entry.authors.push({
+			name: r.name,
+			avatar: r.avatar_url
+		});
+	}
+	return [...byPrint.values()].sort((a, b) => a.cost - b.cost || b.authors.length - a.authors.length);
+}
+// server/auth.ts
+/**
+* Quem está pedindo. O navegador manda o token de sessão do Clerk no cabeçalho
+* Authorization, e o Clerk confere a assinatura. Nada do que o jogador manda no corpo
+* do pedido decide quem ele é.
+*
+* Só no desenvolvimento, com DEV_AUTH=1 e fora da Vercel, dá pra dizer quem é pelo
+* cabeçalho `x-dev-user`: assim o jogo e os testes rodam sem uma conta no Clerk.
+*/
+var DEV = process.env.DEV_AUTH === "1" && !process.env.VERCEL;
+/** De onde o jogo pode chamar a API (proteção contra pedidos forjados de outros sites). */
+var ORIGINS = (process.env.APP_ORIGINS ?? "https://www.drawntoscale.dev,https://drawntoscale.dev,https://drawn-to-scale.vercel.app").split(",").map((o) => o.trim()).filter(Boolean);
+var client = null;
+function clerk() {
+	client ??= createClerkClient({
+		secretKey: process.env.CLERK_SECRET_KEY,
+		publishableKey: process.env.CLERK_PUBLISHABLE_KEY ?? process.env.VITE_CLERK_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+	});
+	return client;
+}
+/** O id de quem fez o pedido, ou `null` se ninguém entrou. */
+async function whoIs(req) {
+	if (DEV) {
+		const id = req.headers.get("x-dev-user")?.trim();
+		return id ? id.slice(0, 64) : null;
+	}
+	if (!process.env.CLERK_SECRET_KEY) return null;
+	const state = await clerk().authenticateRequest(req, { authorizedParties: ORIGINS });
+	if (!state.isAuthenticated) return null;
+	return state.toAuth()?.userId ?? null;
+}
+/** O nome e a foto que o GitHub ou o Google mandaram pro Clerk. Só pra mostrar na galeria. */
+async function profileOf(userId) {
+	if (DEV) return {
+		name: userId.slice(0, 60),
+		avatar_url: null
+	};
+	const user = await clerk().users.getUser(userId);
+	const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
+	const email = user.primaryEmailAddress?.emailAddress;
+	const name = text(user.fullName) ?? text(user.username) ?? text(user.firstName) ?? text(email?.split("@")[0]) ?? "Anônimo";
+	const avatar = text(user.imageUrl);
+	return {
+		name: name.slice(0, 60),
+		avatar_url: avatar && avatar.length <= 500 && avatar.startsWith("https://") ? avatar : null
+	};
+}
+// server/db.ts
+/**
+* A conexão com o Postgres (o Neon, em produção; um contêiner Docker, no desenvolvimento).
+* Uma pool por instância da função: a Vercel reaproveita a instância entre pedidos, e
+* `attachDatabasePool` solta as conexões paradas antes de ela dormir.
+*/
+var pool = null;
+function db() {
+	if (!pool) {
+		const url = process.env.DATABASE_URL;
+		if (!url) throw new Error("DATABASE_URL não configurada");
+		pool = new pg.Pool({
+			connectionString: url,
+			max: 5
+		});
+		attachDatabasePool(pool);
+	}
+	return pool;
+}
+// server/api.ts
+/**
+* A API do jogo. Três rotas, todas por aqui (api/*.js só repassa pra `handle`):
+*
+* - POST /api/submit: recebe um desenho aprovado, roda o ensaio de novo e guarda a
+*   melhor solução de cada jogador em cada prancha;
+* - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
+*   a galeria com os desenhos dos outros;
+* - GET e PUT /api/save: o progresso de quem entrou.
+*
+* O custo e o resultado nunca vêm de fora: o servidor recebe só o desenho e calcula com
+* o mesmo motor do jogo. Como o ensaio é determinístico, não tem como inventar.
+*/
+/** O maior desenho aceito, em bytes de JSON: o maior desenho de verdade tem uns 6 KB. */
+var MAX_DESIGN = 5e4;
+/** O maior progresso aceito (o banco também confere). */
+var MAX_SAVE = 3e5;
+/** Quantos envios cada pessoa pode fazer por minuto. Jogando, ninguém chega perto. */
+var PER_MINUTE = 10;
+/** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
+var GALLERY = 200;
+var json = (body, status = 200) => Response.json(body, {
+	status,
+	headers: { "cache-control": "no-store" }
+});
+async function handle(req) {
+	const path = new URL(req.url).pathname.replace(/\/+$/, "");
+	try {
+		if (path === "/api/submit") return req.method === "POST" ? await submit(req) : json({ error: "method" }, 405);
+		if (path === "/api/level") return req.method === "GET" ? await level(req) : json({ error: "method" }, 405);
+		if (path === "/api/save") {
+			if (req.method === "GET") return await readSave(req);
+			if (req.method === "PUT") return await writeSave(req);
+			return json({ error: "method" }, 405);
+		}
+		return json({ error: "not-found" }, 404);
+	} catch (err) {
+		console.error(err);
+		return json({ error: "server" }, 500);
+	}
+}
+/** Lê o corpo do pedido com um limite de tamanho. */
+async function bodyOf(req, max) {
+	const raw = await req.text();
+	if (raw.length > max) throw new BodyError("too-big", 413);
+	try {
+		return JSON.parse(raw);
+	} catch {
+		throw new BodyError("json", 400);
+	}
+}
+var BodyError = class extends Error {
+	code;
+	status;
+	constructor(code, status) {
+		super(code);
+		this.code = code;
+		this.status = status;
+	}
+};
+async function submit(req) {
+	const userId = await whoIs(req);
+	if (!userId) return json({ error: "auth" }, 401);
+	const pool = db();
+	if ((await pool.query("select count(*)::int as n from submissions where user_id = $1 and at > now() - interval '1 minute'", [userId])).rows[0].n >= PER_MINUTE) return json({ error: "too-many" }, 429);
+	await pool.query("insert into submissions (user_id) values ($1)", [userId]);
+	await pool.query("delete from submissions where user_id = $1 and at < now() - interval '1 hour'", [userId]);
+	let body;
+	try {
+		body = await bodyOf(req, MAX_DESIGN);
+	} catch (err) {
+		if (err instanceof BodyError) return json({ error: err.code }, err.status);
+		throw err;
+	}
+	if (typeof body?.levelId !== "string") return json({ error: "level" }, 400);
+	const score = scoreDesign(body.levelId, body.design);
+	if (!score) return json({ error: "invalid" }, 422);
+	if (!score.passed) return json({
+		saved: false,
+		score
+	});
+	const kept = (await pool.query("select level_version, passed, cost, success, p95, pieces, wires, fingerprint from scores where user_id = $1 and level_id = $2", [userId, score.levelId])).rows[0];
+	if (kept && kept.level_version === score.version && compareScores({
+		...kept,
+		levelId: score.levelId,
+		version: kept.level_version
+	}, score) <= 0) return json({
+		saved: false,
+		score
+	});
+	const profile = await profileOf(userId);
+	await pool.query(`insert into profiles (id, name, avatar_url, updated_at) values ($1, $2, $3, now())
+     on conflict (id) do update set name = excluded.name, avatar_url = excluded.avatar_url, updated_at = now()`, [
+		userId,
+		profile.name,
+		profile.avatar_url
+	]);
+	await pool.query(`insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, submitted_at)
+     values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, now())
+     on conflict (user_id, level_id) do update set
+       level_version = excluded.level_version, passed = true, cost = excluded.cost, success = excluded.success,
+       p95 = excluded.p95, pieces = excluded.pieces, wires = excluded.wires, fingerprint = excluded.fingerprint,
+       design = excluded.design, submitted_at = now()`, [
+		userId,
+		score.levelId,
+		score.version,
+		score.cost,
+		score.success,
+		score.p95,
+		score.pieces,
+		score.wires,
+		score.fingerprint,
+		JSON.stringify(body.design)
+	]);
+	return json({
+		saved: true,
+		score
+	});
+}
+async function level(req) {
+	const id = new URL(req.url).searchParams.get("id") ?? "";
+	if (!SHEETS.some((l) => l.id === id)) return json({ error: "level" }, 400);
+	const version = levelVersion(levelById(id));
+	const userId = await whoIs(req);
+	const pool = db();
+	const costs = await pool.query("select cost, count(*)::int as players from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost", [id, version]);
+	let mine = null;
+	if (userId) mine = (await pool.query("select cost from scores where user_id = $1 and level_id = $2 and level_version = $3 and passed", [
+		userId,
+		id,
+		version
+	])).rows[0]?.cost ?? null;
+	let gallery = null;
+	if (userId && mine !== null) gallery = groupGallery((await pool.query(`select s.user_id, s.cost, s.p95, s.fingerprint, s.design, p.name, p.avatar_url
+       from scores s join profiles p on p.id = s.user_id
+       where s.level_id = $1 and s.level_version = $2 and s.passed
+       order by s.cost, s.p95 nulls last, s.submitted_at
+       limit ${GALLERY}`, [id, version])).rows, userId);
+	return json({
+		costs: costs.rows,
+		mine,
+		gallery
+	});
+}
+async function readSave(req) {
+	const userId = await whoIs(req);
+	if (!userId) return json({ error: "auth" }, 401);
+	return json({ data: (await db().query("select data from saves where user_id = $1", [userId])).rows[0]?.data ?? null });
+}
+async function writeSave(req) {
+	const userId = await whoIs(req);
+	if (!userId) return json({ error: "auth" }, 401);
+	let data;
+	try {
+		data = await bodyOf(req, MAX_SAVE);
+	} catch (err) {
+		if (err instanceof BodyError) return json({ error: err.code }, err.status);
+		throw err;
+	}
+	if (!data || typeof data !== "object" || Array.isArray(data)) return json({ error: "save" }, 400);
+	await db().query(`insert into saves (user_id, data, updated_at) values ($1, $2, now())
+     on conflict (user_id) do update set data = excluded.data, updated_at = now()`, [userId, JSON.stringify(data)]);
+	return json({ ok: true });
+}
+export { handle };

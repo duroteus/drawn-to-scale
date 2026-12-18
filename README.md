@@ -28,35 +28,36 @@ There's no ranking and no competition. Every approved sheet earns a medal agains
 - **Other people's solutions.** After solving a sheet, you can see what everyone's solutions cost (a histogram, with yours marked) and how they were drawn. Identical drawings show up once, with how many people arrived at them. Since copying takes nothing from anyone, cheating doesn't pay.
 - **Progress in the account.** What you played on one device carries over to another. On sign-in, the device's progress and the account's are merged: no approval is lost, and each sheet keeps the cheapest one.
 
-Without signing in, the game is the same. And in a build without the Supabase keys, this part simply doesn't exist.
+Without signing in, the game is the same. And in a build without the Clerk key, this part simply doesn't exist.
 
-**How the cost is checked.** The browser never sends a cost or a result: it only sends the drawing. The `submit` function (`supabase/functions/submit`) runs the test again, with the same engine as the game, and stores what it calculated itself. Since the test is deterministic, you can't send a made-up result, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. Each person can send up to 10 solutions a minute. The database accepts writes only from the function, with one exception: each player writes their own progress. Someone else's drawing only opens for players who have solved the same sheet.
+**How it's built.** Sign-in is [Clerk](https://clerk.com) (GitHub and Google), the database is Postgres ([Neon](https://neon.com), in production) and the rest is the site's own API: three Vercel Functions in `api/`, with the code in `server/api.ts`. The browser never talks to the database.
+
+**How the cost is checked.** The browser never sends a cost or a result: it only sends the drawing. The `/api/submit` route runs the test again, with the same engine as the game, and stores what it calculated itself. Since the test is deterministic, you can't send a made-up result, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. Who is who comes from the Clerk token, checked on the server. Each person can send up to 10 solutions a minute. Someone else's drawing only leaves the server for players who have solved the same sheet.
 
 Each solution stores the sheet's version (`levelVersion` in `src/game/score.ts`). If a sheet changes (traffic, requirements, part prices), its gallery starts over, and old drawings don't mix with new ones.
 
-The calculation (`src/game/score.ts`) is bundled for the function with `npm run build:score`: run it again whenever you change the engine or the sheets.
+**The API bundle.** The functions run `api/_lib/server.js`, which is `server/api.ts` bundled together with the game engine. It's committed, because the Vercel Functions compiler doesn't understand the project's `.ts` imports. After changing the server, the engine or the sheets, run `npm run build:api`; `npm test` flags it if it's out of date.
 
 ### Running it locally
 
-Requires Docker.
+Requires Docker. In development, `npm run dev` itself answers `/api/*` with the code in `server/api.ts`.
 
 ```bash
-npm run db:start   # bundles the scoring and starts local Supabase (ports 643xx)
-npm run dev        # the game reads .env.development.local and turns the online part on
+npm run db:start     # starts Postgres in Docker (port 64432)
+npm run db:migrate   # creates the tables (db/schema.sql)
+DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # signs in as "ana", without Clerk
 npm run db:stop
 ```
 
-`.env.development.local` points to local Supabase (only in `npm run dev`; the production build doesn't read this file), with the public demo keys (the same on every machine). It's not in the repository: create it with `VITE_SUPABASE_URL=http://127.0.0.1:64321` and the publishable key that `npx supabase status` prints. The local dashboard is at http://127.0.0.1:64323. GitHub and Google sign-in don't work locally without your own credentials; to test the function, create a user with email and password from the dashboard.
+`.env.development.local` (not in the repository) needs `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. With `DEV_AUTH=1`, the server accepts whoever the browser says it is (through the `x-dev-user` header): this only works outside Vercel and is meant for testing the gallery with several players without real accounts. To test real sign-in, use `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from a Clerk development instance, without `DEV_AUTH`.
 
 ### Going live
 
-1. Create a project at supabase.com and link this code to it: `npx supabase login` and `npx supabase link --project-ref <ref>`.
-2. Push the tables: `npx supabase db push --remote`.
-3. Deploy the function: `npm run build:score && npx supabase functions deploy submit`.
-4. In the project dashboard, under Authentication:
-   - **Providers**: turn on GitHub and Google. Each needs an OAuth app created on GitHub and on Google Cloud, with the callback URL `https://<ref>.supabase.co/auth/v1/callback`.
-   - **URL Configuration**: the live site's address as Site URL, and the same in Redirect URLs.
-5. In the service that hosts the site, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (the project's publishable key, never the secret one) and build again.
+1. On Vercel, under **Storage**, create a **Neon** database. It adds `DATABASE_URL` to the project.
+2. Create the tables: paste `db/schema.sql` into Neon's SQL editor, or run `DATABASE_URL=<Neon's> npm run db:migrate`.
+3. Create a **Clerk** application (through the Vercel Marketplace or at clerk.com), with **GitHub** and **Google** sign-in. The development instance already works with Clerk's own test credentials. In production, each provider needs your own OAuth app, and Clerk asks for a few DNS records on the domain.
+4. On Vercel, under **Environment Variables**: `CLERK_SECRET_KEY` (the secret key) and `VITE_CLERK_PUBLISHABLE_KEY` (the public one, the same Clerk shows as the publishable key). If the site has addresses other than `drawntoscale.dev`, list them all in `APP_ORIGINS`, separated by commas.
+5. Deploy again.
 
 ## Support the project
 
@@ -141,7 +142,7 @@ src/
     levels.ts     the sheets, as data
     solutions.ts  reference solutions (only the tests use them)
     catalog.ts    where each part lands on the sheet and in what order it appears in the list
-  online/     sign-in, solutions gallery and progress in the account (Supabase); off without the keys
+  online/     sign-in (Clerk), solutions gallery and progress in the account; off without the key
   i18n/       everything the game says, in each language
     detect.ts     the rule for which language to open
     locale.ts     the current language and the PT / EN switch
@@ -151,6 +152,9 @@ src/
   ui/         the components and the canvas drawing of the requests
     art.tsx       the parts' miniatures, drawn in SVG
   styles/     the CSS
+server/       the site's API (gallery, progress, solution submissions), in TypeScript
+api/          the Vercel Functions; _lib/server.js is server/ bundled (npm run build:api)
+db/           the database schema (schema.sql)
 ```
 
 The core idea: `simulate()` computes the whole test at once and returns a record (every leg of every request's trip, the parts' state every 100 ms, the narrated events). The interface only plays that record back. That's why you can rewind and speed up without recalculating anything, and why the tests can prove every sheet has a solution without opening a browser.

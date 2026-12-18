@@ -1,5 +1,32 @@
-// As contas da distribuição de custos de uma prancha. Sem tela nem rede: dá pra testar.
-import type { LevelOnline } from './online.ts'
+// A galeria e a distribuição de custos de uma prancha: os tipos e as contas. Sem tela
+// nem rede, então servem pro jogo, pro servidor e pros testes.
+import type { Design } from '../engine/types.ts'
+
+/** Quem desenhou uma solução da galeria. */
+export interface Author {
+  name: string
+  avatar: string | null
+}
+
+/** Um desenho da galeria. Desenhos iguais (as mesmas peças e ligações) viram um só. */
+export interface GalleryEntry {
+  fingerprint: string
+  cost: number
+  p95: number | null
+  authors: Author[]
+  design: Design | null
+  mine: boolean
+}
+
+/** O que a parte online sabe de uma prancha, na versão atual dela. */
+export interface LevelOnline {
+  /** Quantas pessoas resolveram com cada custo, do mais barato pro mais caro. */
+  costs: { cost: number; players: number }[]
+  /** O custo da melhor solução de quem joga, se já está na galeria. */
+  mine: number | null
+  /** Os desenhos dos outros. `null` enquanto quem joga não resolveu a prancha. */
+  gallery: GalleryEntry[] | null
+}
 
 /** No máximo tantas barras: com mais custos diferentes que isso, eles se juntam em faixas. */
 const BARS = 12
@@ -32,4 +59,30 @@ export function shareOf(costs: LevelOnline['costs'], mine: number): number {
   const total = costs.reduce((a, c) => a + c.players, 0)
   const atMost = costs.filter((c) => c.cost <= mine).reduce((a, c) => a + c.players, 0)
   return total ? Math.max(1, Math.ceil((100 * atMost) / total)) : 100
+}
+
+/** Uma solução como sai do banco, com o nome e a foto de quem desenhou. */
+export interface SolutionRow {
+  user_id: string
+  cost: number
+  p95: number | null
+  fingerprint: string
+  design: Design
+  name: string
+  avatar_url: string | null
+}
+
+/** Junta as soluções iguais: o mesmo desenho aparece uma vez, com todo mundo que chegou nele. */
+export function groupGallery(rows: SolutionRow[], me: string): GalleryEntry[] {
+  const byPrint = new Map<string, GalleryEntry>()
+  for (const r of rows) {
+    let entry = byPrint.get(r.fingerprint)
+    if (!entry) {
+      entry = { fingerprint: r.fingerprint, cost: r.cost, p95: r.p95, authors: [], design: r.design, mine: false }
+      byPrint.set(r.fingerprint, entry)
+    }
+    if (r.user_id === me) entry.mine = true
+    entry.authors.push({ name: r.name, avatar: r.avatar_url })
+  }
+  return [...byPrint.values()].sort((a, b) => a.cost - b.cost || b.authors.length - a.authors.length)
 }

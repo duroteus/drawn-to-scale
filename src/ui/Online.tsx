@@ -17,7 +17,7 @@ import { Icon } from './Symbol.tsx'
 
 /**
  * A parte online, na tela: o modal de soluções (quanto custou e como os outros
- * resolveram) e a conta. Num build sem Supabase, nada disso desenha.
+ * resolveram) e a conta. Num build sem a chave do Clerk, nada disso desenha.
  *
  * O modal abre pelo botão das folhas, no carimbo, e pela linha no laudo de quem acabou
  * de passar.

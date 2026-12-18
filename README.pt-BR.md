@@ -28,35 +28,36 @@ Não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o p
 - **As soluções dos outros.** Depois de resolver uma prancha, dá pra ver quanto custaram as soluções de todo mundo (um histograma, com a sua marcada) e como elas foram desenhadas. Desenhos iguais aparecem uma vez só, com quantas pessoas chegaram neles. Como copiar não tira nada de ninguém, trapacear não compensa.
 - **O progresso na conta.** O que foi jogado num aparelho continua no outro. Ao entrar, o progresso do aparelho e o da conta se juntam: nenhuma aprovação se perde, e em cada prancha fica a mais barata.
 
-Sem entrar, o jogo é o mesmo. E num build sem as chaves do Supabase, essa parte simplesmente não existe.
+Sem entrar, o jogo é o mesmo. E num build sem a chave do Clerk, essa parte simplesmente não existe.
 
-**Como o custo é conferido.** O navegador nunca manda custo nem resultado: manda só o desenho. A função `submit` (`supabase/functions/submit`) roda o ensaio de novo, com o mesmo motor do jogo, e grava o que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um resultado inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. Cada pessoa pode mandar até 10 soluções por minuto. O banco só aceita escrita da função, com uma exceção: cada um grava o próprio progresso. O desenho de outra pessoa só abre pra quem já resolveu a mesma prancha.
+**Como é feito.** O login é do [Clerk](https://clerk.com) (GitHub e Google), o banco é um Postgres ([Neon](https://neon.com), em produção) e o resto é a API do próprio site: três funções da Vercel em `api/`, com o código em `server/api.ts`. O navegador nunca fala com o banco.
+
+**Como o custo é conferido.** O navegador nunca manda custo nem resultado: manda só o desenho. A rota `/api/submit` roda o ensaio de novo, com o mesmo motor do jogo, e grava o que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um resultado inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. Quem é quem sai do token do Clerk, conferido no servidor. Cada pessoa pode mandar até 10 soluções por minuto. O desenho de outra pessoa só sai do servidor pra quem já resolveu a mesma prancha.
 
 Cada solução guarda a versão da prancha (`levelVersion` em `src/game/score.ts`). Se uma prancha mudar (tráfego, requisitos, preço das peças), a galeria dela recomeça, e desenhos antigos não se misturam com os novos.
 
-O cálculo (`src/game/score.ts`) é empacotado pra função com `npm run build:score`: rode de novo sempre que mudar o motor ou as pranchas.
+**O pacote da API.** As funções rodam `api/_lib/server.js`, que é o `server/api.ts` empacotado junto com o motor do jogo. Ele vai pro repositório, porque o compilador das funções da Vercel não entende os imports com `.ts` do projeto. Depois de mudar o servidor, o motor ou as pranchas, rode `npm run build:api`; o `npm test` acusa se ele ficar desatualizado.
 
 ### Rodar localmente
 
-Precisa do Docker.
+Precisa do Docker. No desenvolvimento, o próprio `npm run dev` responde `/api/*` com o código de `server/api.ts`.
 
 ```bash
-npm run db:start   # empacota a nota e sobe o Supabase local (portas 643xx)
-npm run dev        # o jogo lê .env.development.local e liga a parte online
+npm run db:start     # sobe um Postgres no Docker (porta 64432)
+npm run db:migrate   # cria as tabelas (db/schema.sql)
+DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # entra como "ana", sem Clerk
 npm run db:stop
 ```
 
-O `.env.development.local` aponta pro Supabase local (só no `npm run dev`; o build de produção não lê esse arquivo), com as chaves públicas de demonstração (as mesmas em toda máquina). Ele não vai pro repositório: crie com `VITE_SUPABASE_URL=http://127.0.0.1:64321` e a chave publishable que o `npx supabase status` mostra. O painel local fica em http://127.0.0.1:64323. O login com GitHub e Google não funciona localmente sem credenciais próprias; pra testar a função, crie um usuário com e-mail e senha pelo painel.
+O `.env.development.local` (fora do repositório) precisa de `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. Com `DEV_AUTH=1`, o servidor aceita quem o navegador disser que é (pelo cabeçalho `x-dev-user`): isso só funciona fora da Vercel e serve pra testar a galeria com vários jogadores sem conta de verdade. Pra testar o login de verdade, use `VITE_CLERK_PUBLISHABLE_KEY` e `CLERK_SECRET_KEY` de uma instância de desenvolvimento do Clerk, sem `DEV_AUTH`.
 
 ### Pôr no ar
 
-1. Crie um projeto em supabase.com e ligue este código a ele: `npx supabase login` e `npx supabase link --project-ref <ref>`.
-2. Mande as tabelas: `npx supabase db push --remote`.
-3. Mande a função: `npm run build:score && npx supabase functions deploy submit`.
-4. No painel do projeto, em Authentication:
-   - **Providers**: ligue GitHub e Google. Cada um pede um app OAuth criado no GitHub e no Google Cloud, com o endereço de retorno `https://<ref>.supabase.co/auth/v1/callback`.
-   - **URL Configuration**: o endereço do site no ar como Site URL, e o mesmo em Redirect URLs.
-5. No serviço que hospeda o site, configure `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` (a chave publishable do projeto, nunca a secret) e gere o build de novo.
+1. Na Vercel, em **Storage**, crie um banco **Neon**. Ele já põe a `DATABASE_URL` no projeto.
+2. Crie as tabelas: cole o `db/schema.sql` no editor SQL do Neon, ou rode `DATABASE_URL=<a do Neon> npm run db:migrate`.
+3. Crie uma aplicação no **Clerk** (pelo Marketplace da Vercel ou em clerk.com), com login por **GitHub** e **Google**. A instância de desenvolvimento já funciona com as credenciais de teste do próprio Clerk. Na de produção, cada provedor pede um app OAuth seu, e o Clerk pede alguns registros de DNS no domínio.
+4. Na Vercel, em **Environment Variables**: `CLERK_SECRET_KEY` (a chave secreta) e `VITE_CLERK_PUBLISHABLE_KEY` (a pública, a mesma que o Clerk mostra como publishable key). Se o site tiver outro endereço além de `drawntoscale.dev`, ponha todos em `APP_ORIGINS`, separados por vírgula.
+5. Faça o deploy de novo.
 
 ## Apoie o projeto
 
@@ -141,7 +142,7 @@ src/
     levels.ts     as pranchas, como dados
     solutions.ts  soluções de referência (só os testes usam)
     catalog.ts    onde cada peça pousa na folha e em que ordem aparece na lista
-  online/     login, galeria de soluções e progresso na conta (Supabase); desligado sem as chaves
+  online/     login (Clerk), galeria de soluções e progresso na conta; desligado sem a chave
   i18n/       tudo que o jogo diz, em cada idioma
     detect.ts     a regra de qual idioma abrir
     locale.ts     o idioma em uso e a troca pela chave PT / EN
@@ -151,6 +152,9 @@ src/
   ui/         os componentes e o desenho dos pedidos em canvas
     art.tsx       as miniaturas das peças, desenhadas em SVG
   styles/     o CSS
+server/       a API do site (galeria, progresso, envio de soluções), em TypeScript
+api/          as funções da Vercel; _lib/server.js é o server/ empacotado (npm run build:api)
+db/           o esquema do banco (schema.sql)
 ```
 
 A ideia central: `simulate()` calcula o ensaio inteiro de uma vez e devolve um registro (cada trecho de viagem de cada pedido, o estado das peças a cada 100 ms, os eventos narrados). A interface só reproduz esse registro. Por isso dá pra voltar no tempo e acelerar sem recalcular nada, e por isso os testes conseguem provar que cada prancha tem solução sem abrir um navegador.

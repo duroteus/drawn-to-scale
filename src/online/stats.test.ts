@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Design } from '../engine/types.ts'
-import { groupGallery } from './online.ts'
-import { barsOf, shareOf } from './stats.ts'
+import { barsOf, groupGallery, shareOf } from './stats.ts'
 
 describe('distribuição de custos', () => {
   const costs = [
@@ -41,8 +40,9 @@ describe('galeria', () => {
     cost,
     p95: 100,
     fingerprint,
-    profiles: { name: user, avatar_url: null },
-    solutions: { design },
+    design,
+    name: user,
+    avatar_url: null,
   })
 
   it('junta desenhos iguais, do mais barato pro mais caro, e marca o de quem joga', () => {

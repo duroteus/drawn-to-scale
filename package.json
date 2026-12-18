@@ -11,26 +11,30 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "build:score": "vite build --config vite.score.config.ts",
-    "db:start": "npm run build:score && supabase start",
-    "db:stop": "supabase stop"
+    "db:start": "docker start drawn-to-scale-db 2>/dev/null || docker run -d --name drawn-to-scale-db -p 64432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=drawn postgres:17-alpine",
+    "db:stop": "docker stop drawn-to-scale-db",
+    "build:api": "vite build --config vite.api.config.ts",
+    "db:migrate": "node --env-file-if-exists=.env.development.local scripts/migrate.ts"
   },
   "dependencies": {
+    "@clerk/backend": "3.41.0",
+    "@clerk/clerk-js": "6.50.6",
     "@fontsource-variable/recursive": "^5.3.1",
     "@fontsource/bagel-fat-one": "^5.3.1",
-    "@supabase/supabase-js": "2.120.1",
+    "@vercel/functions": "4.0.5",
+    "pg": "8.23.1",
     "qrcode": "1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "oxlint": "^1.97.0",
-    "supabase": "3.7.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.2"

@@ -1,28 +1,34 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Clerk } from '@clerk/clerk-js'
 import type { Design } from '../engine/types.ts'
-import { levelById } from '../game/levels.ts'
-import { levelVersion } from '../game/score.ts'
 import { createStore } from '../state/store.ts'
+import type { LevelOnline } from './stats.ts'
+
+export type { Author, GalleryEntry, LevelOnline } from './stats.ts'
 
 /**
  * O lado online do jogo: entrar com GitHub ou Google, a galeria de soluções e o
- * progresso guardado na conta. É opcional de ponta a ponta. Sem as chaves do Supabase
- * no build (VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY), nada daqui aparece e o
- * jogo funciona igual. Sem entrar, também: só não vê a galeria.
+ * progresso guardado na conta. É opcional de ponta a ponta. Sem a chave do Clerk no
+ * build (VITE_CLERK_PUBLISHABLE_KEY), nada daqui aparece e o jogo funciona igual. Sem
+ * entrar, também: só não vê a galeria.
  *
  * Não há ranking. Quem resolve uma prancha vê quanto custaram as soluções dos outros e
  * como elas foram desenhadas. Copiar não tira nada de ninguém, então não há o que
  * trapacear.
  *
- * O navegador nunca manda custo nem resultado: manda o desenho, e a função `submit`
- * roda o ensaio de novo pra calcular (supabase/functions/submit).
+ * O login é do Clerk; o resto passa pela API do próprio site (server/api.ts). O
+ * navegador nunca manda custo nem resultado: manda o desenho, e o servidor roda o
+ * ensaio de novo pra calcular.
  */
 
-const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
+const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
+/**
+ * Só no desenvolvimento: entra direto com este id, sem Clerk (o servidor precisa de
+ * DEV_AUTH=1). Serve pra jogar e testar a parte online sem uma conta de verdade.
+ */
+const DEV_USER = import.meta.env.DEV ? (import.meta.env.VITE_DEV_USER as string | undefined) : undefined
 
 /** A parte online existe neste build? */
-export const ONLINE = Boolean(URL && KEY)
+export const ONLINE = Boolean(CLERK_KEY || DEV_USER)
 
 export type Provider = 'github' | 'google'
 
@@ -30,32 +36,6 @@ export interface Player {
   id: string
   name: string
   avatar: string | null
-}
-
-/** Quem desenhou uma solução da galeria. */
-export interface Author {
-  name: string
-  avatar: string | null
-}
-
-/** Um desenho da galeria. Desenhos iguais (as mesmas peças e ligações) viram um só. */
-export interface GalleryEntry {
-  fingerprint: string
-  cost: number
-  p95: number | null
-  authors: Author[]
-  design: Design | null
-  mine: boolean
-}
-
-/** O que a parte online sabe de uma prancha, na versão atual dela. */
-export interface LevelOnline {
-  /** Quantas pessoas resolveram com cada custo, do mais barato pro mais caro. */
-  costs: { cost: number; players: number }[]
-  /** O custo da melhor solução de quem joga, se já está na galeria. */
-  mine: number | null
-  /** Os desenhos dos outros. `null` enquanto quem joga não resolveu a prancha. */
-  gallery: GalleryEntry[] | null
 }
 
 /** O que aconteceu com a última solução mandada pra galeria. */
@@ -72,34 +52,52 @@ export interface OnlineState {
 
 export const online = createStore<OnlineState>({ player: null, levels: {}, sent: null })
 
-// ───────────── cliente ─────────────
+// ───────────── login ─────────────
 
-let client: Promise<SupabaseClient> | null = null
+/** O parâmetro que marca a volta do GitHub ou do Google, pro Clerk terminar o login. */
+const CALLBACK = 'entrando'
 
-/** O cliente do Supabase, carregado só quando a parte online existe (fica fora do pacote principal). */
-function supabase(): Promise<SupabaseClient> | null {
-  if (!ONLINE) return null
-  client ??= import('@supabase/supabase-js').then(({ createClient }) => {
-    const c = createClient(URL!, KEY!)
-    c.auth.onAuthStateChange((_event, session) => {
-      const user = session?.user
-      const meta = (user?.user_metadata ?? {}) as Record<string, unknown>
-      const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
-      const player = user
-        ? {
-            id: user.id,
-            name: text(meta.full_name) ?? text(meta.name) ?? text(meta.user_name) ?? user.email?.split('@')[0] ?? '',
-            avatar: text(meta.avatar_url) ?? text(meta.picture),
-          }
-        : null
-      const was = online.get().player
-      online.set((s) => ({ ...s, player, levels: was?.id === player?.id ? s.levels : {} }))
-      // Fora do callback: o cliente ainda está segurando a sessão aqui dentro.
-      if (player && was?.id !== player.id) setTimeout(() => whenSignedIn?.(), 0)
-    })
+let clerk: Promise<Clerk> | null = null
+
+/** O Clerk, carregado só quando a parte online existe (fica fora do pacote principal). */
+function loadClerk(): Promise<Clerk> | null {
+  if (!CLERK_KEY) return null
+  clerk ??= import('@clerk/clerk-js').then(async ({ Clerk }) => {
+    const c = new Clerk(CLERK_KEY)
+    await c.load()
+    c.addListener(({ user }) => setPlayer(user ? playerOf(user) : null))
+    const url = new URL(location.href)
+    if (url.searchParams.has(CALLBACK)) {
+      url.searchParams.delete(CALLBACK)
+      const home = url.pathname + url.search
+      // Termina o login e tira o parâmetro do endereço, sem recarregar a página.
+      await c.handleRedirectCallback({ signInFallbackRedirectUrl: home, signUpFallbackRedirectUrl: home }, async (to) => {
+        history.replaceState(null, '', to.startsWith('http') ? new URL(to).pathname + new URL(to).search : to)
+      })
+    }
+    setPlayer(c.user ? playerOf(c.user) : null)
     return c
   })
-  return client
+  return clerk
+}
+
+type ClerkUser = NonNullable<Clerk['user']>
+
+function playerOf(user: ClerkUser): Player {
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const email = user.primaryEmailAddress?.emailAddress
+  return {
+    id: user.id,
+    name: text(user.fullName) ?? text(user.username) ?? text(user.firstName) ?? text(email?.split('@')[0]) ?? '',
+    avatar: text(user.imageUrl),
+  }
+}
+
+function setPlayer(player: Player | null): void {
+  const was = online.get().player
+  if (was?.id === player?.id && was?.name === player?.name && was?.avatar === player?.avatar) return
+  online.set((s) => ({ ...s, player, levels: was?.id === player?.id ? s.levels : {}, sent: was?.id === player?.id ? s.sent : null }))
+  if (player && was?.id !== player.id) setTimeout(() => whenSignedIn?.(), 0)
 }
 
 /** Quem quer saber quando alguém entra (o estado do jogo junta o progresso e manda as soluções). */
@@ -108,99 +106,76 @@ export function onSignIn(fn: () => void): void {
   whenSignedIn = fn
 }
 
-/** Começa a sessão (lê o login que voltou do GitHub ou do Google, se for o caso). */
+/** Começa a sessão (e termina o login que voltou do GitHub ou do Google, se for o caso). */
 export function startOnline(): void {
-  void supabase()
+  if (DEV_USER) {
+    setPlayer({ id: DEV_USER, name: DEV_USER, avatar: null })
+    return
+  }
+  void loadClerk()
 }
 
 export async function signIn(provider: Provider): Promise<void> {
-  const c = await supabase()
-  if (!c) return
-  // Volta pra mesma página, sem o `?lang=` e sem fragmento: é o endereço que fica na lista de permitidos.
-  await c.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname } })
+  const c = await loadClerk()
+  if (!c?.client) return
+  const back = new URL(location.href)
+  back.hash = ''
+  const home = back.toString()
+  back.searchParams.set(CALLBACK, '1')
+  await c.client.signIn.authenticateWithRedirect({ strategy: `oauth_${provider}`, redirectUrl: back.toString(), redirectUrlComplete: home })
 }
 
 export async function signOut(): Promise<void> {
-  const c = await supabase()
-  if (!c) return
-  await c.auth.signOut()
-  online.set((s) => ({ ...s, player: null, sent: null, levels: {} }))
+  const c = await loadClerk()
+  await c?.signOut()
+  setPlayer(null)
 }
 
-// ───────────── galeria e custos ─────────────
+// ───────────── API do site ─────────────
 
-/** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
-const FETCH = 200
-
-interface ScoreRecord {
-  user_id: string
-  cost: number
-  p95: number | null
-  fingerprint: string
-  profiles: { name: string; avatar_url: string | null } | null
-  solutions: { design: Design } | null
+/** Chama a API do site com a identidade de quem está jogando. */
+async function api(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  if (init.body) headers.set('content-type', 'application/json')
+  if (DEV_USER) headers.set('x-dev-user', DEV_USER)
+  else {
+    const token = await (await loadClerk())?.session?.getToken()
+    if (token) headers.set('authorization', `Bearer ${token}`)
+  }
+  return fetch(`/api/${path}`, { ...init, headers })
 }
 
 /** Carrega o que a parte online sabe de uma prancha: os custos e, pra quem já resolveu, a galeria. */
 export async function loadLevel(levelId: string): Promise<void> {
-  const c = await supabase()
-  if (!c) return
-  const version = levelVersion(levelById(levelId))
-  const costs = await c.from('level_costs').select('cost, players').eq('level_id', levelId).eq('level_version', version).order('cost')
-  if (costs.error) return
-
-  const me = online.get().player
-  let mine: number | null = null
-  let gallery: GalleryEntry[] | null = null
-  if (me) {
-    const found = await c.from('scores').select('cost').eq('user_id', me.id).eq('level_id', levelId).eq('level_version', version).eq('passed', true).maybeSingle()
-    if (!found.error && found.data) mine = (found.data as { cost: number }).cost
+  if (!ONLINE) return
+  try {
+    const res = await api(`level?id=${encodeURIComponent(levelId)}`)
+    if (!res.ok) return
+    const data = (await res.json()) as LevelOnline
+    online.set((s) => ({ ...s, levels: { ...s.levels, [levelId]: data } }))
+  } catch {
+    // Sem rede: a galeria fica como estava.
   }
-  if (me && mine !== null) {
-    const res = await c
-      .from('scores')
-      .select('user_id, cost, p95, fingerprint, profiles(name, avatar_url), solutions(design)')
-      .eq('level_id', levelId)
-      .eq('level_version', version)
-      .eq('passed', true)
-      .order('cost')
-      .order('p95', { nullsFirst: false })
-      .limit(FETCH)
-    if (!res.error) gallery = groupGallery(res.data as unknown as ScoreRecord[], me.id)
-  }
-
-  online.set((s) => ({ ...s, levels: { ...s.levels, [levelId]: { costs: costs.data as LevelOnline['costs'], mine, gallery } } }))
-}
-
-/** Junta as soluções iguais: o mesmo desenho aparece uma vez, com todo mundo que chegou nele. */
-export function groupGallery(rows: ScoreRecord[], me: string): GalleryEntry[] {
-  const byPrint = new Map<string, GalleryEntry>()
-  for (const r of rows) {
-    let entry = byPrint.get(r.fingerprint)
-    if (!entry) {
-      entry = { fingerprint: r.fingerprint, cost: r.cost, p95: r.p95, authors: [], design: r.solutions?.design ?? null, mine: false }
-      byPrint.set(r.fingerprint, entry)
-    }
-    if (r.user_id === me) entry.mine = true
-    if (r.profiles) entry.authors.push({ name: r.profiles.name, avatar: r.profiles.avatar_url })
-  }
-  return [...byPrint.values()].sort((a, b) => a.cost - b.cost || b.authors.length - a.authors.length)
 }
 
 /**
  * Manda uma solução aprovada pra galeria. Só vale pra quem entrou; quem joga como
- * visitante segue sem galeria. A função devolve o resultado que ela mesma calculou.
+ * visitante segue sem galeria. O servidor devolve o resultado que ele mesmo calculou.
  */
 export async function submit(levelId: string, design: Design, quiet = false): Promise<void> {
-  const c = await supabase()
-  if (!c || !online.get().player) return
+  if (!ONLINE || !online.get().player) return
   if (!quiet) online.set((s) => ({ ...s, sent: { levelId, state: 'sending' } }))
-  const { data, error } = await c.functions.invoke('submit', { body: { levelId, design } })
-  if (!quiet) {
-    const tooMany = (error as { context?: Response } | null)?.context?.status === 429
-    const sent: Sent = error || !data?.score ? { levelId, state: tooMany ? 'too-many' : 'failed' } : { levelId, state: data.saved ? 'saved' : 'kept', cost: data.score.cost }
-    online.set((s) => ({ ...s, sent }))
+  let sent: Sent
+  try {
+    const res = await api('submit', { method: 'POST', body: JSON.stringify({ levelId, design }) })
+    const data = (await res.json().catch(() => null)) as { saved?: boolean; score?: { cost: number } } | null
+    if (res.status === 429) sent = { levelId, state: 'too-many' }
+    else if (!res.ok || !data?.score) sent = { levelId, state: 'failed' }
+    else sent = { levelId, state: data.saved ? 'saved' : 'kept', cost: data.score.cost }
+  } catch {
+    sent = { levelId, state: 'failed' }
   }
+  if (!quiet) online.set((s) => ({ ...s, sent }))
   await loadLevel(levelId)
 }
 
@@ -208,19 +183,23 @@ export async function submit(levelId: string, design: Design, quiet = false): Pr
 
 /** O progresso guardado na conta de quem entrou, ou `null` se ainda não tem. */
 export async function pullSave(): Promise<unknown> {
-  const c = await supabase()
-  const me = online.get().player
-  if (!c || !me) return null
-  const res = await c.from('saves').select('data').eq('user_id', me.id).maybeSingle()
-  if (res.error || !res.data) return null
-  return (res.data as { data: unknown }).data
+  if (!online.get().player) return null
+  try {
+    const res = await api('save')
+    if (!res.ok) return null
+    return ((await res.json()) as { data: unknown }).data
+  } catch {
+    return null
+  }
 }
 
 /** Guarda o progresso na conta de quem entrou. */
 export async function pushSave(data: unknown): Promise<boolean> {
-  const c = await supabase()
-  const me = online.get().player
-  if (!c || !me) return false
-  const res = await c.from('saves').upsert({ user_id: me.id, data, updated_at: new Date().toISOString() })
-  return !res.error
+  if (!online.get().player) return false
+  try {
+    const res = await api('save', { method: 'PUT', body: JSON.stringify(data) })
+    return res.ok
+  } catch {
+    return false
+  }
 }

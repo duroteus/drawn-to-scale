@@ -367,7 +367,7 @@ export interface Messages {
   /** A abertura: como pular, com mouse e teclado ou no toque. */
   intro: { skip: string; skipTouch: string }
 
-  /** O placar e a conta. Só aparecem quando o build tem Supabase. */
+  /** As soluções e a conta. Só aparecem quando o build tem a chave do Clerk. */
   online: {
     /** O título do modal de soluções, e o botão que abre. */
     title: string
