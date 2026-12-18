@@ -854,6 +854,16 @@ export const pt: Messages = {
     stage: 'Etapa',
   },
 
+  medals: {
+    name: { gold: 'Medalha de ouro', silver: 'Medalha de prata', bronze: 'Medalha de bronze' },
+    note: (medal, par) =>
+      medal === 'gold'
+        ? `Custo mínimo: é o menor que encontramos pra esta prancha (${par}).`
+        : medal === 'silver'
+          ? `Até 20% acima do menor custo que encontramos (${par}). Falta pouco pro ouro.`
+          : `O menor custo que encontramos pra esta prancha é ${par}. Dá pra chegar perto?`,
+  },
+
   support: {
     title: 'Apoie o projeto',
     lead: 'Curtiu? O jogo é aberto e de graça. Se quiser mandar um agrado pra quem fez, fique à vontade: um cafezinho, uns R$ 5, já faz o dia.',

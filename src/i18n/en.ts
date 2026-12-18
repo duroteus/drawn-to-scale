@@ -831,6 +831,16 @@ export const en: Messages = {
     stage: 'Step',
   },
 
+  medals: {
+    name: { gold: 'Gold medal', silver: 'Silver medal', bronze: 'Bronze medal' },
+    note: (medal, par) =>
+      medal === 'gold'
+        ? `Lowest cost: the cheapest we've found for this sheet (${par}).`
+        : medal === 'silver'
+          ? `Within 20% of the lowest cost we've found (${par}). Gold is close.`
+          : `The lowest cost we've found for this sheet is ${par}. Can you get close?`,
+  },
+
   support: {
     title: 'Support the project',
     lead: "Enjoying it? The game is open source and free. If you'd like to send something to whoever made it, feel free.",

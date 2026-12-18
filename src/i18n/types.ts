@@ -2,6 +2,7 @@ import type { WireRefusal } from '../engine/design.ts'
 import type { PieceSpec } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import type { Medal } from '../game/medals.ts'
 import type { Locale } from './detect.ts'
 
 /**
@@ -323,6 +324,12 @@ export interface Messages {
     /** Os campos do carimbo quando a folha é de uma entrevista. */
     interview: string
     stage: string
+  }
+
+  /** As medalhas de cada folha aprovada: o nome e a frase do laudo (com o menor custo já formatado). */
+  medals: {
+    name: Record<Medal, string>
+    note(medal: Medal, par: string): string
   }
 
   /** O convite pra apoiar o projeto. */

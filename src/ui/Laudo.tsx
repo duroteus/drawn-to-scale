@@ -5,6 +5,8 @@ import { replay } from '../state/clock.ts'
 import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Hero } from './art.tsx'
+import { Medal } from './Medal.tsx'
+import { PAR, medalOf } from '../game/medals.ts'
 
 /**
  * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
@@ -39,6 +41,16 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
           ))}
           {idle.length > 0 && <li>{t.idle(idle)}</li>}
         </ul>
+      )}
+
+      {!compact && verdict.passed && (
+        <div className="medal-line">
+          <Medal medal={medalOf(level.id, verdict.cost)} size={40} />
+          <p>
+            <strong>{t.medals.name[medalOf(level.id, verdict.cost)]}</strong>
+            <span>{t.medals.note(medalOf(level.id, verdict.cost), t.format.money(PAR[level.id]))}</span>
+          </p>
+        </div>
       )}
 
       {!compact && verdict.passed && (

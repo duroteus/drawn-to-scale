@@ -9,6 +9,8 @@ import { LangSwitch } from './LangSwitch.tsx'
 import { TrophyButton } from './Online.tsx'
 import { Support } from './Support.tsx'
 import { Icon } from './Symbol.tsx'
+import { Medal } from './Medal.tsx'
+import { medalOf } from '../game/medals.ts'
 import { Hero } from './art.tsx'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -133,7 +135,14 @@ export function SheetIndex() {
               </>
             ) : done?.passed ? (
               <>
-                <Icon name="check" size={14} />
+                {done.bestCost != null ? (
+                  <span className="index__medal" title={t.medals.name[medalOf(l.id, done.bestCost)]}>
+                    <Medal medal={medalOf(l.id, done.bestCost)} size={24} />
+                    <span className="sr-only">{t.medals.name[medalOf(l.id, done.bestCost)]}</span>
+                  </span>
+                ) : (
+                  <Icon name="check" size={14} />
+                )}
                 {t.index.approved(done.bestCost != null ? t.format.money(done.bestCost) : null)}
               </>
             ) : (

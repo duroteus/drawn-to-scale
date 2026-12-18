@@ -2420,3 +2420,62 @@
   border-top: 0;
   padding-top: 0;
 }
+
+/* ───────────── medalhas ───────────── */
+
+/* O traço é a tinta do desenho; só o disco leva a cor do metal. */
+.medal {
+  flex: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+  --metal: #c98a55;
+}
+
+.medal--silver {
+  --metal: #c3c8dd;
+}
+
+.medal--gold {
+  --metal: #e6b43c;
+}
+
+.medal__disc {
+  fill: var(--metal);
+}
+
+.medal__star {
+  fill: rgb(255 255 255 / 0.55);
+  stroke-width: 1;
+}
+
+.medal__mark {
+  stroke-width: 1.3;
+}
+
+/* No laudo: a medalha da revisão e a frase com o menor custo. */
+.medal-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule-soft);
+  background: rgb(255 255 255 / 0.35);
+}
+
+.medal-line p {
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.medal-line strong {
+  font-size: 15px;
+  font-weight: 750;
+}
+
+/* No índice, a medalha toma o lugar do sinal de aprovada. */
+.index__medal {
+  display: inline-flex;
+}
