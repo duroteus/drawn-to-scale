@@ -1,9 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="5" fill="#eceef6"/>
-  <rect x="1.5" y="1.5" width="29" height="29" rx="3.5" fill="none" stroke="#272b8c" stroke-width="2"/>
-  <path d="M12 11h8M12 21h8M16 11v10" fill="none" stroke="#272b8c" stroke-width="1.6"/>
-  <rect x="5.5" y="8" width="7" height="6" fill="#eceef6" stroke="#272b8c" stroke-width="1.8"/>
-  <rect x="19.5" y="8" width="7" height="6" fill="#eceef6" stroke="#272b8c" stroke-width="1.8"/>
-  <rect x="12.5" y="18" width="7" height="6" fill="#eceef6" stroke="#272b8c" stroke-width="1.8"/>
-  <circle cx="16" cy="11" r="2.2" fill="#c4261f"/>
+  <!-- Bloco de tinta com o D do logo (Bagel Fat One em contorno) e o ponto vermelho de um pedido. -->
+  <rect width="32" height="32" rx="7" fill="#272b8c"/>
+  <path fill="#eceef6" d="M10.61 7.00L15.05 7.00Q18.15 7.00 20.12 8.16Q22.09 9.32 23.05 11.45Q24.00 13.58 24.00 16.50L24.00 16.50Q24.00 21.41 21.89 23.70Q19.77 26 15.41 26L15.41 26L14.26 26Q12.99 26 11.89 25.74Q10.79 25.48 9.96 24.79Q9.12 24.09 8.65 22.84Q8.18 21.59 8.18 19.61L8.18 19.61Q8.18 17.75 8.69 16.40Q9.20 15.04 9.91 14.23Q10.61 13.42 11.19 13.24L11.19 13.24L11.05 12.74L10.61 12.74Q9.41 12.74 8.72 11.97Q8.03 11.20 8.00 9.90L8.00 9.90Q7.98 8.59 8.69 7.80Q9.41 7.00 10.61 7.00L10.61 7.00ZM13.17 13.19L13.17 19.27Q13.17 19.81 13.42 20.02Q13.66 20.23 14.16 20.23L14.16 20.23L15.57 20.23Q16.90 20.23 17.63 19.66Q18.36 19.08 18.66 18.18Q18.96 17.28 18.96 16.27L18.96 16.27Q18.96 15.25 18.66 14.31Q18.36 13.37 17.63 12.77Q16.90 12.17 15.57 12.17L15.57 12.17L14.16 12.17Q13.66 12.17 13.42 12.39Q13.17 12.61 13.17 13.19L13.17 13.19Z"/>
+  <circle cx="25.2" cy="7.4" r="3" fill="#c4261f" stroke="#272b8c" stroke-width="1.2"/>
 </svg>
