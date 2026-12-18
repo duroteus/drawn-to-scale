@@ -843,6 +843,23 @@ export const en: Messages = {
     link: 'Support the project',
   },
 
+  welcome: {
+    hello: 'Hi! Welcome to',
+    lead: "A system design game. Each sheet brings a client's request: you build the architecture from parts, run a load test and find out where it breaks.",
+    steps: [
+      'Read the request and what the design needs, in the left column.',
+      'Drag parts onto the sheet and connect them by pulling from the dot on the edge.',
+      'Run the test. Requests travel through the drawing, and the reviewer marks in red pencil where they were lost.',
+    ],
+    path: 'Nine sheets in four tiers, from tutorial to senior, plus classic interview cases. Stuck? Ask for a hint.',
+    saved: 'Your progress is saved in this browser.',
+    signIn: 'Signing in with GitHub or Google is optional: it puts you on the leaderboard.',
+    source: 'The game is free and open source.',
+    github: 'See it on GitHub',
+    start: 'Start',
+    again: 'What is Drawn to Scale?',
+  },
+
   intro: { skip: 'Click or press any key to skip', skipTouch: 'Tap to skip' },
 
   online: {

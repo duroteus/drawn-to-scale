@@ -325,7 +325,6 @@ export interface Messages {
     stage: string
   }
 
-  /** A abertura. */
   /** O convite pra apoiar o projeto. */
   support: {
     title: string
@@ -338,6 +337,24 @@ export interface Messages {
     copyCode: string
     codeCopied: string
     link: string
+  }
+
+  /** As boas-vindas do primeiro acesso: o que é o jogo e como se joga. */
+  welcome: {
+    /** A saudação, logo antes do nome do jogo. */
+    hello: string
+    lead: string
+    /** Os passos de uma prancha, em ordem. */
+    steps: string[]
+    path: string
+    saved: string
+    /** Só com o placar ligado: o login é opcional. */
+    signIn: string
+    source: string
+    github: string
+    start: string
+    /** O link no índice de pranchas que abre as boas-vindas de novo. */
+    again: string
   }
 
   /** A abertura: como pular, com mouse e teclado ou no toque. */

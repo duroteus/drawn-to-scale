@@ -866,6 +866,23 @@ export const pt: Messages = {
     link: 'Apoiar pelo cartão',
   },
 
+  welcome: {
+    hello: 'Olá! Seja bem-vindo(a) ao',
+    lead: 'Um jogo de projeto de sistemas. Cada prancha traz o pedido de um cliente: você monta a arquitetura com peças, roda um ensaio de carga e descobre onde ela quebra.',
+    steps: [
+      'Leia o pedido e o que o projeto precisa, na coluna da esquerda.',
+      'Arraste as peças pra folha e ligue uma na outra, puxando da bolinha na borda.',
+      'Rode o ensaio. Os pedidos percorrem o desenho, e o revisor marca a lápis vermelho onde eles se perderam.',
+    ],
+    path: 'São nove pranchas em quatro níveis, do tutorial ao sênior, mais casos clássicos de entrevista. Travou? Peça uma dica.',
+    saved: 'Seu progresso fica salvo neste navegador.',
+    signIn: 'Entrar com GitHub ou Google é opcional: serve pra aparecer no placar.',
+    source: 'O jogo é de graça e tem código aberto.',
+    github: 'Ver no GitHub',
+    start: 'Começar',
+    again: 'O que é o Drawn to Scale?',
+  },
+
   intro: { skip: 'Clique ou aperte qualquer tecla pra pular', skipTouch: 'Toque pra pular' },
 
   online: {

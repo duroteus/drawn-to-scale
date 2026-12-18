@@ -4,7 +4,7 @@ import type { GameLevel } from '../../../src/game/levels.ts'
 import { useT } from '../../../src/i18n/index.ts'
 import { game, isUnlocked, levelOf, openSheet, unlockEverything } from '../../../src/state/game.ts'
 import { useStore } from '../../../src/state/store.ts'
-import { indexOpen } from '../../../src/state/ui.ts'
+import { indexOpen, welcomeOpen } from '../../../src/state/ui.ts'
 import { LangSwitch } from '../../../src/ui/LangSwitch.tsx'
 import { TrophyButton } from '../../../src/ui/Online.tsx'
 import { Support } from '../../../src/ui/Support.tsx'
@@ -198,6 +198,18 @@ export function SheetIndex() {
             </div>
           ))}
         </section>
+        <p className="index__foot index__about">
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              indexOpen.set(false)
+              welcomeOpen.set(true)
+            }}
+          >
+            {t.welcome.again}
+          </button>
+        </p>
         <Support />
         {anyLocked && (
           <p className="index__foot">

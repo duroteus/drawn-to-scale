@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useT } from '../i18n/index.ts'
+import { introPlaying } from '../state/ui.ts'
 import '../styles/intro.css'
 
 /**
@@ -62,6 +63,11 @@ export function Intro() {
   const t = useT()
   const [phase, setPhase] = useState<'off' | 'wait' | 'play' | 'leave'>(() => (shouldPlay() ? 'wait' : 'off'))
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  // Avisa antes de qualquer efeito comum rodar: as boas-vindas não podem abrir por cima da abertura.
+  useLayoutEffect(() => {
+    introPlaying.set(phase !== 'off')
+  }, [phase])
 
   // Espera a letra do nome carregar (no máximo 800 ms): escrever com a letra errada e trocar no meio estraga.
   useEffect(() => {

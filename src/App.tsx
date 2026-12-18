@@ -7,6 +7,7 @@ import { Board } from './ui/Board.tsx'
 import { Notes } from './ui/Notes.tsx'
 import { Intro } from './ui/Intro.tsx'
 import { LeaderboardDialog } from './ui/Online.tsx'
+import { WelcomeDialog } from './ui/Welcome.tsx'
 import { SheetIndex, TitleBlock } from './ui/TitleBlock.tsx'
 
 /** Atalhos de teclado. Não interferem quando o foco está num botão ou campo. */
@@ -81,6 +82,7 @@ export default function App() {
       <SheetIndex />
       <LeaderboardDialog />
       <Intro />
+      <WelcomeDialog />
     </div>
   )
 }

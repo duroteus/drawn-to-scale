@@ -10,6 +10,7 @@ import { Notes } from './ui/Notes.tsx'
 import { ProtoBar } from './ui/ProtoBar.tsx'
 import { Intro } from '../../src/ui/Intro.tsx'
 import { LeaderboardDialog } from '../../src/ui/Online.tsx'
+import { WelcomeDialog } from '../../src/ui/Welcome.tsx'
 import { SheetIndex, TitleBlock } from './ui/TitleBlock.tsx'
 
 /** Atalhos de teclado. Não interferem quando o foco está num botão ou campo. */
@@ -93,6 +94,7 @@ function Game() {
       <SheetIndex />
       <LeaderboardDialog />
       <Intro />
+      <WelcomeDialog />
       <ProtoBar />
     </div>
   )
