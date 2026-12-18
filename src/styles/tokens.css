@@ -5,14 +5,6 @@
  * da maquete. Nada aqui é uma cor nova de outra família.
  */
 
-@font-face {
-  font-family: 'Recursive Variable';
-  font-style: oblique 0deg 15deg;
-  font-display: swap;
-  font-weight: 300 1000;
-  src: url('../../../node_modules/@fontsource-variable/recursive/files/recursive-latin-full-normal.woff2') format('woff2-variations');
-}
-
 :root {
   color-scheme: light;
 

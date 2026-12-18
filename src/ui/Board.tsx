@@ -1,18 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { SHEET, resolveWire } from '../engine/design.ts'
 import type { PieceNode } from '../engine/types.ts'
+import { HOME, KIND_ORDER } from '../game/catalog.ts'
 import { useT } from '../i18n/index.ts'
-import { connect, designOf, disconnect, game, redo, resetSheet, say, select, undo } from '../state/game.ts'
+import { connect, designOf, disconnect, game, levelOf, redo, resetSheet, say, select, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView, fitSheet } from './boardView.ts'
 import type { Fit } from './boardView.ts'
+import { Icon } from './Symbol.tsx'
+import { Model } from './art.tsx'
 import { looseWire, pieceAt, wireShape } from './geometry.ts'
 import type { Pt } from './geometry.ts'
 import { Markup } from './Markup.tsx'
 import { Packets } from './Packets.tsx'
 import { Piece } from './Piece.tsx'
-import { Icon } from './Symbol.tsx'
 
 /** Um fio sendo puxado de uma peça até o cursor. */
 interface Pull {
@@ -20,6 +22,8 @@ interface Pull {
   to: Pt
   over: string | null
   ok: boolean
+  /** Soltou em cima de uma peça que não liga: o fio treme antes de sumir. */
+  rejected?: boolean
 }
 
 function useFit(): [RefObject<HTMLDivElement | null>, Fit] {
@@ -53,15 +57,15 @@ function Tools() {
   const t = useT()
   return (
     <div className="board__tools" role="toolbar" aria-label={t.board.tools}>
-      <button type="button" className="tool" onClick={undo} disabled={!canUndo} title={t.board.undoHint}>
+      <button type="button" className="tool pressable" onClick={undo} disabled={!canUndo} title={t.board.undoHint}>
         <Icon name="undo" />
         <span className="sr-only">{t.board.undo}</span>
       </button>
-      <button type="button" className="tool" onClick={redo} disabled={!canRedo} title={t.board.redoHint}>
+      <button type="button" className="tool pressable" onClick={redo} disabled={!canRedo} title={t.board.redoHint}>
         <Icon name="redo" />
         <span className="sr-only">{t.board.redo}</span>
       </button>
-      <button type="button" className="tool tool--text" onClick={resetSheet} title={t.board.resetHint}>
+      <button type="button" className="tool tool--text pressable" onClick={resetSheet} title={t.board.resetHint}>
         <Icon name="reset" />
         {t.board.reset}
       </button>
@@ -69,14 +73,28 @@ function Tools() {
   )
 }
 
+/** Marcas de corte nos quatro cantos: mostram até onde vai a área de desenho. */
+const CROP = `M0 16V0H16M${SHEET.w - 16} 0H${SHEET.w}V16M${SHEET.w} ${SHEET.h - 16}V${SHEET.h}H${SHEET.w - 16}M16 ${SHEET.h}H0V${SHEET.h - 16}`
+
 export function Board() {
   const design = useStore(game, designOf)
+  const level = useStore(game, levelOf)
+  const levelId = level.id
   const editing = useStore(game, (s) => s.mode === 'edit')
   const selection = useStore(game, (s) => s.selection)
   const [ref, fit] = useFit()
   const [pull, setPull] = useState<Pull | null>(null)
   const stop = useRef<(() => void) | null>(null)
   const t = useT()
+
+  // Folha recém-aberta: as peças pousam uma depois da outra e os fios se desenham em seguida.
+  // Depois disso, o que o jogador acrescenta aparece na hora.
+  const [settled, setSettled] = useState<string | null>(null)
+  const fresh = settled !== levelId
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(levelId), 1100)
+    return () => clearTimeout(t)
+  }, [levelId])
 
   // Se o componente sair da tela com um fio no ar, solta os ouvintes globais.
   useEffect(() => () => stop.current?.(), [])
@@ -105,22 +123,31 @@ export function Board() {
       lastOver = over
       return { from: id, to, over, ok }
     }
+    const listen = (on: boolean) => {
+      const fn = on ? window.addEventListener : window.removeEventListener
+      fn('pointermove', move)
+      fn('pointerup', end)
+      fn('pointercancel', end)
+    }
     const move = (ev: PointerEvent) => setPull(track(ev))
     const end = (ev: PointerEvent) => {
       const last = track(ev)
-      stop.current?.()
-      if (ev.type === 'pointerup' && last.over) connect(id, last.over)
+      listen(false)
+      stop.current = null
+      if (ev.type === 'pointerup' && last.over && !connect(id, last.over)) {
+        // Não ligou: o fio treme em vermelho por um instante, pra mostrar a recusa.
+        setPull({ ...last, rejected: true })
+        setTimeout(() => setPull((p) => (p?.rejected ? null : p)), 280)
+        return
+      }
+      setPull(null)
     }
     stop.current = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
+      listen(false)
       stop.current = null
       setPull(null)
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
+    listen(true)
     setPull({ from: id, to: boardView.toSheet(e.clientX, e.clientY), over: null, ok: false })
   }
 
@@ -149,24 +176,29 @@ export function Board() {
 
   const puller = pull ? byId.get(pull.from) : undefined
   const empty = design.nodes.length === 1 && design.wires.length === 0
+  const ghosts = KIND_ORDER.filter((k) => (level.inventory[k] ?? 0) > 0)
+  const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (pull.ok ? ' is-ok' : ' is-bad') : ''
 
   return (
-    <section className={`board${editing ? '' : ' is-playing'}`} aria-label={t.board.region}>
-      <div className="board__view" ref={ref} onPointerDown={startPan}>
+    <section className={`board${editing ? '' : ' is-playing'}${fresh ? ' is-fresh' : ''}`} aria-label={t.board.region}>
+      {/* A folha só rola quando chega no tamanho mínimo legível e ainda assim não cabe. */}
+      <div className={`board__view${fit.k <= 0.7201 ? ' is-scrollable' : ''}`} ref={ref} onPointerDown={startPan}>
         <div className="board__stage" style={{ width: fit.w, height: fit.h }}>
           <div
+            key={levelId}
             className="board__sheet"
             style={{ width: SHEET.w, height: SHEET.h, transform: `translate(${fit.tx}px, ${fit.ty}px) scale(${fit.k})` }}
           >
             <svg className="board__wires" viewBox={`0 0 ${SHEET.w} ${SHEET.h}`} width={SHEET.w} height={SHEET.h}>
-              {design.wires.map((wire) => {
+              <path className="board__crop" d={CROP} />
+              {design.wires.map((wire, i) => {
                 const a = byId.get(wire.from)
                 const b = byId.get(wire.to)
                 if (!a || !b) return null
                 const shape = wireShape(a, b)
                 const selected = selection?.type === 'wire' && selection.id === wire.id
                 return (
-                  <g key={wire.id} className={`wire${selected ? ' is-selected' : ''}`}>
+                  <g key={wire.id} className={`wire${selected ? ' is-selected' : ''}`} style={{ '--i': i } as CSSProperties}>
                     <path
                       className="wire__hit"
                       d={shape.d}
@@ -180,7 +212,7 @@ export function Board() {
                       }}
                       onKeyDown={(e) => wireKey(e, wire.id)}
                     />
-                    <path className="wire__line" d={shape.d} />
+                    <path className="wire__line" d={shape.d} pathLength={1} />
                     <path className="wire__arrow" d={shape.arrow} />
                     {selected && editing && (
                       <g
@@ -207,9 +239,7 @@ export function Board() {
                   </g>
                 )
               })}
-              {pull && puller && (
-                <path className={`wire__pull${pull.over ? (pull.ok ? ' is-ok' : ' is-bad') : ''}`} d={looseWire(puller, pull.to).d} />
-              )}
+              {pull && puller && <path className={`wire__pull${pullState}`} d={looseWire(puller, pull.to).d} />}
             </svg>
 
             {design.nodes.map((node, index) => (
@@ -218,7 +248,7 @@ export function Board() {
                 node={node}
                 index={index}
                 selected={selection?.type === 'piece' && selection.id === node.id}
-                drop={pull && pull.over === node.id ? (pull.ok ? 'ok' : 'bad') : null}
+                drop={pull && !pull.rejected && pull.over === node.id ? (pull.ok ? 'ok' : 'bad') : null}
                 onWireStart={startWire}
               />
             ))}
@@ -226,11 +256,19 @@ export function Board() {
             <Markup />
 
             {empty && editing && (
-              <p className="board__empty">
-                {t.board.empty[0]}
-                <br />
-                {t.board.empty[1]}
-              </p>
+              <>
+                {/* Folha vazia: o que falta aparece em fantasma, bem onde a peça pousa se o jogador só clicar nela. */}
+                {ghosts.map((kind) => (
+                  <div key={kind} className="board__ghost" style={{ left: HOME[kind].x, top: HOME[kind].y }} aria-hidden="true">
+                    <Model kind={kind} size={68} />
+                  </div>
+                ))}
+                <p className="board__empty">
+                  {t.board.empty[0]}
+                  <br />
+                  {t.board.empty[1]}
+                </p>
+              </>
             )}
           </div>
 

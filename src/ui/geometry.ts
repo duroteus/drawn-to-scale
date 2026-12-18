@@ -1,14 +1,41 @@
 import { PIECE } from '../engine/design.ts'
-import type { Design, PieceNode } from '../engine/types.ts'
+import type { Design, PieceKind, PieceNode } from '../engine/types.ts'
 
 /**
  * Geometria dos fios. A mesma curva serve pro traço no desenho (SVG) e pro caminho
  * que os pedidos percorrem na animação, então os dois nunca desalinham.
+ *
+ * A peça é uma miniatura em pé com o nome embaixo. O fio chega na miniatura, não na
+ * caixa inteira: pelos lados, na altura do meio dela; por cima ou por baixo, no eixo.
  */
 
 export interface Pt {
   x: number
   y: number
+}
+
+/** Onde fica o meio da miniatura dentro da peça (o fio chega nessa altura). */
+export const MODEL = { cy: 34 } as const
+
+/**
+ * Até onde vai cada miniatura, a partir do meio dela: [pros lados, pra cima].
+ * O fio encosta na silhueta de cada uma, em vez de parar numa caixa igual pra todas.
+ */
+const EXTENT: Record<PieceKind, [number, number]> = {
+  client: [31, 12],
+  cdn: [25, 28],
+  lb: [32, 20],
+  server: [23, 29],
+  cache: [29, 18],
+  db: [24, 27],
+  replica: [31, 28],
+  queue: [33, 14],
+  worker: [24, 22],
+}
+
+/** Meia largura da miniatura: onde ficam as bolinhas de ligar. */
+export function reachOf(kind: PieceKind): number {
+  return EXTENT[kind][0]
 }
 
 type Side = 'left' | 'right' | 'top' | 'bottom'
@@ -20,20 +47,26 @@ const NORMAL: Record<Side, Pt> = {
   bottom: { x: 0, y: 1 },
 }
 
+/** O meio da miniatura: é dele que os fios e os efeitos partem. */
 export function center(n: PieceNode): Pt {
-  return { x: n.x + PIECE.w / 2, y: n.y + PIECE.h / 2 }
+  return { x: n.x + PIECE.w / 2, y: n.y + MODEL.cy }
 }
 
 function anchor(n: PieceNode, side: Side): Pt {
   const c = center(n)
-  return { x: c.x + (NORMAL[side].x * PIECE.w) / 2, y: c.y + (NORMAL[side].y * PIECE.h) / 2 }
+  const [reach, rise] = EXTENT[n.kind]
+  if (side === 'left') return { x: c.x - reach, y: c.y }
+  if (side === 'right') return { x: c.x + reach, y: c.y }
+  if (side === 'top') return { x: c.x, y: c.y - rise }
+  // Por baixo, o fio chega depois do nome e do custo.
+  return { x: c.x, y: n.y + PIECE.h - 6 }
 }
 
 /** De que lado de cada peça o fio sai e chega: pelos lados, a não ser que uma esteja em cima da outra. */
 function sidesBetween(a: Pt, b: Pt): [Side, Side] {
   const dx = b.x - a.x
   const dy = b.y - a.y
-  if (Math.abs(dx) - PIECE.w >= 16) return dx >= 0 ? ['right', 'left'] : ['left', 'right']
+  if (Math.abs(dx) >= PIECE.w) return dx >= 0 ? ['right', 'left'] : ['left', 'right']
   return dy >= 0 ? ['bottom', 'top'] : ['top', 'bottom']
 }
 
@@ -66,9 +99,8 @@ function shape(p0: Pt, n0: Pt, p3: Pt, n3: Pt): WireShape {
   const r = (v: number) => Math.round(v * 10) / 10
   const d = `M${r(p0.x)} ${r(p0.y)}C${r(p1.x)} ${r(p1.y)} ${r(p2.x)} ${r(p2.y)} ${r(p3.x)} ${r(p3.y)}`
   // A seta aponta contra a normal do lado de chegada.
-  const back = { x: n3.x, y: n3.y }
-  const side = { x: -back.y, y: back.x }
-  const tip = (s: number) => `${r(p3.x + back.x * 8 + side.x * 4.2 * s)} ${r(p3.y + back.y * 8 + side.y * 4.2 * s)}`
+  const side = { x: -n3.y, y: n3.x }
+  const tip = (s: number) => `${r(p3.x + n3.x * 8 + side.x * 4.2 * s)} ${r(p3.y + n3.y * 8 + side.y * 4.2 * s)}`
   const arrow = `M${tip(1)}L${r(p3.x)} ${r(p3.y)}L${tip(-1)}`
   return { p0, p1, p2, p3, d, arrow, mid: bezier(p0, p1, p2, p3, 0.5) }
 }
@@ -80,13 +112,12 @@ export function wireShape(from: PieceNode, to: PieceNode): WireShape {
 
 /** Fio provisório, enquanto o jogador arrasta de uma peça até o cursor. */
 export function looseWire(from: PieceNode, to: Pt): WireShape {
-  const c = center(from)
-  const [sa, sb] = sidesBetween(c, to)
+  const [sa, sb] = sidesBetween(center(from), to)
   return shape(anchor(from, sa), NORMAL[sa], to, NORMAL[sb])
 }
 
 /** A peça sob um ponto da folha, com uma folga pra facilitar soltar o fio nela. */
-export function pieceAt(design: Design, p: Pt, margin = 8): PieceNode | undefined {
+export function pieceAt(design: Design, p: Pt, margin = 6): PieceNode | undefined {
   for (let i = design.nodes.length - 1; i >= 0; i--) {
     const n = design.nodes[i]
     if (p.x >= n.x - margin && p.x <= n.x + PIECE.w + margin && p.y >= n.y - margin && p.y <= n.y + PIECE.h + margin) {

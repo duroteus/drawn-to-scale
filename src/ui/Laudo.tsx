@@ -4,6 +4,7 @@ import { LevelStatus } from './Online.tsx'
 import { replay } from '../state/clock.ts'
 import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
+import { Hero } from './art.tsx'
 
 /**
  * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
@@ -59,15 +60,20 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <div className="laudo__actions">
           {verdict.passed && next && (
-            <button type="button" className="btn btn--main" onClick={() => openSheet(next.id)}>
+            <button type="button" className="btn btn--main pressable" onClick={() => openSheet(next.id)}>
               {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
             </button>
           )}
-          {verdict.passed && !next && level.kind === 'project' && <p className="laudo__end">{t.report.end}</p>}
-          <button type="button" className={`btn ${verdict.passed ? 'btn--quiet' : 'btn--main'}`} onClick={backToDrawing}>
+          {verdict.passed && !next && level.kind === 'project' && (
+            <div className="laudo__end">
+              <Hero width={210} />
+              <p>{t.report.end}</p>
+            </div>
+          )}
+          <button type="button" className={`btn pressable ${verdict.passed ? 'btn--quiet' : 'btn--main'}`} onClick={backToDrawing}>
             {t.bench.back}
           </button>
-          <button type="button" className="btn btn--quiet" onClick={replay}>
+          <button type="button" className="btn btn--quiet pressable" onClick={replay}>
             {t.bench.again}
           </button>
         </div>

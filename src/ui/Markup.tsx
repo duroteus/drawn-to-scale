@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
-import { PIECE, SHEET } from '../engine/design.ts'
+import { SHEET } from '../engine/design.ts'
 import type { Cause, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { designOf, game, resultIsCurrent } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
+import { center } from './geometry.ts'
 
 /**
  * As anotações do revisor: depois do ensaio, cada peça onde pedidos se perderam ganha
@@ -81,14 +82,16 @@ export function Markup() {
         {marks.map((mark, i) => {
           const { node, notes } = mark
           const seed = hash(node.id)
-          const cx = node.x + PIECE.w / 2
-          const cy = node.y + PIECE.h / 2
-          const rx = PIECE.w / 2 + 15
-          const ry = PIECE.h / 2 + 13
+          // O círculo pega só a miniatura: o nome e o custo embaixo continuam legíveis.
+          const c = center(node)
+          const cx = c.x
+          const cy = c.y - 3
+          const rx = 47
+          const ry = 32
           // O recado vai em cima da peça. Se não couber, embaixo.
-          const above = node.y - ry + PIECE.h / 2 - notes.length * 17 > 6
-          const ty = above ? cy - ry - 8 - (notes.length - 1) * 17 : cy + ry + 20
-          const tx = Math.min(node.x - 6, SHEET.w - 190)
+          const above = cy - ry - notes.length * 17 > 8
+          const ty = above ? cy - ry - 9 - (notes.length - 1) * 17 : cy + ry + 22
+          const tx = Math.max(6, Math.min(node.x - 8, SHEET.w - 190))
           return (
             <g key={node.id} className="mark" style={{ '--i': i } as CSSProperties}>
               <path className="mark__loop" d={loop(cx, cy, rx, ry, seed)} pathLength={1} />

@@ -81,7 +81,7 @@ Texts live in `src/i18n/`, one file per language (`pt.ts`, `en.ts`), both in the
 
 1. Read the request and the requirements in the left column.
 2. Click a part in the list to add it to the sheet, or drag it where you want.
-3. Connect two parts by pulling from the dot on the edge of one to the other. The wire's direction is worked out for you, and if the parts can't be connected the game explains why.
+3. Connect two parts by pulling from the dot next to one onto the other. The wire's direction is worked out for you, and if the parts can't be connected the game explains why.
 4. From sheet 2 on, servers, databases and replicas have a machine size (S, M, L). Select the part and choose the size in the left column: each step doubles the slots, but the price rises faster than that.
 5. Run the test. You can pause, change the speed, jump from event to event and drag the timeline.
 6. At the end comes the report. Pass, and the next sheet opens. Finish the last one of a tier, and you move up to the next.
@@ -141,22 +141,11 @@ src/
     pt.ts, en.ts  the texts: interface, sheets, test narration, report
   state/      game state and the playback clock, outside React
   ui/         the components and the canvas drawing of the requests
+    art.tsx       the parts' miniatures, drawn in SVG
   styles/     the CSS
 ```
 
 The core idea: `simulate()` computes the whole test at once and returns a record (every leg of every request's trip, the parts' state every 100 ms, the narrated events). The interface only plays that record back. That's why you can rewind and speed up without recalculating anything, and why the tests can prove every sheet has a solution without opening a browser.
-
-## Design prototype
-
-`design/` holds a proposal for a new look: model-style miniatures instead of boxes, motion when picking up and dropping parts, the sheet resting on a desk. It reuses the game's engine, state and texts (in both languages) and only swaps the visual layer, so you can actually play it. The game's look in `src/` stays as it was until the proposal is approved.
-
-- `design/prototype.html`: the finished prototype, in a single file. Opens with a double-click.
-- `design/amostra.html`: a short page with the identity, the miniatures and the main motions.
-- `npm run design:dev`: the prototype with live reload, for tweaking.
-- `npm run design`: rebuilds `prototype.html`.
-- With `?arte` in the address, it shows the contact sheet with all the miniatures.
-
-![The proposed design, with the last sheet in the middle of the test](design/novo-completo.jpg)
 
 ## Creating a sheet
 
@@ -171,7 +160,7 @@ Sheet texts quote the parts' numbers straight from `SPECS`, so they never drift 
 
 1. Numbers in `SPECS` and allowed connections in `CAN_CALL` (`src/engine/pieces.ts`).
 2. Its behavior when it receives a call, in `simulate.ts`.
-3. Its name, description and failure sentences in `src/i18n/pt.ts` and `en.ts`; its spot on the sheet in `src/game/catalog.ts`; its symbol in `src/ui/Symbol.tsx`.
+3. Its name, description and failure sentences in `src/i18n/pt.ts` and `en.ts`; its spot on the sheet in `src/game/catalog.ts`; its miniature in `src/ui/art.tsx`.
 
 ## License
 

@@ -335,7 +335,7 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Quiet traffic'],
     hints: [
       'Drag a Server and a Database from the parts list onto the sheet.',
-      'To connect two parts, drag from the dot on the edge of one to the other.',
+      'To connect two parts, drag from the dot next to one onto the other.',
       'Users talk to the server, and the server looks things up in the database.',
     ],
     lesson: {
@@ -729,7 +729,7 @@ export const en: Messages = {
     resetHint: "Go back to this sheet's original drawing",
     wire: (from, to) => `Connection from ${from} to ${to}`,
     cut: (from, to) => `Disconnect ${from} from ${to}`,
-    empty: ['Drag parts from the list below onto the sheet.', "Then connect them by pulling from the dot on a part's edge."],
+    empty: ['Drag parts from the list below onto the sheet.', 'Then connect them by pulling from the dot next to a part.'],
   },
 
   notes: {
@@ -848,7 +848,7 @@ export const en: Messages = {
     lead: "A system design game. Each sheet brings a client's request: you build the architecture from parts, run a load test and find out where it breaks.",
     steps: [
       'Read the request and what the design needs, in the left column.',
-      'Drag parts onto the sheet and connect them by pulling from the dot on the edge.',
+      'Drag parts onto the sheet and connect them by pulling from the dot next to a part.',
       'Run the test. Requests travel through the drawing, and the reviewer marks in red pencil where they were lost.',
     ],
     path: 'Nine sheets in four tiers, from tutorial to senior, plus classic interview cases. Stuck? Ask for a hint.',
@@ -886,6 +886,7 @@ export const en: Messages = {
 
   index: {
     title: 'Sheets of the BreadNow project',
+    lead: 'Nine sheets in four tiers, from the first page going live to the busiest day of the year.',
     close: 'Close',
     lockedUntil: (number) => `get ${number} approved first`,
     approved: (cost) => `approved${cost ? ` at ${cost}` : ''}`,

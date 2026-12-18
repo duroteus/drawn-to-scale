@@ -388,6 +388,8 @@ export interface Messages {
 
   index: {
     title: string
+    /** A linha embaixo do título. */
+    lead: string
     close: string
     lockedUntil(number: string): string
     approved(cost: string | null): string

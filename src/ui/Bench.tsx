@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import type { PointerEvent } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
 import { rateAt } from '../engine/simulate.ts'
 import type { Level, ReqKind } from '../engine/types.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
@@ -107,7 +107,7 @@ function Timeline() {
           </span>
         ))}
       </div>
-      <div className="timeline__ruler num" aria-hidden="true">
+      <div className="timeline__ruler num" style={{ '--second': `${100 / span}%` } as CSSProperties} aria-hidden="true">
         {ticks.map((s) => (
           <span key={s} style={{ left: at(s) }}>
             {s === 0 ? '0' : `${s} s`}
@@ -125,18 +125,14 @@ function MainButton() {
   const atEnd = useStore(clockView, (v) => v.done && !v.playing)
   const t = useT()
 
-  if (!running) {
-    return (
-      <button type="button" className="btn btn--main btn--run" onClick={runSheet}>
-        <Icon name="play" size={16} />
-        {t.bench.run}
-      </button>
-    )
-  }
+  const label = !running ? t.bench.run : playing ? t.bench.pause : atEnd ? t.bench.again : t.bench.resume
   return (
-    <button type="button" className="btn btn--main btn--run" onClick={togglePlay} title={t.bench.spaceKey}>
-      <Icon name={playing ? 'pause' : 'play'} size={16} />
-      {playing ? t.bench.pause : atEnd ? t.bench.again : t.bench.resume}
+    <button type="button" className="btn btn--main btn--run pressable" onClick={running ? togglePlay : runSheet} title={running ? t.bench.spaceKey : undefined}>
+      {/* A chave faz o rótulo novo entrar com um movimento curto, sem o botão sair do lugar. */}
+      <span className="swap" key={label}>
+        <Icon name={running && playing ? 'pause' : 'play'} size={16} />
+        {label}
+      </span>
     </button>
   )
 }
@@ -157,11 +153,11 @@ function Transport() {
 
   return (
     <div className="transport" role="group" aria-label={t.bench.playback}>
-      <button type="button" className="tool" onClick={() => stepEvent(-1)} title={t.bench.prevEventHint}>
+      <button type="button" className="tool pressable" onClick={() => stepEvent(-1)} title={t.bench.prevEventHint}>
         <Icon name="prev" />
         <span className="sr-only">{t.bench.prevEvent}</span>
       </button>
-      <button type="button" className="tool" onClick={() => stepEvent(1)} title={t.bench.nextEventHint}>
+      <button type="button" className="tool pressable" onClick={() => stepEvent(1)} title={t.bench.nextEventHint}>
         <Icon name="next" />
         <span className="sr-only">{t.bench.nextEvent}</span>
       </button>
@@ -174,12 +170,12 @@ function Transport() {
         ))}
       </div>
       {!done && (
-        <button type="button" className="btn btn--quiet" onClick={skipToEnd}>
+        <button type="button" className="btn btn--quiet pressable" onClick={skipToEnd}>
           <Icon name="end" size={15} />
           {t.bench.skip}
         </button>
       )}
-      <button type="button" className="btn btn--quiet" onClick={backToDrawing}>
+      <button type="button" className="btn btn--quiet pressable" onClick={backToDrawing}>
         {t.bench.back}
       </button>
     </div>
@@ -224,7 +220,10 @@ function Voice() {
 
   return (
     <p className={`voice voice--${tone}`} aria-live="polite">
-      {text}
+      {/* Frase nova entra de baixo, como uma legenda trocando. */}
+      <span className="voice__line" key={text}>
+        {text}
+      </span>
     </p>
   )
 }

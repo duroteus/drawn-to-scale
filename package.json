@@ -11,8 +11,6 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "design": "vite build --config design/vite.config.ts && node design/bundle.mjs && node design/tile.mjs",
-    "design:dev": "vite --config design/vite.config.ts",
     "build:score": "vite build --config vite.score.config.ts",
     "db:start": "npm run build:score && supabase start",
     "db:stop": "supabase stop"

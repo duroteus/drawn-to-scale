@@ -1,7 +1,6 @@
-import { PIECE } from '../engine/design.ts'
 import type { Design, Fx, Hop, ReqKind, SimRun } from '../engine/types.ts'
 import type { Fit } from './boardView.ts'
-import { pointOn } from './geometry.ts'
+import { center, pointOn } from './geometry.ts'
 import type { Pt, Track } from './geometry.ts'
 
 /**
@@ -139,23 +138,22 @@ function effect(ctx: CanvasRenderingContext2D, fx: Fx, age: number, design: Desi
   const node = design.nodes[fx.node]
   if (!node) return
   const fade = 1 - age
+  const c = center(node)
   if (fx.type === 'crash' || fx.type === 'recover') {
-    // Um anel que se abre a partir da peça.
-    const cx = node.x + PIECE.w / 2
-    const cy = node.y + PIECE.h / 2
+    // Um anel que se abre a partir da miniatura.
     ctx.globalAlpha = fade
     ctx.beginPath()
-    ctx.ellipse(cx, cy, PIECE.w / 2 + 8 + age * 46, PIECE.h / 2 + 8 + age * 46, 0, 0, Math.PI * 2)
+    ctx.ellipse(c.x, c.y, 40 + age * 46, 34 + age * 40, 0, 0, Math.PI * 2)
     ctx.strokeStyle = fx.type === 'crash' ? pal.pencil : pal.ok
     ctx.lineWidth = 3
     ctx.stroke()
     ctx.globalAlpha = 1
     return
   }
-  // Pedido recusado ou perdido: um X vermelho sobe da quina da peça e some.
+  // Pedido recusado ou perdido: um X vermelho sobe de cima da miniatura e some.
   const spread = ((i * 37) % 5) * 9
-  const x = node.x + PIECE.w - 12 - spread
-  const y = node.y - 4 - age * 16
+  const x = c.x + 30 - spread
+  const y = c.y - 30 - age * 16
   ctx.globalAlpha = fade
   cross(ctx, x, y, 4.2, pal.pencil, pal.paper)
   ctx.globalAlpha = 1

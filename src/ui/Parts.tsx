@@ -8,7 +8,8 @@ import { useT } from '../i18n/index.ts'
 import { designOf, game, levelOf, peek, place } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
-import { PieceSymbol } from './Symbol.tsx'
+import { Model } from './art.tsx'
+import { MODEL } from './geometry.ts'
 
 interface Ghost {
   kind: PieceKind
@@ -18,8 +19,9 @@ interface Ghost {
 }
 
 /**
- * A lista de peças da prancha, com quantas ainda há e quanto custa cada uma.
- * Clicar acrescenta a peça no lugar de costume; arrastar deixa escolher onde.
+ * A bandeja de peças: as miniaturas que ainda dá pra usar nesta prancha, com quantas
+ * sobram e quanto custa cada uma. Clicar acrescenta a peça no lugar de costume;
+ * arrastar tira ela da bandeja e deixa escolher onde pousar.
  */
 export function Parts() {
   const level = useStore(game, levelOf)
@@ -47,7 +49,8 @@ export function Parts() {
       stop.current?.()
       if (!dragged.current || ev.type !== 'pointerup' || !boardView.contains(ev.clientX, ev.clientY)) return
       const p = boardView.toSheet(ev.clientX, ev.clientY)
-      place(kind, { x: p.x - PIECE.w / 2, y: p.y - PIECE.h / 2 })
+      // O cursor segura a miniatura pelo meio dela, não pelo meio da peça inteira.
+      place(kind, { x: p.x - PIECE.w / 2, y: p.y - MODEL.cy })
     }
     stop.current = () => {
       window.removeEventListener('pointermove', move)
@@ -74,7 +77,7 @@ export function Parts() {
             <li key={kind}>
               <button
                 type="button"
-                className="part"
+                className="part pressable"
                 disabled={disabled}
                 onPointerDown={(e) => !disabled && onPointerDown(e, kind)}
                 onClick={() => {
@@ -88,7 +91,7 @@ export function Parts() {
                 onBlur={() => peek(null)}
                 aria-label={t.parts.describe(t.pieces[kind].name, left, total, t.format.money(SPECS[kind].cost))}
               >
-                <PieceSymbol kind={kind} size={22} />
+                <Model kind={kind} size={40} />
                 <span className="part__name">{t.pieces[kind].name}</span>
                 <span className="part__meta num">{t.parts.left(left, total)}</span>
                 <span className="part__cost num">{t.format.money(SPECS[kind].cost)}</span>
@@ -100,21 +103,11 @@ export function Parts() {
 
       {ghost && (
         <div
-          className={`piece piece--ghost piece--${ghost.kind}${ghost.over ? ' is-over' : ''}`}
-          style={{
-            left: ghost.x,
-            top: ghost.y,
-            width: PIECE.w,
-            height: PIECE.h,
-            transform: `translate(-50%, -50%) scale(${boardView.fit.k})`,
-          }}
+          className={`ghost${ghost.over ? ' is-over' : ''}`}
+          style={{ left: ghost.x, top: ghost.y, transform: `translate(-50%, -50%) scale(${boardView.fit.k})` }}
           aria-hidden="true"
         >
-          <PieceSymbol kind={ghost.kind} size={26} />
-          <span className="piece__text">
-            <span className="piece__name">{t.pieces[ghost.kind].label}</span>
-            <span className="piece__meta">{t.format.money(SPECS[ghost.kind].cost)}</span>
-          </span>
+          <Model kind={ghost.kind} size={68} />
         </div>
       )}
     </section>

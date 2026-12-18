@@ -119,7 +119,7 @@ export function Brief() {
           </ol>
         )}
         {left > 0 && (
-          <button type="button" className="link" onClick={() => showHint(text.hints.length)}>
+          <button type="button" className="link pressable" onClick={() => showHint(text.hints.length)}>
             {shown === 0 ? t.brief.askHint : t.brief.askAnother}
           </button>
         )}

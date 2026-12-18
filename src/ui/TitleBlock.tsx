@@ -9,6 +9,7 @@ import { LangSwitch } from './LangSwitch.tsx'
 import { TrophyButton } from './Online.tsx'
 import { Support } from './Support.tsx'
 import { Icon } from './Symbol.tsx'
+import { Hero } from './art.tsx'
 
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -56,7 +57,7 @@ export function TitleBlock() {
       <nav className="block__nav" aria-label={t.block.nav}>
         <button
           type="button"
-          className="tool"
+          className="tool pressable"
           disabled={!previous}
           onClick={() => previous && openSheet(previous.id)}
           title={t.block.previous}
@@ -64,14 +65,14 @@ export function TitleBlock() {
           <Icon name="left" />
           <span className="sr-only">{t.block.previous}</span>
         </button>
-        <button type="button" className="tool tool--text" onClick={() => indexOpen.set(true)} title={t.block.allHint}>
+        <button type="button" className="tool tool--text pressable" onClick={() => indexOpen.set(true)} title={t.block.allHint}>
           <Icon name="list" size={16} />
           {t.block.all}
         </button>
         <TrophyButton />
         <button
           type="button"
-          className="tool"
+          className="tool pressable"
           disabled={!canNext}
           onClick={() => next && openSheet(next.id)}
           title={next && !canNext ? t.block.nextLocked : t.block.next}
@@ -111,7 +112,7 @@ export function SheetIndex() {
       <li key={l.id}>
         <button
           type="button"
-          className="index__item"
+          className="index__item pressable"
           disabled={!unlocked}
           aria-current={l.id === currentId ? 'page' : undefined}
           onClick={() => {
@@ -158,8 +159,17 @@ export function SheetIndex() {
     >
       <div className="index__sheet">
         <header className="index__head">
-          <h2 id="index-title">{t.index.title}</h2>
-          <button type="button" className="tool" onClick={() => indexOpen.set(false)}>
+          <div>
+            <h2 id="index-title">{t.index.title}</h2>
+            <p>{t.index.lead}</p>
+          </div>
+          {/* A ilustração cede lugar quando falta largura (ver .index__art no CSS). */}
+          {open && (
+            <div className="index__art">
+              <Hero width={176} />
+            </div>
+          )}
+          <button type="button" className="tool pressable index__close" onClick={() => indexOpen.set(false)}>
             <Icon name="close" />
             <span className="sr-only">{t.index.close}</span>
           </button>

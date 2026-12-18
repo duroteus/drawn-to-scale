@@ -6,7 +6,8 @@ import { useStore } from '../state/store.ts'
 
 /**
  * O diário do ensaio: o que foi acontecendo, em ordem. Clicar numa linha volta àquele
- * instante. Com `follow`, a rolagem acompanha a linha atual durante a reprodução.
+ * instante. Com `follow` (durante a reprodução), cada linha só entra quando acontece,
+ * pra não entregar o que vem depois, e a rolagem acompanha a última.
  */
 export function Diary({ follow }: { follow: boolean }) {
   const result = useStore(game, (s) => s.result)
@@ -29,7 +30,7 @@ export function Diary({ follow }: { follow: boolean }) {
     <section className="diary" aria-labelledby="diary-title">
       <h2 id="diary-title">{t.diary.title}</h2>
       <ol ref={list} className="diary__list">
-        {result.events.map((ev, i) => (
+        {(follow ? result.events.slice(0, now + 1) : result.events).map((ev, i) => (
           <li key={i} className={`diary__item diary__item--${ev.tone}${i > now ? ' is-ahead' : ''}`} aria-current={i === now}>
             <button type="button" onClick={() => seek(ev.t)}>
               <span className="diary__time num">{t.format.clockTime(ev.t)}</span>

@@ -81,7 +81,7 @@ Os textos ficam em `src/i18n/`, um arquivo por idioma (`pt.ts`, `en.ts`), os doi
 
 1. Leia o pedido e os requisitos na coluna da esquerda.
 2. Clique numa peça da lista pra acrescentar à folha, ou arraste até onde quiser.
-3. Ligue duas peças puxando da bolinha na borda de uma até a outra. O sentido certo do fio sai sozinho, e se as peças não se ligam o jogo explica por quê.
+3. Ligue duas peças puxando da bolinha ao lado de uma até a outra. O sentido certo do fio sai sozinho, e se as peças não se ligam o jogo explica por quê.
 4. A partir da prancha 2, servidor, banco e réplica têm tamanho de máquina (P, M, G). Selecione a peça e escolha o tamanho na coluna da esquerda: cada degrau dobra as vagas, mas o preço sobe mais rápido que isso.
 5. Rode o ensaio. Dá pra pausar, mudar a velocidade, pular de evento em evento e arrastar a linha do tempo.
 6. No fim sai o laudo. Aprovou, abre a próxima prancha. Fechou a última de um nível, sobe pro seguinte.
@@ -141,22 +141,11 @@ src/
     pt.ts, en.ts  os textos: interface, pranchas, narração do ensaio, laudo
   state/      estado do jogo e relógio da reprodução, fora do React
   ui/         os componentes e o desenho dos pedidos em canvas
+    art.tsx       as miniaturas das peças, desenhadas em SVG
   styles/     o CSS
 ```
 
 A ideia central: `simulate()` calcula o ensaio inteiro de uma vez e devolve um registro (cada trecho de viagem de cada pedido, o estado das peças a cada 100 ms, os eventos narrados). A interface só reproduz esse registro. Por isso dá pra voltar no tempo e acelerar sem recalcular nada, e por isso os testes conseguem provar que cada prancha tem solução sem abrir um navegador.
-
-## Protótipo de design
-
-Em `design/` há uma proposta de visual novo: miniaturas de maquete no lugar das caixas, movimento ao pegar e soltar peças, a folha pousada na mesa. Ela reaproveita o motor, o estado e os textos do jogo (nos dois idiomas) e troca só a camada visual, então dá pra jogar de verdade nela. O visual do jogo em `src/` continua o de antes até a proposta ser aprovada.
-
-- `design/prototype.html`: o protótipo pronto, num arquivo só. Abre com dois cliques.
-- `design/amostra.html`: uma página curta com a identidade, as miniaturas e os movimentos principais.
-- `npm run design:dev`: o protótipo com recarga automática, pra ajustar.
-- `npm run design`: reconstrói o `prototype.html`.
-- Com `?arte` no endereço, mostra a folha de contato com todas as miniaturas.
-
-![O design proposto, com a última prancha no meio do ensaio](design/novo-completo.jpg)
 
 ## Criar uma prancha
 
@@ -171,7 +160,7 @@ Os textos das pranchas citam os números das peças direto de `SPECS`, pra não 
 
 1. Números em `SPECS` e ligações permitidas em `CAN_CALL` (`src/engine/pieces.ts`).
 2. O comportamento dela ao receber uma chamada, em `simulate.ts`.
-3. Nome, descrição e as frases de falha dela em `src/i18n/pt.ts` e `en.ts`; lugar na folha em `src/game/catalog.ts`; símbolo em `src/ui/Symbol.tsx`.
+3. Nome, descrição e as frases de falha dela em `src/i18n/pt.ts` e `en.ts`; lugar na folha em `src/game/catalog.ts`; miniatura em `src/ui/art.tsx`.
 
 ## Licença
 

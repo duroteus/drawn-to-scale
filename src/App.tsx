@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { stepEvent, togglePlay } from './state/clock.ts'
 import { backToDrawing, game, redo, removeSelected, resizeSelected, select, undo } from './state/game.ts'
 import { useStore } from './state/store.ts'
+import { ArtDefs } from './ui/art.tsx'
 import { Bench } from './ui/Bench.tsx'
 import { Board } from './ui/Board.tsx'
 import { Notes } from './ui/Notes.tsx'
@@ -69,16 +70,22 @@ export default function App() {
 
   return (
     <div className="page" data-mode={mode}>
-      <main className="sheet">
-        <Notes />
-        <div className="work">
-          <Board />
-          <div className="lower">
-            <Bench />
-            <TitleBlock />
+      <ArtDefs />
+      <div className="page__desk">
+        {/* A folha de papel em cima da mesa. Dentro dela, o quadro a tinta com os campos. */}
+        <main className="sheet">
+          <div className="sheet__frame">
+            <Notes />
+            <div className="work">
+              <Board />
+              <div className="lower">
+                <Bench />
+                <TitleBlock />
+              </div>
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
       <SheetIndex />
       <LeaderboardDialog />
       <Intro />

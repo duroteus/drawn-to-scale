@@ -25,7 +25,6 @@ function shouldPlay(): boolean {
   } catch {
     // Sem armazenamento: toca, e na próxima também.
   }
-  if (document.documentElement.classList.contains('reduce-motion')) return false
   return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 

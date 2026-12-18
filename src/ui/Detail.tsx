@@ -5,7 +5,7 @@ import type { PieceKind, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { connect, designOf, disconnect, game, levelOf, removeSelected, resize } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
-import { PieceSymbol } from './Symbol.tsx'
+import { Model } from './art.tsx'
 
 /** O que a peça faz e o que vale saber dela, com os números do tamanho em que ela está. */
 function About({ kind, spec }: { kind: PieceKind; spec: PieceSpec }) {
@@ -70,7 +70,7 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
   return (
     <section className="detail">
       <h2 className="detail__title">
-        <PieceSymbol kind={kind} size={22} />
+        <Model kind={kind} size={52} />
         {t.pieces[kind].name}
       </h2>
       <About kind={kind} spec={SPECS[kind]} />
@@ -110,7 +110,7 @@ export function PieceDetail({ id }: { id: string }) {
   return (
     <section className="detail">
       <h2 className="detail__title">
-        <PieceSymbol kind={node.kind} size={22} />
+        <Model kind={node.kind} size={52} />
         {t.pieceName(node)}
       </h2>
       <About kind={node.kind} spec={specOf(node)} />
@@ -178,7 +178,7 @@ export function PieceDetail({ id }: { id: string }) {
         (node.fixed ? (
           <p className="detail__meta">{t.detail.fixed}</p>
         ) : (
-          <button type="button" className="btn btn--quiet" onClick={removeSelected}>
+          <button type="button" className="btn btn--quiet pressable" onClick={removeSelected}>
             {t.detail.remove}
           </button>
         ))}

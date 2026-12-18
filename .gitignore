@@ -23,8 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# protótipo de design: pasta de trabalho do build
-design/.build
 
 # Supabase: estado local e segredos, e o motor empacotado pra função (npm run build:score)
 supabase/.temp

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { costOf, meets } from '../engine/evaluate.ts'
 import type { Requirement } from '../engine/types.ts'
 import { CASES, LEVELS } from '../game/levels.ts'
@@ -9,9 +10,24 @@ import { Brief } from './Brief.tsx'
 import { KindDetail, PieceDetail } from './Detail.tsx'
 import { Diary } from './Diary.tsx'
 import { Laudo } from './Laudo.tsx'
-import { Icon } from './Symbol.tsx'
 
 type RowState = 'idle' | 'ok' | 'bad' | 'pass' | 'fail'
+
+/** O visto (ou o xis) que o revisor risca na caixa. O traço se desenha quando o laudo sai. */
+function Tick({ pass }: { pass: boolean }) {
+  return (
+    <svg className="need__tick" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+      {pass ? (
+        <path d="M4.5 12.5l5 5 10-11" pathLength={1} />
+      ) : (
+        <>
+          <path d="M6 6l12 12" pathLength={1} />
+          <path d="M18 6L6 18" pathLength={1} />
+        </>
+      )}
+    </svg>
+  )
+}
 
 /** O carimbo do revisor. A palavra em caixa alta é do próprio carimbo, não um rótulo. */
 function Stamp({ passed, revision }: { passed: boolean; revision: number }) {
@@ -88,10 +104,9 @@ function Requirements() {
           const { value, state } = row(req, i)
           const note = t.requirement.note(req)
           return (
-            <li key={i} className={`need need--${state}`}>
+            <li key={i} className={`need need--${state}`} style={{ '--i': i } as CSSProperties}>
               <span className="need__box" aria-hidden="true">
-                {state === 'pass' && <Icon name="check" size={15} />}
-                {state === 'fail' && <Icon name="cross" size={15} />}
+                {(state === 'pass' || state === 'fail') && <Tick pass={state === 'pass'} />}
               </span>
               <span className="need__label">{t.requirement.label(req, wordsOf(t, level).requests)}</span>
               {value && (
@@ -153,7 +168,7 @@ export function Notes() {
   return (
     <aside className="notes" aria-label={t.notes.region}>
       {/* O título e os requisitos ficam sempre à vista. Só a parte de baixo rola. */}
-      <div className="notes__top">
+      <div className="notes__top" key={level.id}>
         <header className="notes__head">
           {level.kind === 'case' ? (
             <>
@@ -171,7 +186,7 @@ export function Notes() {
         </header>
         <Requirements />
       </div>
-      <div className="notes__body" key={view}>
+      <div className="notes__body" key={`${level.id}:${view}`}>
         {body}
       </div>
     </aside>

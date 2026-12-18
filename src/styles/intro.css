@@ -5,7 +5,7 @@
  *   1,9 a 2,7 s  os fios são puxados
  *   2,5 a 3,3 s  alguns pedidos atravessam o desenho
  *   3,3 s        a camada dissolve (600 ms) e o jogo aparece
- * Usa as cores do jogo (--paper, --ink), então serve pro jogo e pro protótipo.
+ * Usa as cores do jogo (--paper, --ink).
  */
 
 .intro {

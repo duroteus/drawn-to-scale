@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import type { PieceKind } from '../../../src/engine/types.ts'
+import type { PieceKind } from '../engine/types.ts'
 
 /**
  * A família de miniaturas do jogo: maquete branca sobre a prancha.

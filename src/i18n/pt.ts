@@ -359,7 +359,7 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Movimento tranquilo'],
     hints: [
       'Arraste um Servidor e um Banco da lista de peças pra folha.',
-      'Pra ligar duas peças, arraste da bolinha na borda de uma até a outra.',
+      'Pra ligar duas peças, arraste da bolinha ao lado de uma até a outra.',
       'Os usuários falam com o servidor, e o servidor consulta o banco.',
     ],
     lesson: {
@@ -751,7 +751,7 @@ export const pt: Messages = {
     resetHint: 'Voltar ao desenho original desta prancha',
     wire: (from, to) => `Ligação de ${from} pra ${to}`,
     cut: (from, to) => `Desligar ${from} de ${to}`,
-    empty: ['Arraste as peças da lista aqui embaixo pra folha.', 'Depois ligue uma na outra, puxando da bolinha na borda.'],
+    empty: ['Arraste as peças da lista aqui embaixo pra folha.', 'Depois ligue uma na outra, puxando da bolinha ao lado dela.'],
   },
 
   notes: {
@@ -871,7 +871,7 @@ export const pt: Messages = {
     lead: 'Um jogo de projeto de sistemas. Cada prancha traz o pedido de um cliente: você monta a arquitetura com peças, roda um ensaio de carga e descobre onde ela quebra.',
     steps: [
       'Leia o pedido e o que o projeto precisa, na coluna da esquerda.',
-      'Arraste as peças pra folha e ligue uma na outra, puxando da bolinha na borda.',
+      'Arraste as peças pra folha e ligue uma na outra, puxando da bolinha ao lado dela.',
       'Rode o ensaio. Os pedidos percorrem o desenho, e o revisor marca a lápis vermelho onde eles se perderam.',
     ],
     path: 'São nove pranchas em quatro níveis, do tutorial ao sênior, mais casos clássicos de entrevista. Travou? Peça uma dica.',
@@ -909,6 +909,7 @@ export const pt: Messages = {
 
   index: {
     title: 'Pranchas do projeto PãoJá',
+    lead: 'Nove pranchas em quatro níveis, da primeira página no ar até o maior movimento do ano.',
     close: 'Fechar',
     lockedUntil: (number) => `aprove a ${number} primeiro`,
     approved: (cost) => `aprovada${cost ? ` com ${cost}` : ''}`,

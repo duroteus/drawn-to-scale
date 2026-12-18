@@ -8,8 +8,7 @@ import { boardOpen } from '../state/ui.ts'
 import { Icon } from './Symbol.tsx'
 
 /**
- * O placar e a conta. Usados pelo jogo e pelo protótipo de design. Num build sem
- * Supabase, nenhum deles desenha nada.
+ * O placar e a conta. Num build sem Supabase, nenhum deles desenha nada.
  *
  * O placar mora num modal, aberto pelo troféu: no carimbo da prancha (sempre) e no
  * laudo de quem acabou de passar (com a posição conquistada).

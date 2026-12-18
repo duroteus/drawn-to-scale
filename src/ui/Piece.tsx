@@ -1,6 +1,6 @@
-import { useRef } from 'react'
-import type { KeyboardEvent, PointerEvent } from 'react'
-import { SHEET } from '../engine/design.ts'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
+import { PIECE, SHEET } from '../engine/design.ts'
 import { sizeOf, specOf } from '../engine/pieces.ts'
 import type { PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
@@ -8,7 +8,8 @@ import { clockView } from '../state/clock.ts'
 import { dragEnd, dragTo, game, nudge, select } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
-import { PieceSymbol } from './Symbol.tsx'
+import { Model } from './art.tsx'
+import { reachOf } from './geometry.ts'
 
 interface Live {
   busy: number
@@ -42,30 +43,30 @@ function Pips({ on, total, kind }: { on: number; total: number; kind: 'slot' | '
   )
 }
 
-/** A segunda linha da peça durante o ensaio: vagas ocupadas, fila, acerto do cache. */
+/** A linha embaixo do nome durante o ensaio: vagas ocupadas, fila, acerto do cache. */
 function Status({ node, live }: { node: PieceNode; live: Live }) {
   const spec = specOf(node)
   const t = useT()
-  if (!live.up) return <span className="piece__meta">{t.piece.down}</span>
+  if (!live.up) return <span className="token__meta">{t.piece.down}</span>
   switch (node.kind) {
     case 'server':
     case 'db':
     case 'replica':
     case 'worker':
       return (
-        <span className="piece__load" aria-label={t.piece.load(live.busy, spec.slots, live.waiting)}>
+        <span className="token__load" aria-label={t.piece.load(live.busy, spec.slots, live.waiting)}>
           <Pips on={live.busy} total={spec.slots} kind="slot" />
           {spec.queue > 0 && <Pips on={live.waiting} total={spec.queue} kind="wait" />}
-          {node.kind === 'replica' && live.aux === 1 && <span className="piece__tag">{t.piece.primary}</span>}
+          {node.kind === 'replica' && live.aux === 1 && <span className="token__tag">{t.piece.primary}</span>}
         </span>
       )
     case 'cache':
     case 'cdn':
-      return <span className="piece__meta">{live.aux < 0 ? t.piece.empty : t.piece.hits(Math.round(live.aux * 100))}</span>
+      return <span className="token__meta">{live.aux < 0 ? t.piece.empty : t.piece.hits(Math.round(live.aux * 100))}</span>
     case 'queue':
-      return <span className="piece__meta">{t.piece.queued(live.waiting)}</span>
+      return <span className="token__meta">{t.piece.queued(live.waiting)}</span>
     default:
-      return null
+      return <span className="token__meta">&nbsp;</span>
   }
 }
 
@@ -78,13 +79,22 @@ interface Props {
   onWireStart: (id: string, e: PointerEvent) => void
 }
 
+/**
+ * Uma peça na folha: a miniatura em pé, o nome embaixo. Pegar levanta a miniatura do
+ * papel (a sombra cresce e clareia); soltar faz ela pousar com um quique curto.
+ */
 export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   const editing = useStore(game, (s) => s.mode === 'edit')
   const live = useLive(index)
   const t = useT()
   const drag = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null)
+  const [held, setHeld] = useState(false)
+  const [settling, setSettling] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const spec = specOf(node)
   const size = sizeOf(node)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   const full = live !== null && live.up && Number.isFinite(spec.slots) && spec.queue > 0 && live.busy >= spec.slots && live.waiting >= spec.queue
   const down = live !== null && !live.up
@@ -101,14 +111,23 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current
     if (!d) return
-    if (!d.moved && Math.hypot(e.clientX - d.px, e.clientY - d.py) < 4) return
-    d.moved = true
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < 4) return
+      d.moved = true
+      setHeld(true)
+    }
     const { k } = boardView.fit
     dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k)
   }
 
   function onPointerUp() {
-    if (drag.current?.moved) dragEnd()
+    if (drag.current?.moved) {
+      dragEnd()
+      setHeld(false)
+      setSettling(true)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setSettling(false), 320)
+    }
     drag.current = null
   }
 
@@ -131,9 +150,12 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
     }
   }
 
-  const classes = ['piece', `piece--${node.kind}`]
+  const port = PIECE.w / 2 - reachOf(node.kind) - 6
+  const classes = ['token', `token--${node.kind}`]
   if (node.fixed) classes.push('is-existing')
   if (selected) classes.push('is-selected')
+  if (held) classes.push('is-held')
+  if (settling) classes.push('is-settling')
   if (drop) classes.push(`is-drop-${drop}`)
   if (full) classes.push('is-full')
   if (down) classes.push('is-down')
@@ -141,7 +163,7 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   return (
     <div
       className={classes.join(' ')}
-      style={{ left: node.x, top: node.y }}
+      style={{ left: node.x, top: node.y, '--i': index } as CSSProperties}
       data-piece={node.id}
       role="button"
       tabIndex={0}
@@ -153,22 +175,22 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
       onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
     >
-      <PieceSymbol kind={node.kind} size={26} />
-      <span className="piece__text">
-        <span className="piece__name">{t.pieceName(node)}</span>
-        {live ? (
-          <Status node={node} live={live} />
-        ) : (
-          <span className="piece__meta">
-            {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
-            {size > 1 && <span className="piece__size">{t.sizes[size].letter}</span>}
-          </span>
-        )}
-      </span>
+      <span className="token__ring" aria-hidden="true" />
+      <Model kind={node.kind} size={68} />
+      <span className="token__name">{t.pieceName(node)}</span>
+      {live ? (
+        <Status node={node} live={live} />
+      ) : (
+        <span className="token__meta">
+          {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
+          {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
+        </span>
+      )}
       {editing && (
         <>
-          <span className="piece__port piece__port--left" onPointerDown={(e) => onWireStart(node.id, e)} aria-hidden="true" />
-          <span className="piece__port piece__port--right" onPointerDown={(e) => onWireStart(node.id, e)} aria-hidden="true" />
+          {/* As bolinhas de ligar ficam encostadas na silhueta de cada miniatura. */}
+          <span className="token__port" style={{ left: port }} onPointerDown={(e) => onWireStart(node.id, e)} aria-hidden="true" />
+          <span className="token__port" style={{ right: port }} onPointerDown={(e) => onWireStart(node.id, e)} aria-hidden="true" />
         </>
       )}
     </div>
