@@ -103,7 +103,7 @@ function load(): GameState {
   const numbers = (v: unknown): Record<string, number> =>
     Object.fromEntries(Object.entries(obj<unknown>(v)).filter((e): e is [string, number] => Number.isFinite(e[1])))
   const levelId = SHEETS.some((l) => l.id === saved.levelId) ? saved.levelId! : LEVELS[0].id
-  return {
+  const state: GameState = {
     levelId,
     designs,
     progress: obj<Progress>(saved.progress),
@@ -122,6 +122,10 @@ function load(): GameState {
     future: [],
     peek: null,
   }
+  // Progresso salvo apontando pra uma folha trancada: abre na mais adiantada que ele libera.
+  const level = levelById(levelId)
+  if (!isUnlocked(state, level)) state.levelId = furthestOpen(state, level).id
+  return state
 }
 
 export const game = createStore<GameState>(load())
@@ -498,6 +502,46 @@ export function showHint(total: number): void {
 
 export function unlockEverything(): void {
   game.set((s) => ({ ...s, unlockAll: true }))
+}
+
+/**
+ * A folha mais adiantada que o progresso abre na mesma trilha. Serve pra quando a folha
+ * aberta fica trancada: ao voltar a seguir a ordem, ou num progresso salvo que não bate mais.
+ */
+export function furthestOpen(s: GameState, level: GameLevel): GameLevel {
+  const track = trackOf(level)
+  let open = track[0]
+  for (const l of track) {
+    if (!isUnlocked(s, l)) break
+    open = l
+  }
+  return open
+}
+
+/** Desfaz o "destravar todas": as folhas voltam a abrir uma depois da outra. */
+export function relock(): void {
+  const s = { ...game.get(), unlockAll: false }
+  const level = levelOf(s)
+  if (isUnlocked(s, level)) {
+    game.set(s)
+    return
+  }
+  // A folha aberta ficou trancada: vai pra mais adiantada que o progresso abre, como em openSheet.
+  reveal()
+  stopClock()
+  game.set({
+    ...s,
+    levelId: furthestOpen(s, level).id,
+    mode: 'edit',
+    selection: null,
+    result: null,
+    resultDesign: null,
+    revealed: false,
+    note: null,
+    past: [],
+    future: [],
+    peek: null,
+  })
 }
 
 export function setSpeed(speed: number): void {

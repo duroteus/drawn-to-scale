@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { CASES, CASE_IDS, LEVELS, SHEETS, TIERS, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import { useT } from '../i18n/index.ts'
-import { game, isUnlocked, levelOf, openSheet, unlockEverything } from '../state/game.ts'
+import { game, isUnlocked, levelOf, openSheet, relock, unlockEverything } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { indexOpen, welcomeOpen } from '../state/ui.ts'
 import { LangSwitch } from './LangSwitch.tsx'
@@ -209,13 +209,22 @@ export function SheetIndex() {
           </button>
         </p>
         <Support />
-        {anyLocked && (
+        {state.unlockAll ? (
           <p className="index__foot">
-            {t.index.know}{' '}
-            <button type="button" className="link" onClick={unlockEverything}>
-              {t.index.unlock}
+            {t.index.allOpen}{' '}
+            <button type="button" className="link" onClick={relock}>
+              {t.index.relock}
             </button>
           </p>
+        ) : (
+          anyLocked && (
+            <p className="index__foot">
+              {t.index.know}{' '}
+              <button type="button" className="link" onClick={unlockEverything}>
+                {t.index.unlock}
+              </button>
+            </p>
+          )
         )}
       </div>
     </dialog>

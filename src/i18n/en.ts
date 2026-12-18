@@ -893,6 +893,8 @@ export const en: Messages = {
     pending: 'pending',
     know: 'Already know this stuff?',
     unlock: 'Unlock every sheet',
+    allOpen: 'Every sheet is unlocked.',
+    relock: 'Go back to playing in order',
     interviews: 'Interviews',
     interviewsAbout: 'Classic system design interview cases, in steps, with every part unlocked. Best after the mid level.',
   },

@@ -396,6 +396,9 @@ export interface Messages {
     pending: string
     know: string
     unlock: string
+    /** Com tudo destravado: o aviso e o link que volta a seguir a ordem. */
+    allOpen: string
+    relock: string
     interviews: string
     interviewsAbout: string
   }

@@ -916,6 +916,8 @@ export const pt: Messages = {
     pending: 'em aberto',
     know: 'Já conhece o assunto?',
     unlock: 'Destravar todas as pranchas',
+    allOpen: 'Todas as pranchas estão destravadas.',
+    relock: 'Voltar a seguir a ordem',
     interviews: 'Entrevistas',
     interviewsAbout: 'Casos clássicos de entrevista de projeto de sistemas, em etapas, com todas as peças liberadas. Melhor depois do nível pleno.',
   },
