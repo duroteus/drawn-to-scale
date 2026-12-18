@@ -142,9 +142,12 @@
   font-weight: 580;
 }
 
+/* Desligado: o fundo continua opaco (senão as linhas da folha aparecem através dele);
+   só o traço e a borda ficam apagados. */
 .tool:disabled {
+  border-color: var(--rule-soft);
   box-shadow: none;
-  opacity: 0.38;
+  color: rgb(39 43 140 / 0.35);
   cursor: default;
 }
 
