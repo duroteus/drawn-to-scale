@@ -1,21 +1,27 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Design } from '../engine/types.ts'
+import { levelById } from '../game/levels.ts'
+import { levelVersion } from '../game/score.ts'
 import { createStore } from '../state/store.ts'
 
 /**
- * O lado online do jogo: entrar com GitHub ou Google e o placar. É opcional de ponta a
- * ponta. Sem as chaves do Supabase no build (VITE_SUPABASE_URL e
- * VITE_SUPABASE_PUBLISHABLE_KEY), nada daqui aparece e o jogo funciona como antes. Sem
- * entrar, também: só não vai pro placar.
+ * O lado online do jogo: entrar com GitHub ou Google, a galeria de soluções e o
+ * progresso guardado na conta. É opcional de ponta a ponta. Sem as chaves do Supabase
+ * no build (VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY), nada daqui aparece e o
+ * jogo funciona igual. Sem entrar, também: só não vê a galeria.
  *
- * O navegador nunca manda nota. Manda o desenho, e a função `submit` roda o ensaio de
- * novo pra calcular a nota (supabase/functions/submit).
+ * Não há ranking. Quem resolve uma prancha vê quanto custaram as soluções dos outros e
+ * como elas foram desenhadas. Copiar não tira nada de ninguém, então não há o que
+ * trapacear.
+ *
+ * O navegador nunca manda custo nem resultado: manda o desenho, e a função `submit`
+ * roda o ensaio de novo pra calcular (supabase/functions/submit).
  */
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 
-/** O placar existe neste build? */
+/** A parte online existe neste build? */
 export const ONLINE = Boolean(URL && KEY)
 
 export type Provider = 'github' | 'google'
@@ -26,47 +32,51 @@ export interface Player {
   avatar: string | null
 }
 
-/** Uma linha do placar de uma prancha. */
-export interface BoardRow {
-  userId: string
+/** Quem desenhou uma solução da galeria. */
+export interface Author {
   name: string
   avatar: string | null
+}
+
+/** Um desenho da galeria. Desenhos iguais (as mesmas peças e ligações) viram um só. */
+export interface GalleryEntry {
+  fingerprint: string
   cost: number
   p95: number | null
-  position: number
+  authors: Author[]
+  design: Design | null
+  mine: boolean
 }
 
-/** Uma linha do ranking geral. */
-export interface RankRow {
-  userId: string
-  name: string
-  avatar: string | null
-  solved: number
-  points: number
-  position: number
+/** O que a parte online sabe de uma prancha, na versão atual dela. */
+export interface LevelOnline {
+  /** Quantas pessoas resolveram com cada custo, do mais barato pro mais caro. */
+  costs: { cost: number; players: number }[]
+  /** O custo da melhor solução de quem joga, se já está na galeria. */
+  mine: number | null
+  /** Os desenhos dos outros. `null` enquanto quem joga não resolveu a prancha. */
+  gallery: GalleryEntry[] | null
 }
 
-/** O que aconteceu com a última solução mandada pro placar. */
+/** O que aconteceu com a última solução mandada pra galeria. */
 export type Sent =
   | { levelId: string; state: 'sending' }
   | { levelId: string; state: 'saved' | 'kept'; cost: number }
-  | { levelId: string; state: 'failed' }
+  | { levelId: string; state: 'failed' | 'too-many' }
 
 export interface OnlineState {
   player: Player | null
-  /** Placar por prancha: as primeiras linhas e a linha de quem está jogando. */
-  boards: Record<string, { top: BoardRow[]; mine: BoardRow | null; total: number }>
-  ranking: RankRow[] | null
+  levels: Record<string, LevelOnline>
   sent: Sent | null
 }
 
-export const online = createStore<OnlineState>({ player: null, boards: {}, ranking: null, sent: null })
+export const online = createStore<OnlineState>({ player: null, levels: {}, sent: null })
 
 // ───────────── cliente ─────────────
 
 let client: Promise<SupabaseClient> | null = null
 
-/** O cliente do Supabase, carregado só quando o placar existe (fica fora do pacote principal). */
+/** O cliente do Supabase, carregado só quando a parte online existe (fica fora do pacote principal). */
 function supabase(): Promise<SupabaseClient> | null {
   if (!ONLINE) return null
   client ??= import('@supabase/supabase-js').then(({ createClient }) => {
@@ -83,15 +93,16 @@ function supabase(): Promise<SupabaseClient> | null {
           }
         : null
       const was = online.get().player
-      online.set((s) => ({ ...s, player }))
-      if (player && was?.id !== player.id) whenSignedIn?.()
+      online.set((s) => ({ ...s, player, levels: was?.id === player?.id ? s.levels : {} }))
+      // Fora do callback: o cliente ainda está segurando a sessão aqui dentro.
+      if (player && was?.id !== player.id) setTimeout(() => whenSignedIn?.(), 0)
     })
     return c
   })
   return client
 }
 
-/** Quem quer saber quando alguém entra (o estado do jogo manda as soluções que já tinha). */
+/** Quem quer saber quando alguém entra (o estado do jogo junta o progresso e manda as soluções). */
 let whenSignedIn: (() => void) | null = null
 export function onSignIn(fn: () => void): void {
   whenSignedIn = fn
@@ -113,70 +124,72 @@ export async function signOut(): Promise<void> {
   const c = await supabase()
   if (!c) return
   await c.auth.signOut()
-  online.set((s) => ({ ...s, player: null, sent: null }))
+  online.set((s) => ({ ...s, player: null, sent: null, levels: {} }))
 }
 
-// ───────────── placar ─────────────
+// ───────────── galeria e custos ─────────────
 
-const TOP = 5
+/** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
+const FETCH = 200
 
-interface RankingRecord {
+interface ScoreRecord {
   user_id: string
-  name: string
-  avatar_url: string | null
   cost: number
   p95: number | null
-  position: number
+  fingerprint: string
+  profiles: { name: string; avatar_url: string | null } | null
+  solutions: { design: Design } | null
 }
 
-const row = (r: RankingRecord): BoardRow => ({
-  userId: r.user_id,
-  name: r.name,
-  avatar: r.avatar_url,
-  cost: r.cost,
-  p95: r.p95,
-  position: r.position,
-})
-
-/** Carrega o placar de uma prancha: as primeiras posições e a de quem está jogando. */
-export async function loadBoard(levelId: string): Promise<void> {
+/** Carrega o que a parte online sabe de uma prancha: os custos e, pra quem já resolveu, a galeria. */
+export async function loadLevel(levelId: string): Promise<void> {
   const c = await supabase()
   if (!c) return
-  const fields = 'user_id, name, avatar_url, cost, p95, position'
-  const top = await c.from('level_ranking').select(fields, { count: 'exact' }).eq('level_id', levelId).order('position').limit(TOP)
-  if (top.error) return
+  const version = levelVersion(levelById(levelId))
+  const costs = await c.from('level_costs').select('cost, players').eq('level_id', levelId).eq('level_version', version).order('cost')
+  if (costs.error) return
+
   const me = online.get().player
-  let mine: BoardRow | null = null
+  let mine: number | null = null
+  let gallery: GalleryEntry[] | null = null
   if (me) {
-    const found = await c.from('level_ranking').select(fields).eq('level_id', levelId).eq('user_id', me.id).maybeSingle()
-    if (!found.error && found.data) mine = row(found.data as RankingRecord)
+    const found = await c.from('scores').select('cost').eq('user_id', me.id).eq('level_id', levelId).eq('level_version', version).eq('passed', true).maybeSingle()
+    if (!found.error && found.data) mine = (found.data as { cost: number }).cost
   }
-  online.set((s) => ({
-    ...s,
-    boards: { ...s.boards, [levelId]: { top: (top.data as RankingRecord[]).map(row), mine, total: top.count ?? 0 } },
-  }))
+  if (me && mine !== null) {
+    const res = await c
+      .from('scores')
+      .select('user_id, cost, p95, fingerprint, profiles(name, avatar_url), solutions(design)')
+      .eq('level_id', levelId)
+      .eq('level_version', version)
+      .eq('passed', true)
+      .order('cost')
+      .order('p95', { nullsFirst: false })
+      .limit(FETCH)
+    if (!res.error) gallery = groupGallery(res.data as unknown as ScoreRecord[], me.id)
+  }
+
+  online.set((s) => ({ ...s, levels: { ...s.levels, [levelId]: { costs: costs.data as LevelOnline['costs'], mine, gallery } } }))
 }
 
-/** Carrega o ranking geral (os dez primeiros). */
-export async function loadRanking(): Promise<void> {
-  const c = await supabase()
-  if (!c) return
-  const res = await c.from('player_ranking').select('user_id, name, avatar_url, solved, points, position').order('position').limit(10)
-  if (res.error) return
-  const ranking = (res.data as (Omit<RankingRecord, 'cost' | 'p95'> & { solved: number; points: number })[]).map((r) => ({
-    userId: r.user_id,
-    name: r.name,
-    avatar: r.avatar_url,
-    solved: r.solved,
-    points: r.points,
-    position: r.position,
-  }))
-  online.set((s) => ({ ...s, ranking }))
+/** Junta as soluções iguais: o mesmo desenho aparece uma vez, com todo mundo que chegou nele. */
+export function groupGallery(rows: ScoreRecord[], me: string): GalleryEntry[] {
+  const byPrint = new Map<string, GalleryEntry>()
+  for (const r of rows) {
+    let entry = byPrint.get(r.fingerprint)
+    if (!entry) {
+      entry = { fingerprint: r.fingerprint, cost: r.cost, p95: r.p95, authors: [], design: r.solutions?.design ?? null, mine: false }
+      byPrint.set(r.fingerprint, entry)
+    }
+    if (r.user_id === me) entry.mine = true
+    if (r.profiles) entry.authors.push({ name: r.profiles.name, avatar: r.profiles.avatar_url })
+  }
+  return [...byPrint.values()].sort((a, b) => a.cost - b.cost || b.authors.length - a.authors.length)
 }
 
 /**
- * Manda uma solução aprovada pro placar. Só vale pra quem entrou; quem joga como
- * visitante segue sem placar. A função devolve a nota que ela mesma calculou.
+ * Manda uma solução aprovada pra galeria. Só vale pra quem entrou; quem joga como
+ * visitante segue sem galeria. A função devolve o resultado que ela mesma calculou.
  */
 export async function submit(levelId: string, design: Design, quiet = false): Promise<void> {
   const c = await supabase()
@@ -184,8 +197,30 @@ export async function submit(levelId: string, design: Design, quiet = false): Pr
   if (!quiet) online.set((s) => ({ ...s, sent: { levelId, state: 'sending' } }))
   const { data, error } = await c.functions.invoke('submit', { body: { levelId, design } })
   if (!quiet) {
-    const sent: Sent = error || !data?.score ? { levelId, state: 'failed' } : { levelId, state: data.saved ? 'saved' : 'kept', cost: data.score.cost }
+    const tooMany = (error as { context?: Response } | null)?.context?.status === 429
+    const sent: Sent = error || !data?.score ? { levelId, state: tooMany ? 'too-many' : 'failed' } : { levelId, state: data.saved ? 'saved' : 'kept', cost: data.score.cost }
     online.set((s) => ({ ...s, sent }))
   }
-  await loadBoard(levelId)
+  await loadLevel(levelId)
+}
+
+// ───────────── progresso na conta ─────────────
+
+/** O progresso guardado na conta de quem entrou, ou `null` se ainda não tem. */
+export async function pullSave(): Promise<unknown> {
+  const c = await supabase()
+  const me = online.get().player
+  if (!c || !me) return null
+  const res = await c.from('saves').select('data').eq('user_id', me.id).maybeSingle()
+  if (res.error || !res.data) return null
+  return (res.data as { data: unknown }).data
+}
+
+/** Guarda o progresso na conta de quem entrou. */
+export async function pushSave(data: unknown): Promise<boolean> {
+  const c = await supabase()
+  const me = online.get().player
+  if (!c || !me) return false
+  const res = await c.from('saves').upsert({ user_id: me.id, data, updated_at: new Date().toISOString() })
+  return !res.error
 }

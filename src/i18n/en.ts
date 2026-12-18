@@ -611,13 +611,6 @@ const TIER_PHRASE: Record<Tier, string> = { tutorial: 'tutorial', junior: 'junio
 
 const REJECTED = 'Rejected. The red notes show where requests were lost.'
 
-/** 1 → "1st", 2 → "2nd", 11 → "11th", 23 → "23rd" */
-function ordinal(n: number): string {
-  const teen = n % 100 >= 11 && n % 100 <= 13
-  const suffix = teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
-  return `${n}${suffix}`
-}
-
 export const en: Messages = {
   locale: 'en',
   tag: 'en',
@@ -863,7 +856,7 @@ export const en: Messages = {
     ],
     path: 'Nine sheets in four tiers, from tutorial to senior, plus classic interview cases. Stuck? Ask for a hint.',
     saved: 'Your progress is saved in this browser.',
-    signIn: 'Signing in with GitHub or Google is optional: it puts you on the leaderboard.',
+    signIn: 'Signing in with GitHub or Google is optional: it lets you see how others solved each sheet and keeps your progress in your account.',
     source: 'The game is free and open source.',
     github: 'See it on GitHub',
     start: 'Start',
@@ -873,24 +866,29 @@ export const en: Messages = {
   intro: { skip: 'Click or press any key to skip', skipTouch: 'Tap to skip' },
 
   online: {
-    title: 'Leaderboard',
-    open: 'See leaderboard',
-    board: 'Leaderboard for this sheet',
-    signInLead: 'Sign in to put your solutions on the leaderboard. Without signing in, the game is the same.',
+    title: 'Solutions',
+    open: 'See solutions',
+    signInLead: 'Sign in to see how others solved each sheet and keep your progress in your account. Without signing in, the game is the same.',
     github: 'Sign in with GitHub',
     google: 'Sign in with Google',
-    sending: 'Sending to the leaderboard…',
-    place: ordinal,
-    saved: (position, total) => `Your solution made the leaderboard in ${ordinal(position)} place, out of ${total}.`,
-    kept: (position, total) => `Your best solution is still on the leaderboard, in ${ordinal(position)} place out of ${total}.`,
-    failed: "Couldn't send it to the leaderboard right now. Your approval still counts here.",
-    empty: 'Nobody is on the leaderboard for this sheet yet.',
+    sending: 'Sending your solution to the gallery…',
+    saved: 'Your solution is in the gallery.',
+    kept: 'The gallery already has a solution of yours that costs the same or less.',
+    failed: "Couldn't send it to the gallery right now. Your approval still counts here.",
+    tooMany: 'Too many submissions in a short time. Wait a minute and run it again.',
+    costs: 'What it cost',
+    costsLead: (players, common) => `${count(players, 'person has', 'people have')} solved this sheet. The most common cost is ${common}.`,
+    share: (percent) => `Your solution is among the cheapest ${percent}%.`,
+    costsEmpty: 'Nobody has solved this sheet yet. The first solution could be yours.',
     you: 'you',
-    ranking: 'Overall ranking',
-    rankingEmpty: 'Nobody is on the ranking yet.',
-    rankingLead: '100 points per solved sheet, and up to 100 more for spending as little as possible.',
-    points: (points, solved) => `${points} points, ${count(solved, 'sheet', 'sheets')}`,
+    gallery: 'How they solved it',
+    galleryOut: 'Sign in and solve this sheet to see how others did it.',
+    galleryLocked: 'Solve this sheet to see how others did it.',
+    galleryEmpty: "For now, there's only your solution.",
+    people: (n) => count(n, 'person', 'people'),
+    yours: 'yours',
     signedAs: (name) => `Signed in as ${name}`,
+    synced: 'Your progress is saved to your account and carries over to any device.',
     signOut: 'Sign out',
   },
 

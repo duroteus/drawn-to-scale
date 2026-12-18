@@ -20,8 +20,8 @@ function hash(text: string): string {
 
 /**
  * A versão de uma prancha: muda quando muda qualquer coisa que mexe na nota (tráfego,
- * quedas, requisitos, estoque, o preço ou a capacidade das peças). O placar só mostra
- * notas da versão atual, então mudar uma prancha recomeça o placar dela.
+ * quedas, requisitos, estoque, o preço ou a capacidade das peças). A galeria só mostra
+ * soluções da versão atual, então mudar uma prancha recomeça a galeria dela.
  */
 export function levelVersion(level: GameLevel): string {
   return hash(JSON.stringify({ engine: ENGINE_VERSION, level, SPECS, SIZE_COSTS, TIMING }))
@@ -33,7 +33,7 @@ export function levelVersions(): Record<string, string> {
 }
 
 /**
- * A nota de uma solução, pro placar. É a mesma conta no navegador e no servidor: o
+ * A nota de uma solução, pra galeria. É a mesma conta no navegador e no servidor: o
  * ensaio é determinístico (mesma prancha, mesmo desenho, mesmo resultado), então o
  * servidor não precisa acreditar no que o jogador mandou. Ele recebe só o desenho,
  * roda o ensaio de novo e calcula a nota sozinho.
@@ -103,10 +103,9 @@ export function scoreDesign(levelId: string, raw: unknown): Score | null {
 }
 
 /**
- * Ordem do placar de uma prancha: primeiro quem passou; depois quem gastou menos;
- * no empate, quem respondeu mais rápido; depois quem atendeu mais; por fim, o desenho
- * mais enxuto. Quem chegou primeiro no empate total fica na frente (isso é do servidor,
- * que sabe a hora de cada envio).
+ * Qual de duas soluções é melhor: primeiro a que passou; depois a que gastou menos; no
+ * empate, a que respondeu mais rápido; depois a que atendeu mais; por fim, o desenho
+ * mais enxuto. A função `submit` usa isso pra guardar só a melhor de cada jogador.
  */
 export function compareScores(a: Score, b: Score): number {
   if (a.passed !== b.passed) return a.passed ? -1 : 1
@@ -116,14 +115,4 @@ export function compareScores(a: Score, b: Score): number {
   if (pa !== pb) return pa - pb
   if (a.success !== b.success) return b.success - a.success
   return a.pieces + a.wires - (b.pieces + b.wires)
-}
-
-/**
- * Pontos de uma prancha pro ranking geral: 100 por passar, e até mais 100 pela
- * eficiência, comparando o custo com o mais barato que alguém já conseguiu. Igualar o
- * melhor vale 200; gastar o dobro dele vale 150.
- */
-export function points(score: Score, bestCost: number): number {
-  if (!score.passed) return 0
-  return 100 + Math.round(100 * Math.min(1, bestCost / score.cost))
 }

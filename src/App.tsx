@@ -7,7 +7,7 @@ import { Bench } from './ui/Bench.tsx'
 import { Board } from './ui/Board.tsx'
 import { Notes } from './ui/Notes.tsx'
 import { Intro } from './ui/Intro.tsx'
-import { LeaderboardDialog } from './ui/Online.tsx'
+import { SolutionsDialog } from './ui/Online.tsx'
 import { WelcomeDialog } from './ui/Welcome.tsx'
 import { SheetIndex, TitleBlock } from './ui/TitleBlock.tsx'
 
@@ -87,7 +87,7 @@ export default function App() {
         </main>
       </div>
       <SheetIndex />
-      <LeaderboardDialog />
+      <SolutionsDialog />
       <Intro />
       <WelcomeDialog />
     </div>

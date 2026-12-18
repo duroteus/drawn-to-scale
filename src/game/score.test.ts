@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { resizePiece } from '../engine/design.ts'
 import { SHEETS, levelById } from './levels.ts'
-import { compareScores, fingerprint, levelVersion, levelVersions, points, scoreDesign } from './score.ts'
+import { compareScores, fingerprint, levelVersion, levelVersions, scoreDesign } from './score.ts'
 import { Draft, shortener, solve } from './solutions.ts'
 
 describe('nota de uma solução', () => {
@@ -54,14 +54,6 @@ describe('nota de uma solução', () => {
     expect(order.map((s) => s.cost)).toEqual([cheap.cost, pricey.cost, failed.cost])
     const faster = { ...cheap, p95: (cheap.p95 ?? 0) - 100 }
     expect([cheap, faster].sort(compareScores)[0]).toBe(faster)
-  })
-
-  it('dá pontos por passar e pela eficiência', () => {
-    const level = levelById('saiu-no-jornal')
-    const score = scoreDesign(level.id, solve(level))!
-    expect(points(score, score.cost)).toBe(200)
-    expect(points(score, score.cost / 2)).toBe(150)
-    expect(points({ ...score, passed: false }, score.cost)).toBe(0)
   })
 
   it('o fingerprint ignora a ordem das listas', () => {

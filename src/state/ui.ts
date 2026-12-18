@@ -3,8 +3,8 @@ import { createStore } from './store.ts'
 /** O índice de pranchas está aberto? */
 export const indexOpen = createStore(false)
 
-/** O placar (o modal do troféu) está aberto? */
-export const boardOpen = createStore(false)
+/** O modal de soluções (a galeria e os custos da prancha) está aberto? */
+export const solutionsOpen = createStore(false)
 
 /** A abertura animada está na tela? As boas-vindas esperam ela sair. */
 export const introPlaying = createStore(false)

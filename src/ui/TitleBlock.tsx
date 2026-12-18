@@ -6,7 +6,7 @@ import { game, isUnlocked, levelOf, openSheet, relock, unlockEverything } from '
 import { useStore } from '../state/store.ts'
 import { indexOpen, welcomeOpen } from '../state/ui.ts'
 import { LangSwitch } from './LangSwitch.tsx'
-import { TrophyButton } from './Online.tsx'
+import { SolutionsButton } from './Online.tsx'
 import { Support } from './Support.tsx'
 import { Icon } from './Symbol.tsx'
 import { Medal } from './Medal.tsx'
@@ -71,7 +71,7 @@ export function TitleBlock() {
           <Icon name="list" size={16} />
           {t.block.all}
         </button>
-        <TrophyButton />
+        <SolutionsButton />
         <button
           type="button"
           className="tool pressable"

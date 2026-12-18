@@ -21,13 +21,20 @@ npm run build    # builds the static site into dist/
 
 There's no server and no database: it's a static site. Progress and drawings are kept in the browser's `localStorage` (key `prancheta:v1`).
 
-## Leaderboard (optional)
+## Solutions and account (optional)
 
-Players who sign in with GitHub or Google join the leaderboard: each sheet has its own (whoever passes spending the least wins; on a tie, whoever answers faster), and there's an overall ranking (100 points per solved sheet, plus up to 100 more for spending as little as possible). Without signing in the game is the same, you just don't show up on the leaderboard. And in a build without the Supabase keys, the leaderboard simply doesn't exist.
+There's no ranking and no competition. Every approved sheet earns a medal against the game itself (see "How to play"), and players who sign in with GitHub or Google get two things:
 
-**How scores are checked.** The browser never sends a score: it only sends the drawing. The `submit` function (`supabase/functions/submit`) runs the test again, with the same engine as the game, and stores the score it calculated itself. Since the test is deterministic, you can't send a made-up score, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. The database accepts writes from no one but the function. Someone else's drawing only opens for players who have solved the same sheet.
+- **Other people's solutions.** After solving a sheet, you can see what everyone's solutions cost (a histogram, with yours marked) and how they were drawn. Identical drawings show up once, with how many people arrived at them. Since copying takes nothing from anyone, cheating doesn't pay.
+- **Progress in the account.** What you played on one device carries over to another. On sign-in, the device's progress and the account's are merged: no approval is lost, and each sheet keeps the cheapest one.
 
-The scoring (`src/game/score.ts`) is bundled for the function with `npm run build:score`: run it again whenever you change the engine or the sheets.
+Without signing in, the game is the same. And in a build without the Supabase keys, this part simply doesn't exist.
+
+**How the cost is checked.** The browser never sends a cost or a result: it only sends the drawing. The `submit` function (`supabase/functions/submit`) runs the test again, with the same engine as the game, and stores what it calculated itself. Since the test is deterministic, you can't send a made-up result, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. Each person can send up to 10 solutions a minute. The database accepts writes only from the function, with one exception: each player writes their own progress. Someone else's drawing only opens for players who have solved the same sheet.
+
+Each solution stores the sheet's version (`levelVersion` in `src/game/score.ts`). If a sheet changes (traffic, requirements, part prices), its gallery starts over, and old drawings don't mix with new ones.
+
+The calculation (`src/game/score.ts`) is bundled for the function with `npm run build:score`: run it again whenever you change the engine or the sheets.
 
 ### Running it locally
 
@@ -35,7 +42,7 @@ Requires Docker.
 
 ```bash
 npm run db:start   # bundles the scoring and starts local Supabase (ports 643xx)
-npm run dev        # the game reads .env.development.local and turns the leaderboard on
+npm run dev        # the game reads .env.development.local and turns the online part on
 npm run db:stop
 ```
 
@@ -85,6 +92,7 @@ Texts live in `src/i18n/`, one file per language (`pt.ts`, `en.ts`), both in the
 4. From sheet 2 on, servers, databases and replicas have a machine size (S, M, L). Select the part and choose the size in the left column: each step doubles the slots, but the price rises faster than that.
 5. Run the test. You can pause, change the speed, jump from event to event and drag the timeline.
 6. At the end comes the report. Pass, and the next sheet opens. Finish the last one of a tier, and you move up to the next.
+7. Every approved sheet earns a medal: gold if it cost the lowest known for that sheet, silver within 20% of that, bronze if it just passed. The minimums live in `src/game/medals.ts`, and `par.test.ts` reruns the search that found each one.
 
 Shortcuts: `Ctrl/⌘+Z` undoes, `Ctrl/⌘+Shift+Z` redoes, `Delete` removes the selected part or wire, arrow keys move the focused part, `+` and `−` change the selected machine's size. During the test: space pauses, arrow keys jump between events, `Esc` goes back to the drawing.
 
@@ -133,7 +141,7 @@ src/
     levels.ts     the sheets, as data
     solutions.ts  reference solutions (only the tests use them)
     catalog.ts    where each part lands on the sheet and in what order it appears in the list
-  online/     sign-in and leaderboard (Supabase); off when the build has no keys
+  online/     sign-in, solutions gallery and progress in the account (Supabase); off without the keys
   i18n/       everything the game says, in each language
     detect.ts     the rule for which language to open
     locale.ts     the current language and the PT / EN switch

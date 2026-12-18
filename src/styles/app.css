@@ -1729,7 +1729,8 @@
   margin-bottom: 10px;
 }
 
-.index__head > div:first-child {
+.index__head > div:first-child,
+.index__head > h2:first-child {
   flex: 1;
   min-width: 0;
 }
@@ -1844,86 +1845,189 @@
   font-size: 13px;
 }
 
-/* ───────────── placar e conta (só com Supabase) ───────────── */
+/* ───────────── soluções e conta (só com Supabase) ───────────── */
 
-.board-list {
+/* O modal de soluções usa a mesma folha do índice de pranchas. */
+.solutions {
+  max-width: min(600px, 94vw);
+}
+
+.solutions__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.solutions__sheet {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.costs,
+.gallery,
+.solutions .account {
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--rule-soft);
 }
 
-.board-list h3 {
+.costs h3,
+.gallery h3 {
   margin-bottom: 6px;
 }
 
-.board-list__status {
-  margin-bottom: 8px;
-  color: var(--stamp-ok);
-  font-weight: 650;
-}
-
-.board-list__empty {
+.costs p,
+.gallery > p {
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
-.board-list__rows {
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
+/* O histograma: uma barra por custo, na cor da medalha que aquele custo daria. */
+.costs__chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 92px;
+  margin-top: 12px;
+  padding: 18px 2px 0;
+  border-bottom: 1.5px solid var(--ink);
 }
 
-.board-row {
+.costs__col {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.costs__bar {
+  width: 100%;
+  border: 1px solid var(--ink);
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--metal);
+  opacity: 0.55;
+}
+
+.costs__bar.medal--gold {
+  --metal: #e6b43c;
+}
+
+.costs__bar.medal--silver {
+  --metal: #c3c8dd;
+}
+
+.costs__bar.medal--bronze {
+  --metal: #c98a55;
+}
+
+/* A barra de quem joga: inteira, com o traço mais forte e o "você" em cima. */
+.costs__col.is-mine .costs__bar {
+  border-width: 2px;
+  opacity: 1;
+}
+
+.costs__you {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  translate: -50% 0;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.costs__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+}
+
+/* A galeria: os desenhos em miniatura, dois por linha. */
+.gallery__list {
   display: grid;
-  grid-template-columns: 30px 20px minmax(0, 1fr) auto auto;
-  gap: 8px;
-  align-items: center;
-  padding: 4px 0;
-  border-top: 1px solid var(--rule-soft);
-  font-size: 13px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
 }
 
-.ranking .board-row {
-  grid-template-columns: 30px 20px minmax(0, 1fr) auto;
+.gallery__item {
+  padding: 8px;
+  border: 1px solid var(--rule-soft);
+  background: rgb(255 255 255 / 0.35);
 }
 
-.board-row.is-mine {
-  font-weight: 700;
+.gallery__item.is-mine {
+  border-color: var(--ink);
 }
 
-.board-row__place {
-  font-weight: 700;
-}
-
-.board-row__avatar {
+.thumb {
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 100%;
+  height: 110px;
+}
+
+.thumb__wire path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  opacity: 0.6;
+}
+
+.gallery__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.gallery__meta strong {
+  font-size: 14px;
+}
+
+.gallery__meta > span:not(.gallery__faces) {
+  color: var(--ink-2);
+}
+
+.gallery__faces {
+  display: flex;
+  margin-left: auto;
+}
+
+.gallery__faces .avatar + .avatar {
+  margin-left: -5px;
+}
+
+.avatar {
+  display: block;
+  flex: none;
+  border: 1px solid var(--paper);
   border-radius: 50%;
   background: var(--rule-soft);
   object-fit: cover;
 }
 
-.board-row__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.board-row__you,
-.board-row__time,
-.board-row__points {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-
 .account {
+  font-size: 13px;
+}
+
+.account__who {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
-  font-size: 13px;
+}
+
+.account__note {
+  margin-top: 4px;
+  color: var(--ink-2);
 }
 
 .account--out {
@@ -1938,8 +2042,8 @@
   gap: 6px;
 }
 
-/* No laudo: o troféu e a posição, numa linha que abre o placar. */
-.trophy-line {
+/* No laudo: a linha que leva pra galeria. */
+.gallery-line {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
@@ -1957,41 +2061,21 @@
   cursor: pointer;
 }
 
-.trophy-line:hover {
+.gallery-line:hover {
   background: var(--paper-deep);
 }
 
-.trophy-line .trophy {
-  color: var(--stamp-ok);
-}
-
-.trophy-line__more {
+.gallery-line__more {
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 2px;
   white-space: nowrap;
 }
 
-/* O modal do placar usa a mesma folha do índice de pranchas. */
-.leaderboard__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.leaderboard__title .trophy {
-  color: var(--stamp-ok);
-}
-
-.leaderboard__sheet {
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.leaderboard .board-list:first-of-type {
-  border-top: 0;
-  margin-top: 8px;
-  padding-top: 0;
+@media (max-width: 520px) {
+  .gallery__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* "Apoie o projeto": discreto, a lápis, sem cara de cobrança. */

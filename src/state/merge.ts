@@ -1,0 +1,66 @@
+import type { Design } from '../engine/types.ts'
+
+/** O que o jogo guarda entre visitas: no navegador e, pra quem entrou, na conta. */
+export interface Saved {
+  levelId: string
+  designs: Record<string, Design>
+  progress: Record<string, { passed: boolean; bestCost?: number; best?: Design }>
+  revisions: Record<string, unknown[]>
+  hints: Record<string, number>
+  estimates: Record<string, number>
+  unlockAll: boolean
+  speed: number
+}
+
+/** Um progresso que ainda não jogou nada: nenhuma aprovação e nenhum ensaio. */
+export function isFresh(s: Saved): boolean {
+  return !Object.values(s.progress).some((p) => p.passed) && !Object.values(s.revisions).some((r) => r.length > 0)
+}
+
+/**
+ * Junta o progresso deste aparelho com o da conta, quando alguém entra.
+ *
+ * - Aparelho novo (nada jogado aqui): vale o da conta inteiro, e o jogador continua de
+ *   onde parou no outro aparelho.
+ * - Os dois com jogo: nenhuma aprovação se perde. Em cada prancha fica a aprovação mais
+ *   barata, de onde ela vier; as dicas já vistas somam; os desenhos e as revisões deste
+ *   aparelho ficam, e os da conta só entram onde aqui não tem (ou onde o desenho daqui
+ *   ainda está em branco, segundo `isBlank`).
+ */
+export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, design: Design) => boolean = () => false): Saved {
+  if (isFresh(local)) return remote
+  if (isFresh(remote)) return local
+
+  const progress: Saved['progress'] = { ...remote.progress }
+  for (const [id, mine] of Object.entries(local.progress)) {
+    const theirs = progress[id]
+    if (!theirs) {
+      progress[id] = mine
+      continue
+    }
+    const passed = mine.passed || theirs.passed
+    const costs = [mine, theirs].filter((p) => p.passed && p.bestCost != null)
+    const best = costs.sort((a, b) => a.bestCost! - b.bestCost!)[0]
+    progress[id] = best ? { passed, bestCost: best.bestCost, best: best.best } : { passed }
+  }
+
+  const hints: Saved['hints'] = { ...remote.hints }
+  for (const [id, n] of Object.entries(local.hints)) hints[id] = Math.max(n, hints[id] ?? 0)
+
+  // Desenho em branco (igual ao começo da prancha) não conta como "tem desenho aqui".
+  const designs: Saved['designs'] = { ...remote.designs }
+  for (const [key, d] of Object.entries(local.designs)) {
+    if (!designs[key] || !isBlank(key, d)) designs[key] = d
+  }
+
+  return {
+    levelId: local.levelId,
+    designs,
+    progress,
+    revisions: { ...remote.revisions, ...local.revisions },
+    hints,
+    estimates: { ...remote.estimates, ...local.estimates },
+    unlockAll: local.unlockAll || remote.unlockAll,
+    speed: local.speed,
+  }
+}

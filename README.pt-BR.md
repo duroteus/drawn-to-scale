@@ -21,13 +21,20 @@ npm run build    # gera o site estático em dist/
 
 Não tem servidor nem banco: é um site estático. O progresso e os desenhos ficam no `localStorage` do navegador (chave `prancheta:v1`).
 
-## Placar (opcional)
+## Soluções e conta (opcional)
 
-Quem entra com GitHub ou Google vai pro placar: cada prancha tem o seu (ganha quem passa gastando menos; no empate, quem responde mais rápido), e há um ranking geral (100 pontos por prancha resolvida, e até mais 100 por gastar o menos possível). Sem entrar, o jogo é o mesmo, só não aparece no placar. E num build sem as chaves do Supabase, o placar simplesmente não existe.
+Não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o próprio jogo (veja "Como se joga"), e quem entra com GitHub ou Google ganha duas coisas:
 
-**Como a nota é conferida.** O navegador nunca manda nota: manda só o desenho. A função `submit` (`supabase/functions/submit`) roda o ensaio de novo, com o mesmo motor do jogo, e grava a nota que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um placar inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. O banco não aceita escrita de ninguém além da função. O desenho de outra pessoa só abre pra quem já resolveu a mesma prancha.
+- **As soluções dos outros.** Depois de resolver uma prancha, dá pra ver quanto custaram as soluções de todo mundo (um histograma, com a sua marcada) e como elas foram desenhadas. Desenhos iguais aparecem uma vez só, com quantas pessoas chegaram neles. Como copiar não tira nada de ninguém, trapacear não compensa.
+- **O progresso na conta.** O que foi jogado num aparelho continua no outro. Ao entrar, o progresso do aparelho e o da conta se juntam: nenhuma aprovação se perde, e em cada prancha fica a mais barata.
 
-A nota (`src/game/score.ts`) é empacotada pra função com `npm run build:score`: rode de novo sempre que mudar o motor ou as pranchas.
+Sem entrar, o jogo é o mesmo. E num build sem as chaves do Supabase, essa parte simplesmente não existe.
+
+**Como o custo é conferido.** O navegador nunca manda custo nem resultado: manda só o desenho. A função `submit` (`supabase/functions/submit`) roda o ensaio de novo, com o mesmo motor do jogo, e grava o que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um resultado inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. Cada pessoa pode mandar até 10 soluções por minuto. O banco só aceita escrita da função, com uma exceção: cada um grava o próprio progresso. O desenho de outra pessoa só abre pra quem já resolveu a mesma prancha.
+
+Cada solução guarda a versão da prancha (`levelVersion` em `src/game/score.ts`). Se uma prancha mudar (tráfego, requisitos, preço das peças), a galeria dela recomeça, e desenhos antigos não se misturam com os novos.
+
+O cálculo (`src/game/score.ts`) é empacotado pra função com `npm run build:score`: rode de novo sempre que mudar o motor ou as pranchas.
 
 ### Rodar localmente
 
@@ -35,7 +42,7 @@ Precisa do Docker.
 
 ```bash
 npm run db:start   # empacota a nota e sobe o Supabase local (portas 643xx)
-npm run dev        # o jogo lê .env.development.local e liga o placar
+npm run dev        # o jogo lê .env.development.local e liga a parte online
 npm run db:stop
 ```
 
@@ -85,6 +92,7 @@ Os textos ficam em `src/i18n/`, um arquivo por idioma (`pt.ts`, `en.ts`), os doi
 4. A partir da prancha 2, servidor, banco e réplica têm tamanho de máquina (P, M, G). Selecione a peça e escolha o tamanho na coluna da esquerda: cada degrau dobra as vagas, mas o preço sobe mais rápido que isso.
 5. Rode o ensaio. Dá pra pausar, mudar a velocidade, pular de evento em evento e arrastar a linha do tempo.
 6. No fim sai o laudo. Aprovou, abre a próxima prancha. Fechou a última de um nível, sobe pro seguinte.
+7. Toda prancha aprovada ganha uma medalha: ouro se custou o mínimo que se conhece pra ela, prata até 20% acima disso, bronze se só passou. Os mínimos ficam em `src/game/medals.ts`, e `par.test.ts` refaz a busca que achou cada um.
 
 Atalhos: `Ctrl/⌘+Z` desfaz, `Ctrl/⌘+Shift+Z` refaz, `Delete` tira a peça ou o fio selecionado, setas movem a peça em foco, `+` e `−` trocam o tamanho da máquina selecionada. No ensaio: espaço pausa, setas pulam entre eventos, `Esc` volta ao desenho.
 
@@ -133,7 +141,7 @@ src/
     levels.ts     as pranchas, como dados
     solutions.ts  soluções de referência (só os testes usam)
     catalog.ts    onde cada peça pousa na folha e em que ordem aparece na lista
-  online/     login e placar (Supabase); desligado quando o build não tem as chaves
+  online/     login, galeria de soluções e progresso na conta (Supabase); desligado sem as chaves
   i18n/       tudo que o jogo diz, em cada idioma
     detect.ts     a regra de qual idioma abrir
     locale.ts     o idioma em uso e a troca pela chave PT / EN

@@ -369,27 +369,34 @@ export interface Messages {
 
   /** O placar e a conta. Só aparecem quando o build tem Supabase. */
   online: {
-    /** O título do modal do placar, e o botão do troféu. */
+    /** O título do modal de soluções, e o botão que abre. */
     title: string
     open: string
-    board: string
     /** Convite pra entrar, pra quem joga como visitante. */
     signInLead: string
     github: string
     google: string
+    /** O que aconteceu com a solução que acabou de passar. */
     sending: string
-    /** "3º", "3rd" */
-    place(position: number): string
-    saved(position: number, total: number): string
-    kept(position: number, total: number): string
+    saved: string
+    kept: string
     failed: string
-    empty: string
+    tooMany: string
+    /** A distribuição de custos da prancha. */
+    costs: string
+    costsLead(players: number, common: string): string
+    share(percent: number): string
+    costsEmpty: string
     you: string
-    ranking: string
-    rankingLead: string
-    rankingEmpty: string
-    points(points: number, solved: number): string
+    /** A galeria de desenhos. */
+    gallery: string
+    galleryOut: string
+    galleryLocked: string
+    galleryEmpty: string
+    people(n: number): string
+    yours: string
     signedAs(name: string): string
+    synced: string
     signOut: string
   }
 

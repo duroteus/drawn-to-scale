@@ -1,6 +1,6 @@
 import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
-import { LevelStatus } from './Online.tsx'
+import { GalleryLine } from './Online.tsx'
 import { replay } from '../state/clock.ts'
 import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
@@ -65,7 +65,7 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
       )}
       {!compact && verdict.passed && level.kind === 'case' && !next && <p className="laudo__promo">{t.report.caseDone}</p>}
 
-      {!compact && verdict.passed && <LevelStatus levelId={level.id} />}
+      {!compact && verdict.passed && <GalleryLine levelId={level.id} />}
       {/* No fim do jogo (última prancha ou entrevista concluída), o convite pra apoiar. */}
       {!compact && verdict.passed && !next && <Support />}
 

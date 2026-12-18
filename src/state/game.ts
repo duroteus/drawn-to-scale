@@ -7,7 +7,10 @@ import { CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
 import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
-import { onSignIn, submit } from '../online/online.ts'
+import { online, onSignIn, pullSave, pushSave, submit } from '../online/online.ts'
+import { fingerprint } from '../game/score.ts'
+import { mergeSaves } from './merge.ts'
+import type { Saved } from './merge.ts'
 import { createStore } from './store.ts'
 
 export type Selection = { type: 'piece'; id: string } | { type: 'wire'; id: string }
@@ -27,7 +30,7 @@ export interface Revision {
 export interface Progress {
   passed: boolean
   bestCost?: number
-  /** O desenho da aprovação mais barata. É o que vai pro placar quando o jogador entra. */
+  /** O desenho da aprovação mais barata. É o que vai pra galeria quando o jogador entra. */
   best?: Design
 }
 
@@ -89,12 +92,21 @@ function revisionsFrom(saved: unknown): Record<string, Revision[]> {
 }
 
 function load(): GameState {
-  let saved: Partial<GameState> = {}
+  let saved: unknown = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
   } catch {
     // Navegador sem armazenamento, ou dado corrompido: começa do zero.
   }
+  return fromSaved(saved)
+}
+
+/**
+ * O estado do jogo a partir de um progresso guardado (do navegador ou da conta),
+ * conferido campo a campo: o que não bate volta pro começo.
+ */
+function fromSaved(raw: unknown): GameState {
+  const saved = (raw && typeof raw === 'object' ? raw : {}) as Partial<GameState>
   const designs: Record<string, Design> = {}
   for (const level of LEVELS) designs[level.id] = restore(saved.designs?.[level.id], level)
   // As etapas de uma entrevista dividem o desenho, e todas aceitam as mesmas peças.
@@ -132,20 +144,56 @@ export const game = createStore<GameState>(load())
 setClockSpeed(game.get().speed)
 setOnDone(reveal)
 
-// Quem entra depois de jogar leva pro placar o que já tinha aprovado como visitante.
-onSignIn(() => {
+/** A parte do estado que fica guardada entre visitas. */
+function snapshot(s: GameState): Saved {
+  const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = s
+  return { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed }
+}
+
+/** O desenho de uma prancha (ou de um caso) ainda está como ela começa? */
+function isBlank(key: string, design: Design): boolean {
+  const level = SHEETS.find((l) => l.id === key) ?? (CASE_IDS.includes(key as never) ? CASES[key as (typeof CASE_IDS)[number]][0] : undefined)
+  return level ? fingerprint(design) === fingerprint(level.preset) : true
+}
+
+/** A conta já recebeu o progresso juntado? Antes disso, nada daqui sobe pra ela. */
+let synced = false
+
+// Quem entra junta o progresso deste aparelho com o da conta e leva pra galeria o que
+// já tinha aprovado como visitante.
+onSignIn(async () => {
+  synced = false
+  const remote = await pullSave()
+  const local = snapshot(game.get())
+  if (remote) {
+    const merged = mergeSaves(local, snapshot(fromSaved(remote)), isBlank)
+    if (JSON.stringify(merged) !== JSON.stringify(local)) {
+      stopClock()
+      const next = fromSaved(merged)
+      setClockSpeed(next.speed)
+      game.set(next)
+    }
+  }
+  synced = await pushSave(snapshot(game.get()))
   for (const [levelId, p] of Object.entries(game.get().progress)) {
     if (p.passed && p.best) void submit(levelId, p.best, true)
   }
 })
+
+/** Sobe o progresso pra conta, alguns segundos depois da última mudança. */
+let pushTimer: ReturnType<typeof setTimeout> | undefined
+function pushLater(): void {
+  if (!synced || !online.get().player) return
+  clearTimeout(pushTimer)
+  pushTimer = setTimeout(() => void pushSave(snapshot(game.get())), 4000)
+}
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let lastSaved = ''
 game.subscribe(() => {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
-    const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = game.get()
-    const json = JSON.stringify({ levelId, designs, progress, revisions, hints, estimates, unlockAll, speed })
+    const json = JSON.stringify(snapshot(game.get()))
     if (json === lastSaved) return
     lastSaved = json
     try {
@@ -153,6 +201,7 @@ game.subscribe(() => {
     } catch {
       // Sem armazenamento: o jogo segue, só não lembra na próxima visita.
     }
+    pushLater()
   }, 250)
 })
 
@@ -438,7 +487,7 @@ export function reveal(): void {
       ? { passed: true, bestCost: Math.min(was?.bestCost ?? Infinity, verdict.cost), best: s.resultDesign ?? undefined }
       : { ...was, passed: true }
     : (was ?? { passed: false })
-  // Aprovou: vai pro placar (se o jogador entrou; senão, fica guardado pra quando entrar).
+  // Aprovou: vai pra galeria (se o jogador entrou; senão, fica guardado pra quando entrar).
   if (verdict.passed && s.resultDesign) void submit(s.levelId, s.resultDesign)
   game.set({
     ...s,
