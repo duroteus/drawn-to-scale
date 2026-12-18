@@ -1,0 +1,283 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import { SHEET, resolveWire } from '../../../src/engine/design.ts'
+import type { PieceNode } from '../../../src/engine/types.ts'
+import { HOME, KIND_ORDER } from '../../../src/game/catalog.ts'
+import { useT } from '../../../src/i18n/index.ts'
+import { connect, designOf, disconnect, game, levelOf, redo, resetSheet, say, select, undo } from '../../../src/state/game.ts'
+import { useStore } from '../../../src/state/store.ts'
+import { boardView, fitSheet } from '../../../src/ui/boardView.ts'
+import type { Fit } from '../../../src/ui/boardView.ts'
+import { Icon } from '../../../src/ui/Symbol.tsx'
+import { Model } from './art.tsx'
+import { looseWire, pieceAt, wireShape } from './geometry.ts'
+import type { Pt } from './geometry.ts'
+import { Markup } from './Markup.tsx'
+import { Packets } from './Packets.tsx'
+import { Piece } from './Piece.tsx'
+import { useProtoText } from '../text.ts'
+
+/** Um fio sendo puxado de uma peça até o cursor. */
+interface Pull {
+  from: string
+  to: Pt
+  over: string | null
+  ok: boolean
+  /** Soltou em cima de uma peça que não liga: o fio treme antes de sumir. */
+  rejected?: boolean
+}
+
+function useFit(): [RefObject<HTMLDivElement | null>, Fit] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState<Fit>(boardView.fit)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    boardView.el = el
+    const measure = () => {
+      const next = fitSheet(el.clientWidth, el.clientHeight)
+      boardView.fit = next
+      setFit(next)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      boardView.el = null
+    }
+  }, [])
+
+  return [ref, fit]
+}
+
+function Tools() {
+  const canUndo = useStore(game, (s) => s.past.length > 0)
+  const canRedo = useStore(game, (s) => s.future.length > 0)
+  const t = useT()
+  return (
+    <div className="board__tools" role="toolbar" aria-label={t.board.tools}>
+      <button type="button" className="tool pressable" onClick={undo} disabled={!canUndo} title={t.board.undoHint}>
+        <Icon name="undo" />
+        <span className="sr-only">{t.board.undo}</span>
+      </button>
+      <button type="button" className="tool pressable" onClick={redo} disabled={!canRedo} title={t.board.redoHint}>
+        <Icon name="redo" />
+        <span className="sr-only">{t.board.redo}</span>
+      </button>
+      <button type="button" className="tool tool--text pressable" onClick={resetSheet} title={t.board.resetHint}>
+        <Icon name="reset" />
+        {t.board.reset}
+      </button>
+    </div>
+  )
+}
+
+/** Marcas de corte nos quatro cantos: mostram até onde vai a área de desenho. */
+const CROP = `M0 16V0H16M${SHEET.w - 16} 0H${SHEET.w}V16M${SHEET.w} ${SHEET.h - 16}V${SHEET.h}H${SHEET.w - 16}M16 ${SHEET.h}H0V${SHEET.h - 16}`
+
+export function Board() {
+  const design = useStore(game, designOf)
+  const level = useStore(game, levelOf)
+  const levelId = level.id
+  const editing = useStore(game, (s) => s.mode === 'edit')
+  const selection = useStore(game, (s) => s.selection)
+  const [ref, fit] = useFit()
+  const [pull, setPull] = useState<Pull | null>(null)
+  const stop = useRef<(() => void) | null>(null)
+  const t = useT()
+  const proto = useProtoText()
+
+  // Folha recém-aberta: as peças pousam uma depois da outra e os fios se desenham em seguida.
+  // Depois disso, o que o jogador acrescenta aparece na hora.
+  const [settled, setSettled] = useState<string | null>(null)
+  const fresh = settled !== levelId
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(levelId), 1100)
+    return () => clearTimeout(t)
+  }, [levelId])
+
+  // Se o componente sair da tela com um fio no ar, solta os ouvintes globais.
+  useEffect(() => () => stop.current?.(), [])
+
+  const byId = new Map<string, PieceNode>(design.nodes.map((n) => [n.id, n]))
+
+  function startWire(id: string, e: ReactPointerEvent) {
+    if (e.button !== 0 || game.get().mode !== 'edit') return
+    e.preventDefault()
+    e.stopPropagation()
+    select({ type: 'piece', id })
+    let lastOver: string | null = null
+
+    const track = (ev: PointerEvent): Pull => {
+      const to = boardView.toSheet(ev.clientX, ev.clientY)
+      const current = designOf(game.get())
+      const target = pieceAt(current, to)
+      const over = target && target.id !== id ? target.id : null
+      let ok = false
+      if (over) {
+        const verdict = resolveWire(current, id, over)
+        ok = verdict.ok
+        // Explica na hora por que não liga, sem esperar o jogador soltar.
+        if (!verdict.ok && over !== lastOver) say({ type: 'wire-refused', why: verdict.why }, 'bad')
+      }
+      lastOver = over
+      return { from: id, to, over, ok }
+    }
+    const listen = (on: boolean) => {
+      const fn = on ? window.addEventListener : window.removeEventListener
+      fn('pointermove', move)
+      fn('pointerup', end)
+      fn('pointercancel', end)
+    }
+    const move = (ev: PointerEvent) => setPull(track(ev))
+    const end = (ev: PointerEvent) => {
+      const last = track(ev)
+      listen(false)
+      stop.current = null
+      if (ev.type === 'pointerup' && last.over && !connect(id, last.over)) {
+        // Não ligou: o fio treme em vermelho por um instante, pra mostrar a recusa.
+        setPull({ ...last, rejected: true })
+        setTimeout(() => setPull((p) => (p?.rejected ? null : p)), 280)
+        return
+      }
+      setPull(null)
+    }
+    stop.current = () => {
+      listen(false)
+      stop.current = null
+      setPull(null)
+    }
+    listen(true)
+    setPull({ from: id, to: boardView.toSheet(e.clientX, e.clientY), over: null, ok: false })
+  }
+
+  function wireKey(e: KeyboardEvent, id: string) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      select({ type: 'wire', id })
+    }
+  }
+
+  /** Em telas pequenas a folha não cabe inteira: arrastar o fundo desliza a vista. */
+  function startPan(e: ReactPointerEvent<HTMLDivElement>) {
+    select(null)
+    const el = e.currentTarget
+    if (e.button !== 0 || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) return
+    const from = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
+    el.setPointerCapture(e.pointerId)
+    el.onpointermove = (ev) => {
+      el.scrollLeft = from.left - (ev.clientX - from.x)
+      el.scrollTop = from.top - (ev.clientY - from.y)
+    }
+    el.onpointerup = el.onpointercancel = () => {
+      el.onpointermove = el.onpointerup = el.onpointercancel = null
+    }
+  }
+
+  const puller = pull ? byId.get(pull.from) : undefined
+  const empty = design.nodes.length === 1 && design.wires.length === 0
+  const ghosts = KIND_ORDER.filter((k) => (level.inventory[k] ?? 0) > 0)
+  const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (pull.ok ? ' is-ok' : ' is-bad') : ''
+
+  return (
+    <section className={`board${editing ? '' : ' is-playing'}${fresh ? ' is-fresh' : ''}`} aria-label={t.board.region}>
+      {/* A folha só rola quando chega no tamanho mínimo legível e ainda assim não cabe. */}
+      <div className={`board__view${fit.k <= 0.7201 ? ' is-scrollable' : ''}`} ref={ref} onPointerDown={startPan}>
+        <div className="board__stage" style={{ width: fit.w, height: fit.h }}>
+          <div
+            key={levelId}
+            className="board__sheet"
+            style={{ width: SHEET.w, height: SHEET.h, transform: `translate(${fit.tx}px, ${fit.ty}px) scale(${fit.k})` }}
+          >
+            <svg className="board__wires" viewBox={`0 0 ${SHEET.w} ${SHEET.h}`} width={SHEET.w} height={SHEET.h}>
+              <path className="board__crop" d={CROP} />
+              {design.wires.map((wire, i) => {
+                const a = byId.get(wire.from)
+                const b = byId.get(wire.to)
+                if (!a || !b) return null
+                const shape = wireShape(a, b)
+                const selected = selection?.type === 'wire' && selection.id === wire.id
+                return (
+                  <g key={wire.id} className={`wire${selected ? ' is-selected' : ''}`} style={{ '--i': i } as CSSProperties}>
+                    <path
+                      className="wire__hit"
+                      d={shape.d}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={t.board.wire(t.pieceName(a), t.pieceName(b))}
+                      aria-pressed={selected}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        select({ type: 'wire', id: wire.id })
+                      }}
+                      onKeyDown={(e) => wireKey(e, wire.id)}
+                    />
+                    <path className="wire__line" d={shape.d} pathLength={1} />
+                    <path className="wire__arrow" d={shape.arrow} />
+                    {selected && editing && (
+                      <g
+                        className="wire__cut"
+                        transform={`translate(${shape.mid.x} ${shape.mid.y})`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={t.board.cut(t.pieceName(a), t.pieceName(b))}
+                        onPointerDown={(e) => {
+                          e.stopPropagation()
+                          disconnect(wire.id)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            disconnect(wire.id)
+                          }
+                        }}
+                      >
+                        <circle r="11" />
+                        <path d="M-4 -4L4 4M4 -4L-4 4" />
+                      </g>
+                    )}
+                  </g>
+                )
+              })}
+              {pull && puller && <path className={`wire__pull${pullState}`} d={looseWire(puller, pull.to).d} />}
+            </svg>
+
+            {design.nodes.map((node, index) => (
+              <Piece
+                key={node.id}
+                node={node}
+                index={index}
+                selected={selection?.type === 'piece' && selection.id === node.id}
+                drop={pull && !pull.rejected && pull.over === node.id ? (pull.ok ? 'ok' : 'bad') : null}
+                onWireStart={startWire}
+              />
+            ))}
+
+            <Markup />
+
+            {empty && editing && (
+              <>
+                {/* Folha vazia: o que falta aparece em fantasma, bem onde a peça pousa se o jogador só clicar nela. */}
+                {ghosts.map((kind) => (
+                  <div key={kind} className="board__ghost" style={{ left: HOME[kind].x, top: HOME[kind].y }} aria-hidden="true">
+                    <Model kind={kind} size={68} />
+                  </div>
+                ))}
+                <p className="board__empty">
+                  {t.board.empty[0]}
+                  <br />
+                  {proto.emptyThen}
+                </p>
+              </>
+            )}
+          </div>
+
+          <Packets fit={fit} />
+        </div>
+      </div>
+      {editing && <Tools />}
+    </section>
+  )
+}

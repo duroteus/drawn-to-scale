@@ -1,0 +1,200 @@
+import { PIECE } from '../engine/design.ts'
+import type { Design, Fx, Hop, ReqKind, SimRun } from '../engine/types.ts'
+import type { Fit } from './boardView.ts'
+import { pointOn } from './geometry.ts'
+import type { Pt, Track } from './geometry.ts'
+
+/**
+ * Desenha um instante do ensaio num canvas: cada pedido em viagem e os efeitos nas
+ * peças. É uma função do tempo, sem estado: voltar, pausar e acelerar saem de graça.
+ *
+ * Linguagem visual dos pedidos:
+ *   forma = tipo (círculo consulta, quadrado compra, triângulo foto, losango nota)
+ *   cheio = pedido indo · vazado = resposta voltando · X vermelho = erro
+ *   menor = chamada interna (servidor falando com banco, cache ou fila)
+ */
+
+export interface Palette {
+  paper: string
+  ink: string
+  faint: string
+  pencil: string
+  ok: string
+  kinds: Record<ReqKind, string>
+}
+
+export function readPalette(): Palette {
+  const css = getComputedStyle(document.documentElement)
+  const v = (name: string) => css.getPropertyValue(name).trim()
+  return {
+    paper: v('--paper'),
+    ink: v('--ink'),
+    faint: v('--ink-2'),
+    pencil: v('--pencil'),
+    ok: v('--stamp-ok'),
+    kinds: { read: v('--read'), write: v('--write'), static: v('--static'), job: v('--job') },
+  }
+}
+
+const LANE = 5.5
+const FX_MS = 520
+
+function firstFrom<T extends { t0: number }>(list: T[], t: number): number {
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (list[mid].t0 < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function firstFx(list: Fx[], t: number): number {
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (list[mid].t < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function outline(ctx: CanvasRenderingContext2D, kind: ReqKind, x: number, y: number, r: number): void {
+  ctx.beginPath()
+  if (kind === 'read') {
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+  } else if (kind === 'write') {
+    const s = r * 0.9
+    ctx.rect(x - s, y - s, s * 2, s * 2)
+  } else if (kind === 'static') {
+    ctx.moveTo(x, y - r * 1.2)
+    ctx.lineTo(x + r * 1.15, y + r * 0.85)
+    ctx.lineTo(x - r * 1.15, y + r * 0.85)
+    ctx.closePath()
+  } else {
+    const s = r * 1.3
+    ctx.moveTo(x, y - s)
+    ctx.lineTo(x + s, y)
+    ctx.lineTo(x, y + s)
+    ctx.lineTo(x - s, y)
+    ctx.closePath()
+  }
+}
+
+function cross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, halo: string): void {
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x - r, y - r)
+  ctx.lineTo(x + r, y + r)
+  ctx.moveTo(x + r, y - r)
+  ctx.lineTo(x - r, y + r)
+  ctx.strokeStyle = halo
+  ctx.lineWidth = 5
+  ctx.stroke()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 2.2
+  ctx.stroke()
+}
+
+function packet(ctx: CanvasRenderingContext2D, h: Hop, p: Pt, pal: Palette): void {
+  const color = pal.kinds[h.kind]
+  if (h.shape === 'err') {
+    cross(ctx, p.x, p.y, 4, pal.pencil, pal.paper)
+    return
+  }
+  ctx.lineJoin = 'round'
+  if (h.shape === 'req' || h.shape === 'sub') {
+    outline(ctx, h.kind, p.x, p.y, h.shape === 'req' ? 5.6 : 4)
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.strokeStyle = pal.paper
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+  } else if (h.shape === 'ok') {
+    outline(ctx, h.kind, p.x, p.y, 4.9)
+    ctx.fillStyle = pal.paper
+    ctx.fill()
+    ctx.strokeStyle = color
+    ctx.lineWidth = 2.1
+    ctx.stroke()
+  } else if (h.shape === 'miss') {
+    // O cache não tinha: volta uma resposta vazia, pequena e sem cor.
+    outline(ctx, h.kind, p.x, p.y, 3.3)
+    ctx.fillStyle = pal.paper
+    ctx.fill()
+    ctx.strokeStyle = pal.faint
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+  } else {
+    outline(ctx, h.kind, p.x, p.y, 2.4)
+    ctx.globalAlpha *= 0.6
+    ctx.fillStyle = color
+    ctx.fill()
+  }
+}
+
+function effect(ctx: CanvasRenderingContext2D, fx: Fx, age: number, design: Design, pal: Palette, i: number): void {
+  const node = design.nodes[fx.node]
+  if (!node) return
+  const fade = 1 - age
+  if (fx.type === 'crash' || fx.type === 'recover') {
+    // Um anel que se abre a partir da peça.
+    const cx = node.x + PIECE.w / 2
+    const cy = node.y + PIECE.h / 2
+    ctx.globalAlpha = fade
+    ctx.beginPath()
+    ctx.ellipse(cx, cy, PIECE.w / 2 + 8 + age * 46, PIECE.h / 2 + 8 + age * 46, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = fx.type === 'crash' ? pal.pencil : pal.ok
+    ctx.lineWidth = 3
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    return
+  }
+  // Pedido recusado ou perdido: um X vermelho sobe da quina da peça e some.
+  const spread = ((i * 37) % 5) * 9
+  const x = node.x + PIECE.w - 12 - spread
+  const y = node.y - 4 - age * 16
+  ctx.globalAlpha = fade
+  cross(ctx, x, y, 4.2, pal.pencil, pal.paper)
+  ctx.globalAlpha = 1
+}
+
+const scratch: Pt = { x: 0, y: 0 }
+
+export function paintFrame(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  run: SimRun,
+  design: Design,
+  tracks: (Track | null)[],
+  pal: Palette,
+  fit: Fit,
+  dpr: number,
+): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  ctx.setTransform(dpr * fit.k, 0, 0, dpr * fit.k, dpr * fit.tx, dpr * fit.ty)
+
+  const { hops, reqs } = run
+  for (let i = firstFrom(hops, t - run.maxHop); i < hops.length && hops[i].t0 <= t; i++) {
+    const h = hops[i]
+    if (h.t1 < t) continue
+    const track = tracks[h.wire]
+    if (!track) continue
+    const f = (t - h.t0) / (h.t1 - h.t0)
+    pointOn(track, h.dir === 1 ? f : 1 - f, h.dir, LANE, scratch)
+    // O usuário já desistiu deste pedido: ele segue viagem, mas ninguém espera mais por ele.
+    const req = reqs[h.req]
+    const abandoned = req !== undefined && req.reason === 'timeout' && t > req.t1
+    ctx.globalAlpha = abandoned ? 0.25 : 1
+    packet(ctx, h, scratch, pal)
+  }
+  ctx.globalAlpha = 1
+
+  const { fx } = run
+  for (let i = firstFx(fx, t - FX_MS); i < fx.length && fx[i].t <= t; i++) {
+    effect(ctx, fx[i], (t - fx[i].t) / FX_MS, design, pal, i)
+  }
+}

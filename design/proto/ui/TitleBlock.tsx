@@ -1,0 +1,213 @@
+import { useEffect, useRef } from 'react'
+import { CASES, CASE_IDS, LEVELS, SHEETS, TIERS, trackOf } from '../../../src/game/levels.ts'
+import type { GameLevel } from '../../../src/game/levels.ts'
+import { useT } from '../../../src/i18n/index.ts'
+import { game, isUnlocked, levelOf, openSheet, unlockEverything } from '../../../src/state/game.ts'
+import { useStore } from '../../../src/state/store.ts'
+import { indexOpen } from '../../../src/state/ui.ts'
+import { LangSwitch } from '../../../src/ui/LangSwitch.tsx'
+import { TrophyButton } from '../../../src/ui/Online.tsx'
+import { Support } from '../../../src/ui/Support.tsx'
+import { Icon } from '../../../src/ui/Symbol.tsx'
+import { useProtoText } from '../text.ts'
+import { Hero } from './art.tsx'
+
+const two = (n: number) => String(n).padStart(2, '0')
+
+/**
+ * O carimbo no canto da folha, como em toda prancha de projeto: de quem é, qual
+ * folha é esta e como ir pras outras.
+ */
+export function TitleBlock() {
+  const level = useStore(game, levelOf)
+  const progress = useStore(game, (s) => s.progress)
+  const unlockAll = useStore(game, (s) => s.unlockAll)
+  const state = { ...game.get(), progress, unlockAll }
+  const t = useT()
+
+  // As setas e os números andam dentro da trilha: as pranchas do projeto, ou as etapas da entrevista.
+  const track = trackOf(level)
+  const approved = track.filter((l) => progress[l.id]?.passed).length
+  const previous = track[level.number - 2]
+  const next = track[level.number]
+  const canNext = next !== undefined && isUnlocked(state, next)
+  const interview = level.kind === 'case' ? level.case : null
+
+  return (
+    <footer className="block" aria-label={t.block.region}>
+      <div className="block__top">
+        <p className="block__brand">
+          <span>Drawn</span> <span>to</span> <span>Scale</span>
+        </p>
+        <LangSwitch />
+      </div>
+      <dl className="block__fields">
+        <div className="block__wide">
+          <dt>{interview ? t.block.interview : t.block.project}</dt>
+          <dd>{interview ? t.cases[interview].title : t.block.projectName}</dd>
+        </div>
+        <div>
+          <dt>{interview ? t.block.stage : t.block.sheet}</dt>
+          <dd className="num">{t.block.of(two(level.number), two(track.length))}</dd>
+        </div>
+        <div>
+          <dt>{t.block.approved}</dt>
+          <dd className="num">{t.block.of(String(approved), String(track.length))}</dd>
+        </div>
+      </dl>
+      <nav className="block__nav" aria-label={t.block.nav}>
+        <button
+          type="button"
+          className="tool pressable"
+          disabled={!previous}
+          onClick={() => previous && openSheet(previous.id)}
+          title={t.block.previous}
+        >
+          <Icon name="left" />
+          <span className="sr-only">{t.block.previous}</span>
+        </button>
+        <button type="button" className="tool tool--text pressable" onClick={() => indexOpen.set(true)} title={t.block.allHint}>
+          <Icon name="list" size={16} />
+          {t.block.all}
+        </button>
+        <TrophyButton />
+        <button
+          type="button"
+          className="tool pressable"
+          disabled={!canNext}
+          onClick={() => next && openSheet(next.id)}
+          title={next && !canNext ? t.block.nextLocked : t.block.next}
+        >
+          <Icon name="right" />
+          <span className="sr-only">{t.block.next}</span>
+        </button>
+      </nav>
+    </footer>
+  )
+}
+
+/** A lista de todas as pranchas do projeto. */
+export function SheetIndex() {
+  const open = useStore(indexOpen, (v) => v)
+  const currentId = useStore(game, (s) => s.levelId)
+  const progress = useStore(game, (s) => s.progress)
+  const unlockAll = useStore(game, (s) => s.unlockAll)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const state = { ...game.get(), progress, unlockAll }
+  const t = useT()
+  const proto = useProtoText()
+
+  useEffect(() => {
+    const el = dialog.current
+    if (!el) return
+    if (open && !el.open) el.showModal()
+    if (!open && el.open) el.close()
+  }, [open])
+
+  const anyLocked = SHEETS.some((l) => !isUnlocked(state, l))
+
+  /** Uma folha na lista: número, título, pedido e se está aprovada, aberta ou trancada. */
+  const item = (l: GameLevel) => {
+    const unlocked = isUnlocked(state, l)
+    const done = progress[l.id]
+    return (
+      <li key={l.id}>
+        <button
+          type="button"
+          className="index__item pressable"
+          disabled={!unlocked}
+          aria-current={l.id === currentId ? 'page' : undefined}
+          onClick={() => {
+            openSheet(l.id)
+            indexOpen.set(false)
+          }}
+        >
+          <span className="index__no num">{two(l.number)}</span>
+          <span className="index__text">
+            <strong>{t.levels[l.id].title}</strong>
+            <span>{t.levels[l.id].ask}</span>
+          </span>
+          <span className={`index__state${done?.passed ? ' is-pass' : ''}`}>
+            {!unlocked ? (
+              <>
+                <Icon name="lock" size={14} />
+                {t.index.lockedUntil(two(l.number - 1))}
+              </>
+            ) : done?.passed ? (
+              <>
+                <Icon name="check" size={14} />
+                {t.index.approved(done.bestCost != null ? t.format.money(done.bestCost) : null)}
+              </>
+            ) : (
+              t.index.pending
+            )}
+          </span>
+        </button>
+      </li>
+    )
+  }
+
+
+  return (
+    <dialog
+      ref={dialog}
+      className="index"
+      aria-labelledby="index-title"
+      onClose={() => indexOpen.set(false)}
+      onClick={(e) => {
+        // Clicar fora da folha (no fundo escurecido) fecha.
+        if (e.target === e.currentTarget) indexOpen.set(false)
+      }}
+    >
+      <div className="index__sheet">
+        <header className="index__head">
+          <div>
+            <h2 id="index-title">{t.index.title}</h2>
+            <p>{proto.indexLead}</p>
+          </div>
+          {/* A ilustração cede lugar quando falta largura (ver .index__art no CSS). */}
+          {open && (
+            <div className="index__art">
+              <Hero width={176} />
+            </div>
+          )}
+          <button type="button" className="tool pressable index__close" onClick={() => indexOpen.set(false)}>
+            <Icon name="close" />
+            <span className="sr-only">{t.index.close}</span>
+          </button>
+        </header>
+        {/* As pranchas agrupadas por nível, do tutorial ao sênior. */}
+        <div className="index__tiers">
+          {TIERS.map((tier) => (
+            <section key={tier} className="index__tier" aria-labelledby={`tier-${tier}`}>
+              <h3 id={`tier-${tier}`}>{t.tiers[tier].name}</h3>
+              <p>{t.tiers[tier].about}</p>
+              <ol className="index__list">
+                {LEVELS.filter((l) => l.tier === tier).map(item)}
+              </ol>
+            </section>
+          ))}
+        </div>
+        <section className="index__tier index__interviews" aria-labelledby="tier-interviews">
+          <h3 id="tier-interviews">{t.index.interviews}</h3>
+          <p>{t.index.interviewsAbout}</p>
+          {CASE_IDS.map((id) => (
+            <div key={id} className="index__case">
+              <h4>{t.cases[id].title}</h4>
+              <ol className="index__list">{CASES[id].map(item)}</ol>
+            </div>
+          ))}
+        </section>
+        <Support />
+        {anyLocked && (
+          <p className="index__foot">
+            {t.index.know}{' '}
+            <button type="button" className="link" onClick={unlockEverything}>
+              {t.index.unlock}
+            </button>
+          </p>
+        )}
+      </div>
+    </dialog>
+  )
+}

@@ -1,0 +1,327 @@
+/*
+ * Movimento. Um vocabulário só, com tempos fixos (ver tokens.css):
+ *
+ *   apertar        160 ms   escala 0,97 + opacidade        tudo que é botão
+ *   trocar         200 ms   frase ou rótulo novo entrando  linha de voz, botão principal
+ *   entrar         280 ms   sobe 12 px e aparece           painéis, laudo, índice
+ *   pousar         300 ms   cai com um quique curto        peças, ilustração, carimbo
+ *   desenhar       320 ms   o traço se risca               fios novos, visto do requisito
+ *   riscar a lápis 480 ms   o círculo do revisor           anotações do laudo
+ *
+ * Regras:
+ *   - nada se mexe sozinho em laço. Durante o ensaio, só o tráfego anda.
+ *   - toda animação parte de um estado inicial e chega no estado normal do elemento.
+ *     Sem animação (movimento reduzido), o elemento já nasce no estado final.
+ */
+
+@keyframes ui-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes ui-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  68% {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes ui-swap {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+
+@keyframes ui-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+}
+
+@keyframes token-land {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.1);
+  }
+}
+
+@keyframes model-settle {
+  from {
+    transform: translateY(-7px) scale(1.06);
+  }
+}
+
+@keyframes shadow-settle {
+  from {
+    opacity: 0.5;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes wire-shake {
+  20% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  80% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes need-flash {
+  from {
+    background-color: rgb(var(--flash) / 0.16);
+  }
+}
+
+@keyframes stamp-thump {
+  from {
+    opacity: 0;
+    transform: rotate(-6deg) scale(1.9);
+  }
+}
+
+/* ── apertar ── */
+
+.pressable {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    opacity var(--dur-press) ease,
+    background-color var(--dur-switch) ease,
+    box-shadow var(--dur-press) ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pressable:active:not(:disabled) {
+  opacity: 0.88;
+  transform: scale(0.965);
+}
+
+/* O botão principal é opaco de propósito: afunda sem ficar transparente. */
+.btn--main.pressable:active:not(:disabled) {
+  opacity: 1;
+  transform: scale(0.97) translateY(1px);
+}
+
+/* ── a entrada da folha: uma sequência só, menos de um segundo ── */
+
+.sheet {
+  animation: sheet-in 360ms var(--ease-out) backwards;
+}
+
+/* O nome do jogo é carimbado no canto. */
+.block__brand {
+  animation: ui-pop var(--dur-land) 200ms var(--ease-out) backwards;
+}
+
+/* ── pousar ── */
+
+.token {
+  animation: token-land var(--dur-land) var(--spring) backwards;
+}
+
+/* Folha recém-aberta: as peças pousam uma depois da outra. */
+.board.is-fresh .token {
+  animation-delay: calc(120ms + min(var(--i), 9) * 36ms);
+}
+
+/* Soltar uma peça que estava na mão. */
+.token.is-settling .model__body {
+  animation: model-settle var(--dur-land) var(--spring);
+}
+
+.token.is-settling .model__shadow {
+  animation: shadow-settle var(--dur-land) var(--ease-out);
+}
+
+.hero__pop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ui-pop var(--dur-land) var(--ease-out) backwards;
+  animation-delay: calc(100ms + var(--i) * 45ms);
+}
+
+.stamp {
+  animation: stamp-thump var(--dur-land) cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+  animation-delay: 360ms;
+}
+
+/* ── desenhar ── */
+
+.wire__line {
+  animation: ui-draw 320ms var(--ease-out) backwards;
+}
+
+.wire__arrow {
+  animation: ui-fade 140ms 240ms backwards;
+}
+
+/* Folha recém-aberta: os fios se riscam depois que as peças pousaram. */
+.board.is-fresh .wire__line {
+  animation-delay: calc(380ms + min(var(--i), 6) * 26ms);
+}
+
+.board.is-fresh .wire__arrow {
+  animation-delay: calc(590ms + min(var(--i), 6) * 26ms);
+}
+
+/* Ligação recusada: o fio treme uma vez, em vermelho, e some. */
+.wire__pull.is-rejected {
+  animation: wire-shake 260ms ease-in-out;
+}
+
+/* O visto (ou o xis) de cada requisito, um depois do outro. */
+.need__tick path {
+  animation: ui-draw 300ms var(--ease-out) backwards;
+  animation-delay: calc(120ms + var(--i) * 90ms);
+}
+
+.need__tick path + path {
+  animation-delay: calc(240ms + var(--i) * 90ms);
+}
+
+.need--pass,
+.need--fail {
+  animation: need-flash 900ms ease-out backwards;
+  animation-delay: calc(120ms + var(--i) * 90ms);
+}
+
+.need--pass {
+  --flash: 23 105 75;
+}
+
+.need--fail {
+  --flash: 196 38 31;
+}
+
+/* O revisor circulando a peça. */
+.mark__loop {
+  animation: ui-draw var(--dur-draw) ease-out backwards;
+  animation-delay: calc(140ms + var(--i) * 140ms);
+}
+
+.mark__note {
+  animation: ui-fade 240ms ease-out backwards;
+  animation-delay: calc(480ms + var(--i) * 140ms);
+}
+
+/* ── entrar ── */
+
+.notes__top {
+  animation: ui-enter var(--dur-enter) var(--ease-out) backwards;
+}
+
+/* A parte de baixo troca muito (ao passar o cursor nas peças): só aparece, sem subir. */
+.notes__body {
+  animation: ui-fade var(--dur-switch) ease-out backwards;
+}
+
+.laudo > *,
+.detail > * {
+  animation: ui-enter var(--dur-enter) var(--ease-out) backwards;
+}
+
+.laudo > :nth-child(2),
+.detail > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.laudo > :nth-child(3),
+.detail > :nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.laudo > :nth-child(n + 4),
+.detail > :nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+.diary__item {
+  animation: ui-enter 220ms var(--ease-out) backwards;
+}
+
+.hints__list li {
+  animation: ui-enter var(--dur-enter) var(--ease-out) backwards;
+}
+
+.bench__top > * {
+  animation: ui-fade var(--dur-switch) ease-out backwards;
+}
+
+.board__sheet {
+  animation: ui-fade var(--dur-switch) ease-out backwards;
+}
+
+.index[open] .index__sheet {
+  animation: ui-enter var(--dur-enter) var(--ease-out) backwards;
+}
+
+.index[open]::backdrop {
+  animation: ui-fade var(--dur-switch) ease-out backwards;
+}
+
+/* ── trocar ── */
+
+.voice__line,
+.swap {
+  animation: ui-swap var(--dur-switch) var(--ease-out) backwards;
+}
+
+.speed button,
+.lang button,
+.sizes button {
+  transition:
+    background-color var(--dur-switch) ease,
+    color var(--dur-switch) ease;
+}
+
+/* ── movimento reduzido: tudo nasce no estado final ── */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .pressable:active:not(:disabled) {
+    transform: none !important;
+  }
+}
+
+/* A mesma coisa, ligada pelo controle da barra do protótipo. */
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+.reduce-motion .pressable:active:not(:disabled) {
+  transform: none !important;
+}

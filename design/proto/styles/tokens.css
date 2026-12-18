@@ -1,0 +1,154 @@
+/*
+ * Drawn to Scale, design novo: maquete branca sobre a prancha.
+ * A marca é a mesma do jogo (papel frio, tinta azul-violeta, lápis vermelho, Recursive).
+ * O que entra é derivado dela: a mesa embaixo da folha, a luz no papel e os três tons
+ * da maquete. Nada aqui é uma cor nova de outra família.
+ */
+
+@font-face {
+  font-family: 'Recursive Variable';
+  font-style: oblique 0deg 15deg;
+  font-display: swap;
+  font-weight: 300 1000;
+  src: url('../../../node_modules/@fontsource-variable/recursive/files/recursive-latin-full-normal.woff2') format('woff2-variations');
+}
+
+:root {
+  color-scheme: light;
+
+  /* ── marca (igual ao jogo) ── */
+  --paper: #eceef6;
+  --paper-deep: #e1e4f1;
+  --ink: #272b8c;
+  --ink-2: #5357a6;
+  --rule: rgb(39 43 140 / 0.5);
+  --rule-soft: rgb(39 43 140 / 0.2);
+  --grid: rgb(39 43 140 / 0.06);
+  --grid-major: rgb(39 43 140 / 0.12);
+  --pencil: #c4261f;
+  --stamp-ok: #17694b;
+  --read: #1668d8;
+  --write: #c46a00;
+  --static: #088474;
+  --job: #a435b8;
+
+  /* ── derivados ── */
+  --desk-a: #e2e5f2; /* a mesa embaixo da folha, lado da luz */
+  --desk-b: #ccd1e8; /* a mesa, lado da sombra */
+  --paper-hi: #f6f7fc; /* o papel onde a luz bate */
+  --ink-hi: #353baa; /* a tinta onde a luz bate (botão principal) */
+  --ink-lo: #20247a;
+
+  /* A maquete: três tons e um acento. Um estado da peça troca estas variáveis. */
+  --m-top: #fcfcff;
+  --m-left: #dde0f3;
+  --m-right: #b1b6e1;
+  --m-line: var(--ink);
+  --m-accent: #22a077;
+
+  /* Sombras sempre na cor da tinta, nunca cinza. */
+  --shade: 39 43 140;
+  --elev-sheet: 0 1px 0 rgb(var(--shade) / 0.14), 0 2px 5px rgb(var(--shade) / 0.08), 0 16px 36px rgb(var(--shade) / 0.17);
+  --elev-button: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 0 rgb(var(--shade) / 0.16), 0 2px 5px rgb(var(--shade) / 0.1);
+  --elev-main: inset 0 1px 0 rgb(255 255 255 / 0.26), inset 0 -1px 0 rgb(0 0 0 / 0.2), 0 1px 2px rgb(var(--shade) / 0.35), 0 5px 12px rgb(var(--shade) / 0.26);
+
+  /* ── movimento: um vocabulário só ── */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.5, 0.64, 1);
+  --dur-press: 160ms;
+  --dur-switch: 200ms;
+  --dur-enter: 280ms;
+  --dur-land: 300ms;
+  --dur-draw: 480ms;
+
+  /* Eixos da Recursive. */
+  --mono: 0;
+  --casl: 0;
+  --slnt: 0;
+  --crsv: 0.5;
+  --font: 'Recursive Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  font-variation-settings:
+    'MONO' var(--mono),
+    'CASL' var(--casl),
+    'slnt' var(--slnt),
+    'CRSV' var(--crsv);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: linear-gradient(160deg, var(--desk-a), var(--desk-b)) fixed;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 420;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+h2,
+h3 {
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+/* A letra do revisor: solta, inclinada, a lápis vermelho. */
+.pencil {
+  --casl: 1;
+  --slnt: -11;
+  --crsv: 1;
+  color: var(--pencil);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

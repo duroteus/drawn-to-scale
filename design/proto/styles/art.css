@@ -1,0 +1,184 @@
+/* A família de miniaturas (ver ui/art.tsx). */
+
+.model {
+  display: block;
+  flex: none;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.model polygon,
+.model .m-body,
+.model .m-outline,
+.model ellipse.m-top,
+.model circle.m-top,
+.hero polygon,
+.hero .m-body,
+.hero ellipse.m-top,
+.hero circle.m-top {
+  stroke: var(--m-line);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.m-top {
+  fill: var(--m-top);
+}
+
+.m-left {
+  fill: var(--m-left);
+}
+
+.m-right {
+  fill: var(--m-right);
+}
+
+.m-body {
+  fill: url(#prancheta-luz);
+}
+
+.m-outline {
+  fill: none;
+}
+
+.m-shade {
+  fill: var(--m-right);
+  opacity: 0.85;
+}
+
+.m-ink {
+  fill: none;
+  stroke: var(--m-line);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.m-ink--bold {
+  stroke-width: 1.5;
+}
+
+.m-fill {
+  fill: var(--m-line);
+}
+
+.m-led {
+  fill: var(--m-accent);
+}
+
+.m-ghost {
+  fill: none;
+  stroke: var(--m-line);
+  stroke-width: 1.2;
+  stroke-dasharray: 2.6 2.3;
+  opacity: 0.65;
+}
+
+.model__shadow {
+  fill: rgb(var(--shade) / 0.16);
+}
+
+/* ── a ilustração-assinatura ── */
+
+.hero {
+  display: block;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.hero > .model__shadow {
+  fill: rgb(var(--shade) / 0.1);
+}
+
+.hero .hero__sheet .m-top {
+  fill: var(--paper-hi);
+}
+
+.hero .hero__sheet .m-left {
+  fill: #c9cde8;
+}
+
+.hero .hero__sheet .m-right {
+  fill: #a9aedb;
+}
+
+.hero__grid {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 0.6;
+  opacity: 0.14;
+}
+
+.hero__wire {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hero__stamp rect,
+.hero__stamp path {
+  fill: none;
+  stroke: var(--stamp-ok);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hero__mark {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  opacity: 0.45;
+}
+
+.hero__packet {
+  stroke: var(--paper-hi);
+  stroke-width: 1.2;
+}
+
+.hero__packet--read {
+  fill: var(--read);
+}
+
+.hero__packet--write {
+  fill: var(--write);
+}
+
+.hero__packet--job {
+  fill: var(--job);
+}
+
+.hero__packet.is-hollow {
+  fill: var(--paper-hi);
+  stroke: var(--read);
+  stroke-width: 1.8;
+}
+
+/* O lápis do revisor: o único vermelho da cena. */
+.hero .hero__pencil .m-top {
+  fill: #e0564e;
+}
+
+.hero .hero__pencil .m-left {
+  fill: var(--pencil);
+}
+
+.hero .hero__pencil .m-right {
+  fill: #9a1c16;
+}
+
+.hero .hero__wood {
+  fill: #d9dcf0;
+}
+
+.hero .hero__wood--top {
+  fill: var(--m-top);
+}
+
+.hero .hero__lead {
+  fill: var(--pencil);
+  stroke-width: 1;
+}

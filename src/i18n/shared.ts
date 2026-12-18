@@ -1,0 +1,64 @@
+import type { PieceKind, Requirement } from '../engine/types.ts'
+import type { Format, PieceRef, PieceText } from './types.ts'
+
+/** O que os idiomas têm em comum: como arredondar um número não muda com a língua. */
+
+export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** "1 pedido", "3 pedidos" */
+export function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+/** A chave de um par de tipos de peça, igual nos dois sentidos. */
+export const pairKey = (a: PieceKind, b: PieceKind): string => [a, b].sort().join('+')
+
+/** "Servidor" + "A" → "Servidor A". Peça sem marca fica só com o nome do tipo. */
+export function namer(pieces: Record<PieceKind, PieceText>): (piece: PieceRef) => string {
+  return (piece) => (piece.tag ? `${pieces[piece.kind].label} ${piece.tag}` : pieces[piece.kind].label)
+}
+
+interface FormatOptions {
+  /** Código do idioma pro `Intl`: decide vírgula ou ponto decimal. */
+  tag: string
+  /** Põe o símbolo da moeda num número já formatado. */
+  money(amount: string): string
+  /** A palavra que liga os dois últimos itens de uma lista. */
+  and: string
+  /** Vírgula antes do "e" em listas de três ou mais ("a, b, and c"). */
+  serialComma?: boolean
+}
+
+export function createFormat({ tag, money, and, serialComma = false }: FormatOptions): Format {
+  const one = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 })
+  const two = new Intl.NumberFormat(tag, { maximumFractionDigits: 2 })
+  const fixed = new Intl.NumberFormat(tag, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })
+  return {
+    money: (value) => money(one.format(value)),
+    seconds: (ms) => `${two.format(ms / 1000)} s`,
+    clockTime: (ms) => `${fixed.format(Math.floor(ms / 100) / 10)} s`,
+    // Pra baixo, senão 96,96% apareceria como "97%" ao lado de um requisito de 97% reprovado.
+    rate: (value) => (Number.isNaN(value) ? '—' : `${one.format(Math.floor(value * 1000 + 1e-9) / 10)}%`),
+    number: (value) => one.format(value),
+    list(items) {
+      if (items.length <= 1) return items.join('')
+      const head = items.slice(0, -1).join(', ')
+      return `${head}${serialComma && items.length > 2 ? ',' : ''} ${and} ${items[items.length - 1]}`
+    },
+  }
+}
+
+/** O valor medido de um requisito, no mesmo formato do alvo. */
+export function requirementValue(format: Format, type: Requirement['type'], value: number): string {
+  if (Number.isNaN(value)) return '—'
+  switch (type) {
+    case 'success':
+    case 'jobs':
+      return format.rate(value)
+    case 'p95':
+      // Pra cima: 2,51 s tem que aparecer como acima de 2,5 s.
+      return format.seconds(Math.ceil(value / 100 - 1e-9) * 100)
+    case 'budget':
+      return format.money(value)
+  }
+}

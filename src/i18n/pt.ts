@@ -1,0 +1,904 @@
+import type { WireRefusal } from '../engine/design.ts'
+import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
+import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
+import { INTERVIEW_SCALE } from '../game/levels.ts'
+import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import { cap, count, createFormat, namer, pairKey, requirementValue } from './shared.ts'
+import type { CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
+
+/**
+ * Português do Brasil: o idioma em que o jogo foi escrito.
+ *
+ * Os textos citam os números das peças direto de `SPECS` e `TIMING`, pra nunca
+ * ficarem diferentes do que o motor simula.
+ */
+
+const format = createFormat({ tag: 'pt-BR', money: (amount) => `R$ ${amount}`, and: 'e' })
+const { money, seconds, rate } = format
+
+const { server, db, cache, queue, worker, lb } = SPECS
+
+/** 2500 → "2,5 segundos" · 1000 → "1 segundo" */
+function secs(ms: number): string {
+  const s = ms / 1000
+  return `${format.number(s)} ${s === 1 ? 'segundo' : 'segundos'}`
+}
+
+// ───────────── peças ─────────────
+
+const pieces: Record<PieceKind, PieceText> = {
+  client: {
+    label: 'Usuários',
+    name: 'Usuários',
+    does: 'Quem faz os pedidos. Só conhecem um endereço.',
+    facts: () => [`Desistem se a resposta demorar mais de ${seconds(TIMING.patience)}`],
+  },
+  cdn: {
+    label: 'CDN',
+    name: 'CDN',
+    does: 'Fica entre os usuários e o sistema. Guarda cópia das fotos e repassa o resto pra origem.',
+    facts: () => ['Responde foto repetida sem tocar nos servidores', 'Na primeira vez de cada foto, busca na origem'],
+  },
+  lb: {
+    label: 'Balanceador',
+    name: 'Balanceador',
+    does: 'Recebe os pedidos e reveza entre os servidores ligados nele.',
+    facts: () => [`Leva ${seconds(TIMING.detect)} pra perceber que um servidor caiu`, 'Depois disso, para de mandar pedidos pra ele'],
+  },
+  server: {
+    label: 'Servidor',
+    name: 'Servidor',
+    does: 'Recebe o pedido, faz a parte dele e busca os dados em outra peça. Não guarda nada.',
+    facts: (s) => [
+      `Atende ${s.slots} pedidos por vez`,
+      `Mais ${s.queue} esperam na fila, o resto é recusado`,
+      'Fica com a vaga presa enquanto espera o banco',
+    ],
+  },
+  cache: {
+    label: 'Cache',
+    name: 'Cache',
+    does: 'Memória rápida ao lado do servidor. Responde na hora o que já foi perguntado antes.',
+    facts: () => [`Guarda os ${cache.cap} itens mais recentes`, 'Começa vazio e vai enchendo com o uso'],
+  },
+  db: {
+    label: 'Banco',
+    name: 'Banco de dados',
+    does: 'Guarda os dados. Toda leitura e toda gravação terminam aqui.',
+    facts: (s) => [`Atende ${s.slots} operações por vez`, `Leitura leva ${seconds(db.readMs)}, gravação leva ${seconds(db.writeMs)}`],
+  },
+  replica: {
+    label: 'Réplica',
+    name: 'Réplica',
+    does: 'Cópia do banco principal. Divide as leituras com ele e assume se ele cair.',
+    facts: (s) => [
+      'Só tem os dados se o banco principal estiver ligado nela',
+      `Atende ${s.slots} leituras por vez`,
+      `Leva ${seconds(TIMING.failover)} pra assumir as gravações`,
+    ],
+  },
+  queue: {
+    label: 'Fila',
+    name: 'Fila',
+    does: 'Guarda tarefas pra depois. O servidor deixa a tarefa e libera o cliente na hora.',
+    facts: () => [`Cabem ${queue.cap} tarefas`, 'Só esvazia se tiver worker puxando'],
+  },
+  worker: {
+    label: 'Worker',
+    name: 'Worker',
+    does: 'Puxa tarefas da fila e processa no ritmo dele. No fim, grava o resultado no banco.',
+    facts: () => [`Processa ${worker.slots} tarefas por vez`, `Cada tarefa leva ${seconds(worker.jobMs)}`],
+  },
+}
+
+const name = namer(pieces)
+
+// ───────────── nomes com artigo ─────────────
+
+type Gender = 'o' | 'a' | 'os'
+const GENDER: Record<PieceKind, Gender> = {
+  client: 'os',
+  cdn: 'a',
+  lb: 'o',
+  server: 'o',
+  cache: 'o',
+  db: 'o',
+  replica: 'a',
+  queue: 'a',
+  worker: 'o',
+}
+
+/** "o Servidor A", "a Fila" */
+const the = (p: PieceRef) => `${GENDER[p.kind]} ${name(p)}`
+/** "O Servidor A" */
+const The = (p: PieceRef) => cap(the(p))
+/** "do Servidor A", "da Fila" */
+const ofThe = (p: PieceRef) => `d${GENDER[p.kind]} ${name(p)}`
+/** "no Servidor A", "na Fila" */
+const inThe = (p: PieceRef) => `n${GENDER[p.kind]} ${name(p)}`
+/** "pro Servidor A", "pra Fila" */
+function toThe(p: PieceRef): string {
+  const g = GENDER[p.kind]
+  return `${g === 'a' ? 'pra' : g === 'o' ? 'pro' : 'pros'} ${name(p)}`
+}
+
+// ───────────── por que duas peças não se ligam ─────────────
+
+const NOT_DB = 'Usuários não acessam o banco direto. Quem lê e grava é o servidor.'
+const LB_ONLY = 'O balanceador só distribui pedidos entre servidores.'
+const CDN_ONLY = 'A CDN só repassa pedidos pra um servidor ou balanceador.'
+const CACHE_ALONE = 'O cache não busca no banco sozinho. O servidor consulta o cache e, se não achar, vai ao banco.'
+
+/** Só os pares em que a explicação ensina alguma coisa. Os outros ganham a frase genérica. */
+export const whyNot: Record<string, string> = {
+  [pairKey('client', 'db')]: NOT_DB,
+  [pairKey('client', 'replica')]: NOT_DB,
+  [pairKey('client', 'cache')]: 'Usuários não consultam o cache direto. Quem consulta é o servidor.',
+  [pairKey('client', 'queue')]: 'Usuários não escrevem na fila. O servidor recebe o pedido e deixa a tarefa lá.',
+  [pairKey('client', 'worker')]: 'Usuários não falam com o worker. Ele só puxa tarefas da fila.',
+  [pairKey('lb', 'db')]: LB_ONLY,
+  [pairKey('lb', 'replica')]: LB_ONLY,
+  [pairKey('lb', 'cache')]: LB_ONLY,
+  [pairKey('lb', 'queue')]: LB_ONLY,
+  [pairKey('lb', 'worker')]: LB_ONLY,
+  [pairKey('lb', 'lb')]: 'Um balanceador atrás do outro não ajuda aqui.',
+  [pairKey('cdn', 'db')]: CDN_ONLY,
+  [pairKey('cdn', 'replica')]: CDN_ONLY,
+  [pairKey('cdn', 'cache')]: CDN_ONLY,
+  [pairKey('cdn', 'queue')]: CDN_ONLY,
+  [pairKey('cdn', 'worker')]: CDN_ONLY,
+  [pairKey('server', 'server')]: 'Servidores não chamam uns aos outros. Pra dividir os pedidos, coloque um balanceador na frente deles.',
+  [pairKey('server', 'worker')]: 'O servidor não chama o worker. Ele deixa a tarefa na fila e o worker puxa de lá.',
+  [pairKey('cache', 'db')]: CACHE_ALONE,
+  [pairKey('cache', 'replica')]: CACHE_ALONE,
+  [pairKey('db', 'db')]: 'Dois bancos principais não compartilham dados. Pra ter uma cópia, use uma réplica.',
+  [pairKey('db', 'queue')]: 'A fila entrega tarefas pros workers. Quem grava no banco é o worker.',
+  [pairKey('replica', 'worker')]: 'O worker precisa gravar, e a réplica só aceita leitura. Ligue o worker no banco principal.',
+  [pairKey('replica', 'replica')]: 'Réplica copia do banco principal, não de outra réplica.',
+}
+
+function refusal(why: WireRefusal): string {
+  switch (why.code) {
+    case 'self':
+      return 'Uma peça não se liga nela mesma.'
+    case 'missing':
+      return 'Peça não encontrada.'
+    case 'pair':
+      return whyNot[pairKey(why.a, why.b)] ?? `${pieces[why.a].label} e ${pieces[why.b].label} não se ligam.`
+    case 'duplicate':
+      return 'Essas peças já estão ligadas.'
+    case 'replica-fed':
+      return 'Essa réplica já copia de outro banco.'
+    case 'worker-fed':
+      return 'Esse worker já puxa tarefas de outra fila.'
+  }
+}
+
+// ───────────── narração do ensaio ─────────────
+
+// ───────────── concordância com o nome dos pedidos ─────────────
+
+/** "das consultas", "dos acessos" */
+const ofThePlural = (w: RequestWords) => `${w.female ? 'das' : 'dos'} ${w.many}`
+/** "as fotos", "os links" */
+const thePlural = (w: RequestWords) => `${w.female ? 'as' : 'os'} ${w.many}`
+/** "atendidas", "atendidos"; "processada", "processado" */
+const agree = (w: RequestWords, stem: string, plural = true) => `${stem}${w.female ? 'a' : 'o'}${plural ? 's' : ''}`
+
+function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): string {
+  const at = (i: number) => design.nodes[i]
+  switch (ev.code) {
+    case 'phase':
+      return phases[ev.index] ? `${phases[ev.index]}.` : ''
+    case 'first-ok':
+      return 'A primeira resposta voltou pros usuários.'
+    case 'crash':
+      return `${The(at(ev.node))} caiu.`
+    case 'recover':
+      return `${The(at(ev.node))} voltou ao ar.`
+    case 'detected': {
+      const node = at(ev.node)
+      if (ev.by.length === 1) {
+        return `${The(at(ev.by[0]))} percebeu a queda ${ofThe(node)} e parou de mandar pedidos pra lá.`
+      }
+      return `Os vizinhos perceberam a queda ${ofThe(node)} e pararam de mandar pedidos pra lá.`
+    }
+    case 'promoted':
+      return `${The(at(ev.node))} assumiu o lugar do banco principal e passou a aceitar ${requests.write.many}.`
+    case 'cache-warm':
+      return at(ev.node).kind === 'cdn'
+        ? `${The(at(ev.node))} já guardou ${thePlural(requests.static)}: mais da metade dos pedidos nem chega aos servidores.`
+        : `${The(at(ev.node))} esquentou: mais da metade ${ofThePlural(requests.read)} já nem chega ao banco.`
+    case 'backlog': {
+      const node = at(ev.node)
+      const hasWorker = design.wires.some((w) => w.from === node.id)
+      return hasWorker
+        ? `${The(node)} está segurando as tarefas enquanto os workers trabalham.`
+        : `${The(node)} está acumulando tarefas e não tem worker pra puxar.`
+    }
+    case 'drained':
+      return `${The(at(ev.node))} zerou: os workers deram conta de tudo.`
+    case 'traffic-end':
+      return 'O movimento acabou. Esperando as últimas respostas.'
+    case 'fail':
+      return failure(ev, design)
+  }
+}
+
+function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): string {
+  const node = design.nodes[ev.node]
+  const N = The(node)
+  switch (ev.reason) {
+    case 'no-entry':
+      return 'Os pedidos não têm pra onde ir: os usuários não estão ligados a nada.'
+    case 'no-db':
+      return `${N} recebeu o pedido, mas não tem banco pra consultar.`
+    case 'overload':
+      if (node.kind === 'server') {
+        return `${N} lotou: ${server.slots} vagas ocupadas e fila de espera cheia. Começou a recusar pedidos.`
+      }
+      return `${N} lotou: chega mais do que dá pra responder. Começou a recusar.`
+    case 'down':
+      return `Ainda chegam pedidos ${inThe(node)}, que está fora do ar. Esses se perdem.`
+    case 'db-down':
+      return `${N} ficou sem banco: o que estava ligado caiu.`
+    case 'lb-empty':
+      return `${N} não tem nenhum servidor ligado pra repassar os pedidos.`
+    case 'lb-no-healthy':
+      return `${N} não tem mais nenhum servidor no ar.`
+    case 'cdn-no-origin':
+      return `${N} não tem de onde buscar: falta ligar num servidor ou balanceador.`
+    case 'replica-empty':
+      return `${N} não tem os dados: não recebe cópia de nenhum banco.`
+    case 'replica-readonly':
+      return `${N} só aceita leitura.`
+    case 'queue-full':
+      return `${N} encheu e começou a recusar tarefas.`
+    case 'timeout':
+      return `Um usuário desistiu de esperar. O pedido estava parado ${inThe(node)}.`
+    case 'worker-no-db':
+      return `${N} terminou uma tarefa e não tem banco pra gravar o resultado.`
+    case 'no-handler':
+    case 'job-stuck':
+      return `${N} não conseguiu atender.`
+  }
+}
+
+// ───────────── laudo ─────────────
+
+function cause(c: Cause, design: Design, requests: Vocab): string {
+  const node = design.nodes[c.node]
+  const N = The(node)
+  const pedidos = count(c.count, 'pedido', 'pedidos')
+  const job = requests.job
+  const notas = count(c.count, job.one, job.many)
+  const one = c.count === 1
+  switch (c.reason) {
+    case 'no-entry':
+      return `${cap(pedidos)} sem ter pra onde ir: os usuários não estão ligados a nenhuma peça.`
+    case 'no-db':
+      return `${N} recebeu ${pedidos} sem ter banco pra consultar.`
+    case 'overload':
+      if (node.kind === 'server') return `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.`
+      return `${N} recusou ${count(c.count, 'operação', 'operações')}: chegou mais do que dava pra responder.`
+    case 'down':
+      return `${cap(pedidos)} ${c.count === 1 ? 'foi mandado' : 'foram mandados'} ${toThe(node)} depois da queda.`
+    case 'db-down':
+      return `${N} ficou sem banco em ${pedidos}: o que estava ligado caiu.`
+    case 'lb-empty':
+      return `${N} recebeu ${pedidos} sem ter servidor pra repassar.`
+    case 'lb-no-healthy':
+      return `${N} ficou sem servidor no ar em ${pedidos}.`
+    case 'cdn-no-origin':
+      return `${N} não tinha de onde buscar em ${pedidos}: falta ligar num servidor ou balanceador.`
+    case 'replica-empty':
+      return `${N} respondeu erro em ${count(c.count, requests.read.one, requests.read.many)}: não recebe cópia de nenhum banco.`
+    case 'replica-readonly':
+      return `${N} recusou ${count(c.count, 'gravação', 'gravações')}: só aceita leitura.`
+    case 'queue-full':
+      return `${N} recusou ${count(c.count, 'tarefa', 'tarefas')} porque estava cheia.`
+    case 'timeout':
+      return `${count(c.count, 'usuário desistiu', 'usuários desistiram')} depois de ${seconds(TIMING.patience)}. Os pedidos estavam parados ${inThe(node)}.`
+    case 'worker-no-db':
+      return `${N} processou ${notas} e não tinha banco pra gravar o resultado.`
+    case 'job-stuck':
+      return node.kind === 'queue'
+        ? `${cap(notas)} ${one ? 'ficou' : 'ficaram'} ${inThe(node)} sem ser ${agree(job, 'processad', !one)} até o fim.`
+        : `${cap(notas)} ainda ${one ? 'estava' : 'estavam'} ${inThe(node)} quando o ensaio acabou.`
+    case 'no-handler':
+      return `${N} não soube atender ${pedidos}.`
+  }
+}
+
+function mark(c: Cause): string {
+  switch (c.reason) {
+    case 'no-entry':
+      return 'sem ligação'
+    case 'no-db':
+      return 'sem banco'
+    case 'overload':
+      return `recusou ${c.count}`
+    case 'down':
+      return `${c.count} perdidos na queda`
+    case 'db-down':
+      return 'ficou sem banco'
+    case 'lb-empty':
+      return 'sem servidores'
+    case 'lb-no-healthy':
+      return 'ninguém no ar'
+    case 'cdn-no-origin':
+      return 'sem origem'
+    case 'replica-empty':
+      return 'sem cópia dos dados'
+    case 'replica-readonly':
+      return 'só leitura'
+    case 'queue-full':
+      return `cheia: recusou ${c.count}`
+    case 'timeout':
+      return `${c.count} desistiram aqui`
+    case 'worker-no-db':
+      return 'sem banco pra gravar'
+    case 'job-stuck':
+      return `${c.count} paradas aqui`
+    case 'no-handler':
+      return 'não atende isso'
+  }
+}
+
+// ───────────── pranchas ─────────────
+
+const levels: Record<LevelId, LevelText> = {
+  'no-ar': {
+    title: 'No ar',
+    ask: 'Colocar o site da PãoJá no ar.',
+    story: [
+      'A PãoJá entrega pão quente de manhã cedo. Até ontem os pedidos chegavam por telefone. Agora a dona, Marta, quer um site.',
+      'É pouca gente por enquanto. Cada visita consulta o cardápio, que fica guardado no banco de dados.',
+    ],
+    scenario: '15 segundos de movimento tranquilo: 2 consultas por segundo.',
+    phases: ['Movimento tranquilo'],
+    hints: [
+      'Arraste um Servidor e um Banco da lista de peças pra folha.',
+      'Pra ligar duas peças, arraste da bolinha na borda de uma até a outra.',
+      'Os usuários falam com o servidor, e o servidor consulta o banco.',
+    ],
+    lesson: {
+      title: 'Três camadas',
+      body: 'Quase todo sistema web começa assim: alguém pede, um servidor decide o que fazer, um banco guarda os dados. Repare que o servidor fica com a vaga ocupada enquanto espera o banco responder. Isso vai importar daqui pra frente.',
+    },
+  },
+  'maquina-maior': {
+    title: 'Máquina maior',
+    ask: 'Aguentar o triplo de gente.',
+    story: [
+      'Deu certo: na primeira semana, o site da PãoJá encheu de pedidos. Agora, na hora do pão, chega o triplo de gente.',
+      `Um servidor atende ${server.slots} pedidos por vez. Com as ${server.slots} vagas ocupadas, os próximos esperam numa fila curta. Quando a fila enche, ele recusa.`,
+      'Tem dois jeitos de crescer: trocar o servidor por uma máquina maior, ou pôr mais servidores com um balanceador na frente. Os dois funcionam; o que muda é o preço. Cada peça tem um custo por mês, escrito nela, e a soma de tudo que está na folha precisa caber no orçamento.',
+    ],
+    scenario: 'O movimento sobe de 2 pra 6 consultas por segundo.',
+    phases: ['Começo da manhã', 'Hora do pão'],
+    hints: [
+      `Olhe o Servidor A no pico: as ${server.slots} vagas lotam e ele começa a recusar.`,
+      'Máquina maior: clique no servidor e escolha o tamanho na coluna da esquerda. O tamanho G daria conta, mas não cabe no orçamento.',
+      'Mais máquinas: os usuários só conhecem um endereço, então ponha um Balanceador na frente e ligue nele os servidores, e cada servidor no banco. Depois compare o custo das duas saídas.',
+    ],
+    lesson: {
+      title: 'Vertical ou horizontal',
+      body: `Os dois jeitos passam. Trocar por uma máquina maior é a escala vertical: nada muda no desenho, e aqui o projeto fica em ${money(costAt('server', 2) + db.cost)}. Pôr mais servidores atrás de um balanceador é a escala horizontal: ${money(lb.cost + 2 * server.cost + db.cost)}. Nesse tamanho a vertical sai mais barata, porque dispensa o balanceador. Mas ela tem teto: a G é a maior máquina que existe, e custa mais que quatro pequenas. A horizontal não tem teto, e se um servidor cair os outros seguem. A próxima prancha mostra quando cada uma vale a pena.`,
+    },
+  },
+  'saiu-no-jornal': {
+    title: 'Saiu no jornal',
+    ask: 'Aguentar o movimento depois da reportagem.',
+    story: [
+      'O jornal da cidade fez uma matéria sobre a PãoJá. Amanhã cedo vai ter muito mais gente no site ao mesmo tempo: o dobro do pico da semana passada.',
+      'Da última vez, dava pra escolher entre uma máquina maior e mais servidores. Desta vez, faça as contas antes: o orçamento continua curto.',
+    ],
+    scenario: 'O movimento sobe de 3 pra 12 consultas por segundo e fica lá.',
+    phases: ['Antes da reportagem', 'Todo mundo leu o jornal'],
+    hints: [
+      'Experimente o Servidor A no tamanho G e rode: repare em quem lota primeiro, e no custo.',
+      'Os usuários só conhecem um endereço. Um Balanceador recebe os pedidos e reveza entre os servidores ligados nele, e cada servidor novo também precisa do banco.',
+      'Com os servidores divididos, o gargalo passa pro banco. Ele guarda os dados, então não dá pra ter vários iguais: o jeito é uma máquina maior.',
+    ],
+    lesson: {
+      title: 'Escala horizontal',
+      body: `Em vez de uma máquina maior, várias iguais atrás de um balanceador. Quatro servidores P e um balanceador custam ${money(4 * server.cost + lb.cost)} e têm as mesmas ${4 * server.slots} vagas de um servidor G, que custa ${money(costAt('server', 4))}. E não tem teto: precisando de mais, é só pôr mais um. Isso funciona porque servidor não guarda nada. O banco guarda, e por isso ele cresceu do outro jeito: na vertical.`,
+    },
+  },
+  'pane-as-seis': {
+    title: 'Pane às seis',
+    ask: 'Continuar atendendo quando um servidor cair.',
+    story: [
+      'Semana passada um servidor travou às 6 da manhã, bem na hora do pão. Marta quer garantia de que isso não derruba o site de novo.',
+      `No ensaio, um servidor cai no meio do movimento e não volta. O balanceador confere a saúde dos servidores, mas leva ${secs(TIMING.detect)} pra perceber a queda.`,
+    ],
+    scenario: '6 consultas por segundo. Aos 10 s, o servidor mais ocupado cai.',
+    phases: ['Manhã normal', 'Um servidor a menos'],
+    hints: [
+      'Depois da queda, quantos servidores sobram? Eles dão conta de 6 consultas por segundo?',
+      'Neste cenário, cada servidor atende umas 3 consultas por segundo.',
+      'Tenha um servidor além do necessário: assim perder um não faz falta.',
+    ],
+    lesson: {
+      title: 'Folga pra falhar',
+      body: 'Redundância não é ter duas de cada coisa: é sobrar capacidade depois que uma peça cai. Se você precisa de N servidores pra dar conta, rode N+1. Uma máquina maior no lugar de uma a mais não serve: a grande é a que mais trabalha, e quando ela cai leva junto a maior parte da capacidade. E repare no segundo em que o balanceador ainda não sabia da queda: os pedidos mandados pro servidor morto se perderam.',
+    },
+  },
+  cardapio: {
+    title: 'Cardápio na ponta da língua',
+    ask: 'Parar de perguntar a mesma coisa pro banco.',
+    story: [
+      'A PãoJá cresceu, e quase todo mundo olha os mesmos itens: pão francês, pão de queijo, sonho.',
+      `O banco atende ${db.slots} consultas por vez e está no limite. Colocar mais servidores não muda isso, porque todos perguntam pro mesmo banco.`,
+    ],
+    scenario: 'O movimento sobe até 14 consultas por segundo, quase todas nos mesmos itens.',
+    phases: ['Padaria abrindo', 'Fila na porta'],
+    hints: [
+      `Repare no Banco: as ${db.slots} vagas vivem cheias e ele recusa consultas.`,
+      'Mais servidores só mandam mais consultas pro mesmo banco. E um banco maior não cabe no orçamento.',
+      'Ligue cada servidor num Cache. O servidor pergunta primeiro pro cache e só vai ao banco quando o cache não tem.',
+    ],
+    lesson: {
+      title: 'Cache',
+      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Um banco M também aguentaria, mas custa ${money(costAt('db', 2))} por mês, contra ${money(db.cost)} do P. O cache faz o serviço por ${money(cache.cost)}.`,
+    },
+  },
+  'nota-fiscal': {
+    title: 'Nota fiscal',
+    ask: 'Emitir nota fiscal sem travar o site.',
+    story: [
+      `Agora cada compra emite nota fiscal, e isso é lento: ${secs(worker.jobMs)} de processamento por nota. Às 7 da manhã as notas chegam em rajada.`,
+      'Hoje o servidor processa a nota ali mesmo, com a vaga presa o tempo todo. Enquanto isso, quem só quer ver o cardápio fica sem atendimento.',
+      'O cliente não precisa esperar a nota ficar pronta. Só precisa saber que o pedido foi recebido.',
+    ],
+    scenario: '4 consultas por segundo o tempo todo. Dos 6 aos 14 s, mais 2,5 notas fiscais por segundo.',
+    phases: ['Só consultas', 'Rajada de notas fiscais', 'Depois da rajada'],
+    hints: [
+      'Durante a rajada, cada nota prende uma vaga de servidor por mais de 3 segundos.',
+      'Com uma Fila ligada, o servidor só anota a tarefa e libera o cliente na hora.',
+      'A fila precisa de Workers pra puxar as tarefas, e cada worker precisa do banco pra gravar o resultado.',
+    ],
+    lesson: {
+      title: 'Fila e trabalho assíncrono',
+      body: 'Trabalho lento não precisa acontecer enquanto o cliente espera. O servidor deixa um recado na fila e responde na hora. Os workers processam no ritmo deles. A fila absorve a rajada: enche rápido, esvazia devagar, e ninguém é recusado.',
+    },
+  },
+  'foto-de-pao': {
+    title: 'Foto de pão em 4K',
+    ask: 'Tirar as fotos de cima dos servidores.',
+    story: [
+      'O cardápio novo tem foto grande de cada pão. Cada visita carrega várias imagens, e são sempre as mesmas dez fotos.',
+      'Entregar um arquivo ocupa vaga de servidor do mesmo jeito que um pedido de verdade. Os servidores estão gastando quase todo o tempo mandando foto.',
+    ],
+    scenario: '4 consultas por segundo, e as fotos sobem de 4 pra 12 por segundo.',
+    phases: ['Cardápio novo no ar', 'Todo mundo vendo as fotos'],
+    hints: [
+      'Os servidores estão lotados de pedidos de foto, que nem precisam do banco.',
+      'Uma CDN guarda cópias dos arquivos e responde sem incomodar os servidores.',
+      'Os usuários só conhecem um endereço: ligue-os na CDN, e a CDN no balanceador.',
+    ],
+    lesson: {
+      title: 'CDN',
+      body: 'Arquivo que não muda pode ser entregue por uma rede de cópias perto do usuário. Na primeira vez que alguém pede uma foto, a CDN busca na origem e guarda. Da segunda em diante ela responde sozinha. O que é dinâmico continua passando por ela até os servidores.',
+    },
+  },
+  'banco-tropecou': {
+    title: 'O banco tropeçou',
+    ask: 'Sobreviver à queda do banco de dados.',
+    story: [
+      'Tudo depende de um único banco. Se ele cair, o site inteiro cai junto.',
+      `Uma réplica mantém uma cópia dos dados do banco principal. Ela atende leituras desde o começo e, ${secs(TIMING.failover)} depois de o principal cair, assume também as compras.`,
+    ],
+    scenario: '5 consultas e 1,5 compra por segundo. Aos 12 s, o banco principal cai e não volta.',
+    phases: ['Manhã normal', 'Sem o banco principal'],
+    hints: [
+      'Sem o banco, nenhum servidor consegue responder.',
+      'Uma Réplica só tem os dados se o banco principal estiver ligado nela.',
+      'Cada servidor precisa estar ligado na réplica também. Senão ele não tem pra onde ir quando o principal cai.',
+    ],
+    lesson: {
+      title: 'Réplica e failover',
+      body: 'Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar escritas. A troca não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita.',
+    },
+  },
+  'dia-das-maes': {
+    title: 'Dia das Mães',
+    ask: 'O maior movimento do ano, com tudo junto.',
+    story: [
+      'Domingo de Dia das Mães: cardápio, fotos, compras e notas fiscais, tudo ao mesmo tempo. E alguma coisa sempre quebra no pior momento.',
+      'Você começa só com o básico e o orçamento é justo. Use o que aprendeu nas outras pranchas.',
+    ],
+    scenario:
+      'O movimento cresce até 12 consultas, 10 fotos e 1,5 compra por segundo. Dos 8 aos 18 s, mais 2 notas por segundo. Aos 18 s, um servidor cai.',
+    phases: ['Domingo cedo', 'Café da manhã das mães', 'Um servidor a menos'],
+    hints: [
+      'Rode uma vez e veja o que quebra primeiro. Resolva um gargalo por vez.',
+      'Fotos pedem CDN, consultas repetidas pedem cache, notas pedem fila e workers.',
+      'Um servidor vai cair: sobre capacidade depois da queda, e deixe o balanceador desviar dele.',
+    ],
+    lesson: {
+      title: 'Projeto completo',
+      body: 'Nenhuma peça resolve tudo. Cada uma tira um tipo de carga de cima de outra: a CDN poupa os servidores, o cache poupa o banco, a fila poupa quem está esperando. O trabalho de projetar é achar o gargalo da vez e saber qual peça alivia ele.',
+    },
+  },
+
+  // ───────────── entrevista: encurtador de links ─────────────
+
+  'encurtador-1': {
+    title: 'O básico',
+    ask: 'Projete um encurtador de links.',
+    story: [
+      'A pergunta: projete um serviço que transforma um endereço comprido num curto. Quem abre o curto é mandado pro endereço original.',
+      'São uns 80 milhões de links novos por mês, e cada link é aberto, em média, 10 vezes. A resposta tem que ser rápida e o serviço não pode recusar acesso.',
+      'Antes de desenhar, faça as contas: elas dizem que tipo de sistema é esse.',
+    ],
+    scenario: `O movimento sobe até 300 acessos e 30 links novos por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 300 acessos viram 6.`,
+    phases: ['Madrugada', 'Horário comercial'],
+    hints: [
+      'Comece pelo caminho de um acesso: usuário, servidor, banco.',
+      'Um servidor só não aguenta, e os usuários só conhecem um endereço: balanceador na frente de vários servidores.',
+      'Os servidores não guardam nada, então tanto faz qual atende. O link fica no banco.',
+    ],
+    lesson: {
+      title: 'Servidores sem estado',
+      body: 'A resposta clássica começa assim: balanceador, alguns servidores iguais e um banco. Como o servidor não guarda nada, qualquer um atende qualquer acesso, e crescer é só pôr mais um. Repare na proporção das contas: são 10 leituras pra cada gravação. As próximas perguntas vão explorar isso.',
+    },
+  },
+  'encurtador-2': {
+    title: 'Um link viralizou',
+    ask: 'E se um link viralizar?',
+    story: [
+      'Pergunta de seguimento: alguém famoso postou um dos links, e em poucos segundos todo mundo está abrindo o mesmo endereço.',
+      'O desenho é o mesmo da etapa anterior. Ele aguenta?',
+    ],
+    scenario: `O movimento normal continua, e um link só chega a mais 350 acessos por segundo (${350 / INTERVIEW_SCALE} no ensaio).`,
+    phases: ['Dia normal', 'O link viralizou'],
+    hints: [
+      'Repare em quem lota primeiro: os servidores ou o banco?',
+      'Todo mundo pede o mesmo link. Faz sentido perguntar pro banco toda vez?',
+      'Um Cache ligado nos servidores guarda os links mais abertos. Um banco maior também aguentaria, mas não cabe no orçamento.',
+    ],
+    lesson: {
+      title: 'Cache e chave quente',
+      body: 'Quando todo mundo pede a mesma coisa, guardar a resposta na memória tira quase toda a carga do banco. Num encurtador isso funciona muito bem, porque o endereço de um link quase nunca muda: o cache não fica desatualizado. Na entrevista, esse é o problema da chave quente (hot key), e o cache é a resposta esperada.',
+    },
+  },
+  'encurtador-3': {
+    title: 'O banco caiu',
+    ask: 'E se o banco cair?',
+    story: [
+      'Última pergunta: o banco de dados cai no meio do dia e não volta tão cedo.',
+      'Quem abre um link não pode ficar sem resposta. Quem cria link novo pode esperar alguns segundos, mas não muitos.',
+    ],
+    scenario: '300 acessos e 30 links novos por segundo. Aos 10 s, o banco cai e não volta.',
+    phases: ['Tudo no ar', 'Sem o banco principal'],
+    hints: [
+      'Sem banco, só o que está no cache continua respondendo.',
+      'Uma Réplica mantém cópia dos dados. Ela precisa estar ligada no banco e em cada servidor.',
+      'Por alguns segundos, até a réplica assumir, os links novos falham. Os acessos seguem, pela réplica e pelo cache.',
+    ],
+    lesson: {
+      title: 'Réplica e failover',
+      body: 'Com uma réplica, os acessos nem percebem a queda: ela já tinha os dados e passa a atender sozinha. Só os links novos falham por alguns segundos, até ela ser promovida. Num sistema de muita leitura, essa é uma troca boa: leitura sempre no ar, gravação com uma janela curta de falha. Na entrevista, vale dizer em voz alta qual dos dois lados você protegeu e por quê.',
+    },
+  },
+}
+
+const cases: Record<CaseId, CaseText> = {
+  encurtador: {
+    title: 'Encurtador de links',
+    about: 'Transformar um endereço comprido num curto, e mandar quem abre o curto pro lugar certo. Muita leitura, pouca gravação.',
+    requests: {
+      read: { one: 'acesso', many: 'acessos' },
+      write: { one: 'link novo', many: 'links novos' },
+    },
+    estimates: {
+      writes: {
+        question: 'Quantos links novos por segundo, em média?',
+        unit: 'por segundo',
+        explain: '80 milhões por mês ÷ (30 dias × 86.400 segundos) dá uns 31 por segundo. Arredondar pra 30 basta: o que importa é a ordem de grandeza.',
+      },
+      reads: {
+        question: 'E quantos acessos por segundo?',
+        unit: 'por segundo',
+        explain: 'Cada link é aberto umas 10 vezes, então são 10 vezes as gravações: uns 300 por segundo. É um sistema de leitura, e isso decide o desenho.',
+      },
+      storage: {
+        question: 'Quanto espaço ocupam os links de 5 anos, contando uns 500 bytes por link?',
+        unit: 'GB',
+        explain: '80 milhões × 12 meses × 5 anos dá 4,8 bilhões de links. Vezes 500 bytes, uns 2.400 GB (2,4 TB). Cabe num banco só: o problema aqui é o tráfego, não o tamanho.',
+      },
+    },
+  },
+}
+
+// ───────────── tamanhos e níveis ─────────────
+
+/** Como tamanho de roupa: P, M, G. O adjetivo concorda com "máquina". */
+const SIZES_PT: Record<Size, { letter: string; name: string }> = {
+  1: { letter: 'P', name: 'pequena' },
+  2: { letter: 'M', name: 'média' },
+  4: { letter: 'G', name: 'grande' },
+}
+
+const TIERS_PT: Record<Tier, { name: string; about: string }> = {
+  tutorial: { name: 'Tutorial', about: 'Montar, ligar, rodar o ensaio e trocar o tamanho da máquina.' },
+  junior: { name: 'Júnior', about: 'Crescer: várias máquinas atrás de um balanceador, e folga pra uma cair.' },
+  pleno: { name: 'Pleno', about: 'Tirar carga do gargalo: cache, fila e CDN.' },
+  senior: { name: 'Sênior', about: 'A queda do banco e o projeto completo.' },
+}
+
+// ───────────── tudo junto ─────────────
+
+const REJECTED = 'Reprovado. As anotações em vermelho mostram onde os pedidos se perderam.'
+
+export const pt: Messages = {
+  locale: 'pt',
+  tag: 'pt-BR',
+  language: 'Português',
+  meta: {
+    title: 'Drawn to Scale',
+    description: 'Um jogo de projeto de sistemas: monte a arquitetura com peças, rode um ensaio de carga e veja onde ela quebra.',
+  },
+  format,
+
+  pieces,
+  pieceName: name,
+  requests: {
+    read: { one: 'consulta', many: 'consultas', female: true },
+    write: { one: 'compra', many: 'compras', female: true },
+    static: { one: 'foto', many: 'fotos', female: true },
+    job: { one: 'nota fiscal', many: 'notas fiscais', female: true },
+  },
+  sizes: SIZES_PT,
+  tiers: TIERS_PT,
+
+  requirement: {
+    label(req, requests) {
+      switch (req.type) {
+        case 'success': {
+          const w = req.kinds?.length === 1 ? requests[req.kinds[0]] : null
+          const what = w ? `${ofThePlural(w)} ${agree(w, 'atendid')}` : 'dos pedidos atendidos'
+          return `${rate(req.min)} ${what}`
+        }
+        case 'p95':
+          return `95% das respostas em até ${seconds(req.max)}`
+        case 'jobs':
+          return req.min >= 1
+            ? `${cap(agree(requests.job, 'tod'))} ${thePlural(requests.job)} ${agree(requests.job, 'pront')} até o fim`
+            : `${rate(req.min)} ${ofThePlural(requests.job)} ${agree(requests.job, 'pront')}`
+        case 'budget':
+          return `Custar até ${money(req.max)} por mês`
+      }
+    },
+    // O custo sobe a cada peça que entra na folha: sem dizer o que é a conta, parece um número solto.
+    note: (req) => (req.type === 'budget' ? 'soma do custo das peças na folha' : null),
+    value: (type, value) => requirementValue(format, type, value),
+    summary: ({ type, value }) => (type === 'success' ? `${rate(value)} atendidos` : requirementValue(format, type, value)),
+  },
+
+  event,
+  cause,
+  mark,
+  idle(nodes) {
+    const names = cap(format.list(nodes.map(the)))
+    return nodes.length === 1 ? `${names} não recebeu nenhum pedido.` : `${names} não receberam nenhum pedido.`
+  },
+  notice(n) {
+    switch (n.type) {
+      case 'wire-refused':
+        return refusal(n.why)
+      case 'wire-moved':
+        return `Os usuários só conhecem um endereço: o fio saiu de ${n.from ? name(n.from) : 'outra peça'} e foi pra ${name(n.to)}.`
+      case 'none-left':
+        return `Não há mais ${pieces[n.kind].name} disponível nesta prancha.`
+      case 'fixed':
+        return `${name(n.piece)} já fazia parte do projeto: dá pra mover e religar, não pra tirar.`
+      case 'resized': {
+        const spec = specOf({ kind: n.piece.kind, size: n.size })
+        return `${The(n.piece)} agora é uma máquina ${SIZES_PT[n.size].name}: ${spec.slots} vagas, ${money(spec.cost)} por mês.`
+      }
+      case 'size-limit':
+        return n.max ? `${The(n.piece)} já é do maior tamanho que existe.` : `${The(n.piece)} já é do menor tamanho.`
+      case 'no-size':
+        return 'Só servidor, banco e réplica têm tamanho de máquina.'
+    }
+  },
+
+  levels,
+  cases,
+
+  bench: {
+    region: 'Ensaio de carga',
+    run: 'Rodar ensaio',
+    pause: 'Pausar',
+    resume: 'Continuar',
+    again: 'Ver de novo',
+    spaceKey: 'Espaço',
+    playback: 'Reprodução do ensaio',
+    prevEvent: 'Evento anterior',
+    prevEventHint: 'Evento anterior (seta pra esquerda)',
+    nextEvent: 'Próximo evento',
+    nextEventHint: 'Próximo evento (seta pra direita)',
+    speed: 'Velocidade',
+    skip: 'Pular pro laudo',
+    back: 'Voltar ao desenho',
+    crash: 'queda',
+    legend: 'Legenda dos pedidos',
+    request: 'pedido indo',
+    reply: 'resposta',
+    error: 'erro',
+  },
+
+  voice: {
+    passed: 'Aprovado. O projeto cumpriu tudo que precisava.',
+    failed: REJECTED,
+    started: 'O ensaio começou.',
+    untouched: 'Monte o sistema com as peças e rode o ensaio pra ver se ele aguenta.',
+    passedKeepGoing: 'Aprovado. Dá pra continuar mexendo pra gastar menos.',
+    ready: 'Quando o desenho estiver pronto, rode o ensaio.',
+  },
+
+  board: {
+    region: 'Folha de desenho',
+    tools: 'Edição do desenho',
+    undo: 'Desfazer',
+    undoHint: 'Desfazer (Ctrl+Z)',
+    redo: 'Refazer',
+    redoHint: 'Refazer (Ctrl+Shift+Z)',
+    reset: 'Recomeçar',
+    resetHint: 'Voltar ao desenho original desta prancha',
+    wire: (from, to) => `Ligação de ${from} pra ${to}`,
+    cut: (from, to) => `Desligar ${from} de ${to}`,
+    empty: ['Arraste as peças da lista aqui embaixo pra folha.', 'Depois ligue uma na outra, puxando da bolinha na borda.'],
+  },
+
+  notes: {
+    region: 'Notas da prancha',
+    sheet: (number, total, tier) => `Prancha ${number} de ${total}, nível ${TIERS_PT[tier].name.toLowerCase()}`,
+    needs: 'O projeto precisa',
+    met: 'cumprido',
+    unmet: 'não cumprido',
+    stampWord: (passed) => (passed ? 'APROVADO' : 'REPROVADO'),
+    revision: (n) => `revisão ${n}`,
+    stamp: (passed, n) => `${passed ? 'Projeto aprovado' : 'Projeto reprovado'} na revisão ${n}.`,
+    stage: (number, total) => `Entrevista, etapa ${number} de ${total}`,
+  },
+
+  brief: {
+    estimates: 'As contas',
+    estimatesLead: 'Antes de desenhar, estime os números. Vale errar pra mais ou pra menos, desde que na mesma ordem de grandeza.',
+    check: 'Conferir',
+    estimateOk: (answer) => `Na mosca: dá uns ${answer}.`,
+    estimateOff: (answer) => `Longe: dá uns ${answer}.`,
+    scenario: 'No ensaio',
+    hints: 'Dicas',
+    askHint: 'Pedir uma dica',
+    askAnother: 'Pedir outra dica',
+    revisions: 'Revisões',
+    approved: 'aprovado',
+    rejected: 'reprovado',
+  },
+
+  detail: {
+    stock: (cost, left) =>
+      `${cost} por mês cada. ${left > 0 ? `${count(left, 'disponível', 'disponíveis')} nesta prancha.` : 'Não há mais nesta prancha.'}`,
+    made: 'Pedidos feitos',
+    received: 'Recebeu',
+    refused: 'Recusou',
+    lost: 'Perdeu fora do ar',
+    answered: 'Respondeu sem buscar adiante',
+    longestLine: 'Maior fila de espera',
+    wires: 'Ligações',
+    sendsTo: (other) => `manda pra ${other}`,
+    receivesFrom: (other) => `recebe de ${other}`,
+    disconnect: 'Desligar',
+    connectTo: (other) => `Ligar em ${other}`,
+    fixed: 'Já fazia parte do projeto: dá pra mover e religar, não pra tirar.',
+    remove: 'Tirar da folha',
+    size: 'Tamanho da máquina',
+    sizeSlots: (slots) => `${slots} vagas`,
+    sizeNote: 'Máquina maior atende mais ao mesmo tempo, sem mexer no desenho. Mas o preço sobe mais rápido que as vagas.',
+    sizes: (entries) => `Tamanhos: ${format.list(entries)}.`,
+  },
+
+  diary: { title: 'Diário do ensaio' },
+
+  report: {
+    title: 'O que aconteceu',
+    last: 'No último ensaio',
+    allServed: (total) => `Nenhum pedido se perdeu: os ${total} foram atendidos.`,
+    lost: (lost, total) => `${count(lost, 'pedido se perdeu', 'pedidos se perderam')} de ${total}.`,
+    unfinished: 'Todos os pedidos foram aceitos, mas nem tudo ficou pronto.',
+    openSheet: (number) => `Abrir a prancha ${number}`,
+    nextStage: (number) => `Seguir pra etapa ${number}`,
+    caseDone: 'Entrevista concluída. Esse desenho responde as perguntas que costumam vir com esse caso.',
+    promoted: (from, to) => `Nível ${TIERS_PT[from].name.toLowerCase()} concluído. Você subiu pro nível ${TIERS_PT[to].name.toLowerCase()}.`,
+    end: 'Era a última prancha. O projeto da PãoJá está entregue.',
+  },
+
+  parts: {
+    title: 'Peças',
+    none: 'Nenhuma peça nova nesta prancha. Dá pra trocar o tamanho das que já estão na folha.',
+    left: (left, total) => `${left} de ${total}`,
+    describe: (piece, left, total, cost) => `${piece}: ${left} de ${total} disponíveis, ${cost} cada. Acrescentar à folha.`,
+  },
+
+  piece: {
+    down: 'fora do ar',
+    load: (busy, slots, waiting) => `${busy} de ${slots} vagas ocupadas, ${waiting} esperando`,
+    primary: 'principal',
+    empty: 'vazio',
+    hits: (percent) => `acerta ${percent}%`,
+    queued: (n) => `${n} na fila`,
+    customers: 'clientes',
+    describe: (piece, down, size) => `${piece}${size > 1 ? `, máquina ${SIZES_PT[size].name}` : ''}${down ? ', fora do ar' : ''}`,
+  },
+
+  block: {
+    region: 'Carimbo da prancha',
+    project: 'Projeto',
+    projectName: 'PãoJá, entrega de pão',
+    sheet: 'Prancha',
+    of: (a, b) => `${a} de ${b}`,
+    approved: 'Aprovadas',
+    nav: 'Pranchas',
+    previous: 'Prancha anterior',
+    next: 'Próxima prancha',
+    nextLocked: 'Aprove esta prancha pra abrir a próxima',
+    all: 'Pranchas',
+    allHint: 'Ver todas as pranchas do projeto',
+    language: 'Idioma',
+    interview: 'Entrevista',
+    stage: 'Etapa',
+  },
+
+  support: {
+    title: 'Apoie o projeto',
+    lead: 'Curtiu? O jogo é aberto e de graça. Se quiser mandar um agrado pra quem fez, fique à vontade: um cafezinho, uns R$ 5, já faz o dia.',
+    pix: 'Pix:',
+    copy: 'Copiar chave',
+    copied: 'Copiada',
+    scan: 'Aponte a câmera do celular ou abra o app do banco e leia o QR code. No celular, copie o código e cole na área Pix do app.',
+    copyCode: 'Copiar código Pix',
+    codeCopied: 'Código copiado',
+    link: 'Apoiar pelo cartão',
+  },
+
+  intro: { skip: 'Clique ou aperte qualquer tecla pra pular', skipTouch: 'Toque pra pular' },
+
+  online: {
+    title: 'Placar',
+    open: 'Ver placar',
+    board: 'Placar desta prancha',
+    signInLead: 'Entre pra pôr suas soluções no placar. Sem entrar, o jogo é o mesmo.',
+    github: 'Entrar com GitHub',
+    google: 'Entrar com Google',
+    sending: 'Mandando pro placar…',
+    place: (position) => `${position}º`,
+    saved: (position, total) => `Sua solução entrou no placar em ${position}º lugar, de ${total}.`,
+    kept: (position, total) => `Sua melhor solução continua no placar, em ${position}º lugar de ${total}.`,
+    failed: 'Não deu pra mandar pro placar agora. A aprovação continua valendo aqui.',
+    empty: 'Ninguém entrou no placar desta prancha ainda.',
+    you: 'você',
+    ranking: 'Ranking geral',
+    rankingEmpty: 'Ninguém entrou no ranking ainda.',
+    rankingLead: '100 pontos por prancha resolvida, e até mais 100 por gastar o menos possível.',
+    points: (points, solved) => `${points} pontos, ${count(solved, 'prancha', 'pranchas')}`,
+    signedAs: (name) => `Entrou como ${name}`,
+    signOut: 'Sair',
+  },
+
+  index: {
+    title: 'Pranchas do projeto PãoJá',
+    close: 'Fechar',
+    lockedUntil: (number) => `aprove a ${number} primeiro`,
+    approved: (cost) => `aprovada${cost ? ` com ${cost}` : ''}`,
+    pending: 'em aberto',
+    know: 'Já conhece o assunto?',
+    unlock: 'Destravar todas as pranchas',
+    interviews: 'Entrevistas',
+    interviewsAbout: 'Casos clássicos de entrevista de projeto de sistemas, em etapas, com todas as peças liberadas. Melhor depois do nível pleno.',
+  },
+}

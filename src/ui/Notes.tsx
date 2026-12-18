@@ -1,0 +1,179 @@
+import { costOf, meets } from '../engine/evaluate.ts'
+import type { Requirement } from '../engine/types.ts'
+import { CASES, LEVELS } from '../game/levels.ts'
+import { useT, wordsOf } from '../i18n/index.ts'
+import { clockView } from '../state/clock.ts'
+import { designOf, game, levelOf, resultIsCurrent } from '../state/game.ts'
+import { useStore } from '../state/store.ts'
+import { Brief } from './Brief.tsx'
+import { KindDetail, PieceDetail } from './Detail.tsx'
+import { Diary } from './Diary.tsx'
+import { Laudo } from './Laudo.tsx'
+import { Icon } from './Symbol.tsx'
+
+type RowState = 'idle' | 'ok' | 'bad' | 'pass' | 'fail'
+
+/** O carimbo do revisor. A palavra em caixa alta é do próprio carimbo, não um rótulo. */
+function Stamp({ passed, revision }: { passed: boolean; revision: number }) {
+  const t = useT()
+  return (
+    <div className={`stamp ${passed ? 'stamp--ok' : 'stamp--no'}`} role="status">
+      <svg viewBox="0 0 190 76" aria-hidden="true">
+        <defs>
+          <filter id="ink-wear">
+            <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="7" result="noise" />
+            <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -6 4" result="holes" />
+            <feComposite in="SourceGraphic" in2="holes" operator="in" />
+          </filter>
+        </defs>
+        <g filter="url(#ink-wear)">
+          <rect x="3" y="3" width="184" height="70" rx="7" fill="none" stroke="currentColor" strokeWidth="4" />
+          <rect x="9.5" y="9.5" width="171" height="57" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <text x="95" y="42" textAnchor="middle" className="stamp__word">
+            {t.notes.stampWord(passed)}
+          </text>
+          <text x="95" y="59" textAnchor="middle" className="stamp__rev">
+            {t.notes.revision(revision)}
+          </text>
+        </g>
+      </svg>
+      <span className="sr-only">{t.notes.stamp(passed, revision)}</span>
+    </div>
+  )
+}
+
+function Requirements() {
+  const level = useStore(game, levelOf)
+  const design = useStore(game, designOf)
+  const playing = useStore(game, (s) => s.mode === 'play')
+  const result = useStore(game, (s) => s.result)
+  const current = useStore(game, resultIsCurrent)
+  const revision = useStore(game, (s) => {
+    const list = s.revisions[s.levelId]
+    return list?.length ? list[list.length - 1].n : 0
+  })
+  const out = useStore(game, (s) => s.revealed)
+  const frame = useStore(clockView, (v) => v.frame)
+  const t = useT()
+  const show = t.requirement.value
+
+  const cost = costOf(design)
+  // O laudo aparece no fim da reprodução, e continua valendo enquanto o desenho for o mesmo.
+  const revealed = result !== null && (playing ? out : current)
+
+  function row(req: Requirement, i: number): { value: string | null; state: RowState } {
+    if (result && revealed) {
+      const check = result.verdict.checks[i]
+      // O custo acompanha o desenho mesmo com o laudo na tela.
+      const value = req.type === 'budget' ? cost : check.value
+      const pass = req.type === 'budget' ? cost <= req.max : check.pass
+      return { value: show(req.type, value), state: pass ? 'pass' : 'fail' }
+    }
+    if (result && playing) {
+      const live = result.verdict.checks[i].series[frame]
+      if (Number.isNaN(live)) return { value: null, state: 'idle' }
+      return { value: show(req.type, live), state: meets(req, live) ? 'ok' : 'bad' }
+    }
+    if (req.type === 'budget') {
+      return { value: show(req.type, cost), state: cost <= req.max ? 'ok' : 'bad' }
+    }
+    return { value: null, state: 'idle' }
+  }
+
+  return (
+    <section className="needs" aria-labelledby="needs-title">
+      <h2 id="needs-title">{t.notes.needs}</h2>
+      <ul className="needs__list">
+        {level.requirements.map((req, i) => {
+          const { value, state } = row(req, i)
+          const note = t.requirement.note(req)
+          return (
+            <li key={i} className={`need need--${state}`}>
+              <span className="need__box" aria-hidden="true">
+                {state === 'pass' && <Icon name="check" size={15} />}
+                {state === 'fail' && <Icon name="cross" size={15} />}
+              </span>
+              <span className="need__label">{t.requirement.label(req, wordsOf(t, level).requests)}</span>
+              {value && (
+                <span className="need__value num">
+                  {value}
+                  {state === 'pass' && <span className="sr-only"> ({t.notes.met})</span>}
+                  {state === 'fail' && <span className="sr-only"> ({t.notes.unmet})</span>}
+                </span>
+              )}
+              {note && <span className="need__note">{note}</span>}
+            </li>
+          )
+        })}
+      </ul>
+      {result && revealed && <Stamp key={revision} passed={result.verdict.passed} revision={revision} />}
+    </section>
+  )
+}
+
+/** A coluna de notas da prancha: o que o cliente quer, o que o projeto precisa cumprir e o laudo. */
+export function Notes() {
+  const level = useStore(game, levelOf)
+  const playing = useStore(game, (s) => s.mode === 'play')
+  const selected = useStore(game, (s) => (s.selection?.type === 'piece' ? s.selection.id : null))
+  const peeked = useStore(game, (s) => s.peek)
+  const current = useStore(game, resultIsCurrent)
+  const revealed = useStore(game, (s) => s.revealed)
+  const t = useT()
+  const text = t.levels[level.id]
+
+  // `view` identifica o que a parte de baixo mostra. Quando muda, ela é remontada e a
+  // rolagem volta pro topo: o laudo aparece inteiro, não no meio do diário.
+  let view: string
+  let body
+  if (selected) {
+    view = `piece:${selected}`
+    body = <PieceDetail id={selected} />
+  } else if (playing) {
+    view = revealed ? 'laudo' : 'diary'
+    body = (
+      <>
+        {revealed && <Laudo />}
+        <Diary follow={!revealed} />
+      </>
+    )
+  } else if (peeked) {
+    view = 'kind'
+    body = <KindDetail kind={peeked} />
+  } else {
+    view = 'brief'
+    body = (
+      <>
+        {current && <Laudo compact />}
+        <Brief />
+      </>
+    )
+  }
+
+  return (
+    <aside className="notes" aria-label={t.notes.region}>
+      {/* O título e os requisitos ficam sempre à vista. Só a parte de baixo rola. */}
+      <div className="notes__top">
+        <header className="notes__head">
+          {level.kind === 'case' ? (
+            <>
+              <p className="notes__no">{t.notes.stage(level.number, CASES[level.case].length)}</p>
+              <h1>{t.cases[level.case].title}</h1>
+              <p className="notes__step">{text.title}</p>
+            </>
+          ) : (
+            <>
+              <p className="notes__no">{t.notes.sheet(level.number, LEVELS.length, level.tier)}</p>
+              <h1>{text.title}</h1>
+            </>
+          )}
+          <p className="notes__ask">{text.ask}</p>
+        </header>
+        <Requirements />
+      </div>
+      <div className="notes__body" key={view}>
+        {body}
+      </div>
+    </aside>
+  )
+}

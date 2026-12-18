@@ -1,0 +1,383 @@
+import type { WireRefusal } from '../engine/design.ts'
+import type { PieceSpec } from '../engine/pieces.ts'
+import type { Cause, Design, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
+import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import type { Locale } from './detect.ts'
+
+/**
+ * O contrato dos textos do jogo. Cada idioma (`pt.ts`, `en.ts`) entrega um objeto
+ * deste formato, então o compilador acusa qualquer texto que falte numa tradução.
+ *
+ * Tem de tudo aqui: palavra solta, frase com número no meio e frase que depende de
+ * gramática (gênero, plural, artigo). Por isso boa parte são funções: cada idioma
+ * monta a frase do jeito dele em vez de preencher lacunas de um molde comum.
+ */
+
+/** O bastante de uma peça pra dizer o nome dela. */
+export type PieceRef = Pick<PieceNode, 'kind' | 'tag'>
+
+/** O que o jogador lê sobre um tipo de peça. Os números vêm de SPECS, nunca escritos à mão. */
+export interface PieceText {
+  /** Nome curto, que vai na peça desenhada: "Banco", e daí "Banco 2". */
+  label: string
+  /** Nome por extenso, na lista de peças: "Banco de dados". */
+  name: string
+  /** O que ela faz, em uma ou duas frases. */
+  does: string
+  /** O que vale saber antes de usar, com os números da peça no tamanho dela. */
+  facts(spec: PieceSpec): string[]
+}
+
+/**
+ * Como se chama um tipo de pedido. Cada sistema tem o seu vocabulário (na padaria é
+ * "compra", no encurtador é "link novo"), e em português o gênero muda o resto da frase:
+ * "das consultas atendidas", "dos acessos atendidos".
+ */
+export interface RequestWords {
+  one: string
+  many: string
+  female?: boolean
+}
+
+export type Vocab = Record<ReqKind, RequestWords>
+
+/** O que uma frase do ensaio precisa saber da folha: o nome de cada fase e de cada tipo de pedido. */
+export interface SheetWords {
+  phases: string[]
+  requests: Vocab
+}
+
+/** Os textos de uma entrevista que valem pra todas as etapas. */
+export interface CaseText {
+  title: string
+  /** Uma linha sobre o caso, no índice. */
+  about: string
+  /** O nome dos pedidos nesse sistema. O que não estiver aqui fica com o nome da padaria. */
+  requests: Partial<Vocab>
+  /** As contas do começo da entrevista, pelo `id` de ESTIMATES. */
+  estimates: Record<string, { question: string; unit: string; explain: string }>
+}
+
+export interface LevelText {
+  title: string
+  /** Uma linha: o que o cliente quer. */
+  ask: string
+  /** O briefing, em parágrafos curtos. */
+  story: string[]
+  /** O que o ensaio vai fazer, em uma frase. */
+  scenario: string
+  /** O rótulo de cada fase do roteiro, na mesma ordem de `level.phases`. */
+  phases: string[]
+  hints: string[]
+  lesson: { title: string; body: string }
+}
+
+/** Um aviso da linha de voz enquanto o jogador desenha. O estado guarda isto, não a frase pronta. */
+export type Notice =
+  | { type: 'wire-refused'; why: WireRefusal }
+  /** O fio dos usuários saiu de uma peça e foi pra outra. */
+  | { type: 'wire-moved'; from: PieceRef | null; to: PieceRef }
+  /** Acabou o estoque desse tipo de peça na prancha. */
+  | { type: 'none-left'; kind: PieceKind }
+  /** Tentou tirar uma peça que já veio na prancha. */
+  | { type: 'fixed'; piece: PieceRef }
+  /** A máquina mudou de tamanho. */
+  | { type: 'resized'; piece: PieceRef; size: Size }
+  /** Já está no maior (`max`) ou no menor tamanho. */
+  | { type: 'size-limit'; piece: PieceRef; max: boolean }
+  /** Tentou mudar o tamanho de uma peça que não tem tamanho. */
+  | { type: 'no-size'; kind: PieceKind }
+
+/** O número que resume uma revisão: o requisito principal e quanto ele mediu. */
+export interface Measure {
+  type: Requirement['type']
+  value: number
+}
+
+export interface Format {
+  /** 540 → "R$ 540" */
+  money(value: number): string
+  /** 2500 → "2,5 s" */
+  seconds(ms: number): string
+  /** Instante do ensaio, sempre com uma casa: 18090 → "18,0 s" */
+  clockTime(ms: number): string
+  /** Taxa ao lado de um mínimo exigido. Arredonda pra baixo: 0.9696 → "96,9%" */
+  rate(value: number): string
+  /** Número solto, com até uma casa: 0.5 → "0,5" */
+  number(value: number): string
+  /** "a", "a e b", "a, b e c" */
+  list(items: string[]): string
+}
+
+export interface Messages {
+  locale: Locale
+  /** Código do idioma pro atributo `lang` da página. */
+  tag: string
+  /** Nome do idioma, escrito nele mesmo. */
+  language: string
+  meta: { title: string; description: string }
+  format: Format
+
+  pieces: Record<PieceKind, PieceText>
+  /** "Servidor A": o nome de uma peça que está na folha. */
+  pieceName(piece: PieceRef): string
+  /** Os tipos de pedido que os usuários fazem, com os nomes da padaria. */
+  requests: Vocab
+  /** Os tamanhos de máquina: a letra que vai na peça e o adjetivo ("máquina média"). */
+  sizes: Record<Size, { letter: string; name: string }>
+  /** Os níveis do jogo: o nome e uma linha sobre o que ele ensina. */
+  tiers: Record<Tier, { name: string; about: string }>
+
+  requirement: {
+    /** "97% dos pedidos atendidos" */
+    label(req: Requirement, requests: Vocab): string
+    /** Uma linha embaixo do requisito dizendo o que está sendo medido, quando só o rótulo não basta. */
+    note(req: Requirement): string | null
+    /** O valor medido, no mesmo formato do alvo. */
+    value(type: Requirement['type'], value: number): string
+    /** O resultado em poucas palavras, pra tabela de revisões. */
+    summary(measure: Measure): string
+  }
+
+  /** Uma linha da narração do ensaio. */
+  event(ev: SimEvent, design: Design, words: SheetWords): string
+  /** Uma linha do laudo: o que aconteceu, onde, e quantas vezes. */
+  cause(cause: Cause, design: Design, requests: Vocab): string
+  /** A mesma causa, do jeito que o revisor rabisca no desenho. */
+  mark(cause: Cause): string
+  /** Peças que passaram o ensaio inteiro sem receber nada: ou estão soltas, ou sobrando. */
+  idle(nodes: PieceRef[]): string
+  notice(notice: Notice): string
+
+  levels: Record<LevelId, LevelText>
+  cases: Record<CaseId, CaseText>
+
+  // ───────────── a interface, tela por tela ─────────────
+
+  bench: {
+    /** Nome da região, pra leitor de tela. */
+    region: string
+    run: string
+    pause: string
+    resume: string
+    again: string
+    /** O atalho do botão principal, como aparece na dica dele. */
+    spaceKey: string
+    playback: string
+    prevEvent: string
+    prevEventHint: string
+    nextEvent: string
+    nextEventHint: string
+    speed: string
+    skip: string
+    back: string
+    /** Marca na linha do tempo onde uma peça cai. */
+    crash: string
+    legend: string
+    request: string
+    reply: string
+    error: string
+  }
+
+  voice: {
+    /** O ensaio acabou de terminar. */
+    passed: string
+    failed: string
+    started: string
+    /** A folha ainda está como veio. */
+    untouched: string
+    /** Passou e o jogador voltou a desenhar. */
+    passedKeepGoing: string
+    ready: string
+  }
+
+  board: {
+    region: string
+    tools: string
+    undo: string
+    undoHint: string
+    redo: string
+    redoHint: string
+    reset: string
+    resetHint: string
+    wire(from: string, to: string): string
+    cut(from: string, to: string): string
+    /** A instrução da folha vazia, em duas linhas. */
+    empty: [string, string]
+  }
+
+  notes: {
+    region: string
+    /** "Prancha 3 de 9, nível júnior" */
+    sheet(number: number, total: number, tier: Tier): string
+    /** "Entrevista, etapa 2 de 3" */
+    stage(number: number, total: number): string
+    needs: string
+    met: string
+    unmet: string
+    /** A palavra do carimbo. Em caixa alta porque é assim que carimbo é. */
+    stampWord(passed: boolean): string
+    revision(n: number): string
+    stamp(passed: boolean, n: number): string
+  }
+
+  brief: {
+    /** As contas do começo da entrevista. */
+    estimates: string
+    estimatesLead: string
+    check: string
+    /** A conta ficou dentro da margem, ou longe dela. `answer` já vem formatado. */
+    estimateOk(answer: string): string
+    estimateOff(answer: string): string
+    scenario: string
+    hints: string
+    askHint: string
+    askAnother: string
+    revisions: string
+    approved: string
+    rejected: string
+  }
+
+  detail: {
+    /** "R$ 100 por mês cada. 2 disponíveis nesta prancha." */
+    stock(cost: string, left: number): string
+    made: string
+    received: string
+    refused: string
+    lost: string
+    answered: string
+    longestLine: string
+    wires: string
+    sendsTo(name: string): string
+    receivesFrom(name: string): string
+    disconnect: string
+    connectTo(name: string): string
+    fixed: string
+    remove: string
+    /** O título do seletor de tamanho. */
+    size: string
+    /** "6 vagas", embaixo da letra de cada tamanho. */
+    sizeSlots(slots: number): string
+    /** Uma linha embaixo do seletor: o que muda com uma máquina maior. */
+    sizeNote: string
+    /** Na descrição de um tipo de peça: "Tamanhos: P R$ 100, M R$ 220 e G R$ 500." */
+    sizes(entries: string[]): string
+  }
+
+  diary: { title: string }
+
+  report: {
+    title: string
+    /** O título da versão resumida, que fica na coluna enquanto o jogador desenha. */
+    last: string
+    allServed(total: number): string
+    lost(lost: number, total: number): string
+    unfinished: string
+    openSheet(number: number): string
+    /** Fechou a última prancha de um nível. */
+    promoted(from: Tier, to: Tier): string
+    /** Botão pra seguir pra próxima etapa da entrevista. */
+    nextStage(number: number): string
+    /** Fechou a última etapa da entrevista. */
+    caseDone: string
+    end: string
+  }
+
+  parts: {
+    title: string
+    /** A bandeja vazia: a prancha não tem peça nova pra acrescentar. */
+    none: string
+    /** "2 de 3" */
+    left(left: number, total: number): string
+    describe(name: string, left: number, total: number, cost: string): string
+  }
+
+  piece: {
+    down: string
+    load(busy: number, slots: number, waiting: number): string
+    primary: string
+    empty: string
+    hits(percent: number): string
+    queued(n: number): string
+    /** O que aparece no lugar do custo na peça dos usuários. */
+    customers: string
+    describe(name: string, down: boolean, size: Size): string
+  }
+
+  block: {
+    region: string
+    project: string
+    projectName: string
+    sheet: string
+    /** "02 de 08" */
+    of(a: string, b: string): string
+    approved: string
+    nav: string
+    previous: string
+    next: string
+    nextLocked: string
+    all: string
+    allHint: string
+    /** Nome da chave de idioma, pra leitor de tela. */
+    language: string
+    /** Os campos do carimbo quando a folha é de uma entrevista. */
+    interview: string
+    stage: string
+  }
+
+  /** A abertura. */
+  /** O convite pra apoiar o projeto. */
+  support: {
+    title: string
+    lead: string
+    pix: string
+    copy: string
+    copied: string
+    /** Com o "Pix copia e cola": o QR code e o botão de copiar o código. */
+    scan: string
+    copyCode: string
+    codeCopied: string
+    link: string
+  }
+
+  /** A abertura: como pular, com mouse e teclado ou no toque. */
+  intro: { skip: string; skipTouch: string }
+
+  /** O placar e a conta. Só aparecem quando o build tem Supabase. */
+  online: {
+    /** O título do modal do placar, e o botão do troféu. */
+    title: string
+    open: string
+    board: string
+    /** Convite pra entrar, pra quem joga como visitante. */
+    signInLead: string
+    github: string
+    google: string
+    sending: string
+    /** "3º", "3rd" */
+    place(position: number): string
+    saved(position: number, total: number): string
+    kept(position: number, total: number): string
+    failed: string
+    empty: string
+    you: string
+    ranking: string
+    rankingLead: string
+    rankingEmpty: string
+    points(points: number, solved: number): string
+    signedAs(name: string): string
+    signOut: string
+  }
+
+  index: {
+    title: string
+    close: string
+    lockedUntil(number: string): string
+    approved(cost: string | null): string
+    pending: string
+    know: string
+    unlock: string
+    interviews: string
+    interviewsAbout: string
+  }
+}

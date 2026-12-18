@@ -1,0 +1,242 @@
+import { CAN_CALL, SIZES, SPECS, canResize, sizeOf } from './pieces.ts'
+import type { Design, Level, PieceKind, PieceNode, Size, Wire } from './types.ts'
+
+/** Tamanho lógico da folha de desenho e das peças, em unidades do desenho. */
+export const SHEET = { w: 1100, h: 580, grid: 20 } as const
+export const PIECE = { w: 136, h: 56 } as const
+
+/**
+ * Por que duas peças não se ligam. O motor só dá o motivo: a frase que o jogador lê
+ * fica com os textos de cada idioma (`src/i18n`).
+ */
+export type WireRefusal =
+  | { code: 'self' }
+  | { code: 'missing' }
+  /** Esses dois tipos de peça nunca se ligam, em nenhum sentido. */
+  | { code: 'pair'; a: PieceKind; b: PieceKind }
+  | { code: 'duplicate' }
+  /** A réplica já copia de outro banco. */
+  | { code: 'replica-fed' }
+  /** O worker já puxa tarefas de outra fila. */
+  | { code: 'worker-fed' }
+
+export type WireVerdict =
+  | {
+      ok: true
+      from: string
+      to: string
+      /** O fio que sai pra este entrar (os usuários só têm um). */
+      replaces?: string
+      /** Id da peça de onde o fio dos usuários saiu, quando ele trocou de lugar. */
+      movedFrom?: string
+    }
+  | { ok: false; why: WireRefusal }
+
+/**
+ * Decide se duas peças podem ser ligadas e em que sentido. O jogador arrasta de
+ * qualquer uma pra outra: o sentido certo sai dos tipos das peças.
+ */
+export function resolveWire(design: Design, aId: string, bId: string): WireVerdict {
+  if (aId === bId) return { ok: false, why: { code: 'self' } }
+  const a = design.nodes.find((n) => n.id === aId)
+  const b = design.nodes.find((n) => n.id === bId)
+  if (!a || !b) return { ok: false, why: { code: 'missing' } }
+
+  let from: PieceNode
+  let to: PieceNode
+  if (CAN_CALL[a.kind].includes(b.kind)) [from, to] = [a, b]
+  else if (CAN_CALL[b.kind].includes(a.kind)) [from, to] = [b, a]
+  else return { ok: false, why: { code: 'pair', a: a.kind, b: b.kind } }
+
+  if (design.wires.some((w) => w.from === from.id && w.to === to.id)) {
+    return { ok: false, why: { code: 'duplicate' } }
+  }
+
+  // Os usuários só conhecem um endereço: ligar em outra peça troca o fio de lugar.
+  if (from.kind === 'client') {
+    const old = design.wires.find((w) => w.from === from.id)
+    if (old) return { ok: true, from: from.id, to: to.id, replaces: old.id, movedFrom: old.to }
+  }
+
+  if (to.kind === 'replica' && from.kind === 'db') {
+    const feeds = (w: Wire) => w.to === to.id && design.nodes.find((n) => n.id === w.from)?.kind === 'db'
+    if (design.wires.some(feeds)) return { ok: false, why: { code: 'replica-fed' } }
+  }
+  if (to.kind === 'worker' && design.wires.some((w) => w.to === to.id)) {
+    return { ok: false, why: { code: 'worker-fed' } }
+  }
+
+  return { ok: true, from: from.id, to: to.id }
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/**
+ * A marca da próxima peça de um tipo. Servidor e worker ganham letra ("Servidor B").
+ * As outras ficam sem marca, e ganham número só a partir da segunda ("Banco 2").
+ */
+export function nextTag(design: Design, kind: PieceKind): string {
+  const taken = new Set(design.nodes.filter((n) => n.kind === kind).map((n) => n.tag))
+  if (kind === 'server' || kind === 'worker') {
+    for (const l of LETTERS) if (!taken.has(l)) return l
+  }
+  if (!taken.has('')) return ''
+  for (let i = 2; ; i++) if (!taken.has(String(i))) return String(i)
+}
+
+export function nextId(design: Design, kind: PieceKind): string {
+  const ids = new Set(design.nodes.map((n) => n.id))
+  for (let i = 1; ; i++) if (!ids.has(`${kind}-${i}`)) return `${kind}-${i}`
+}
+
+export function snap(v: number): number {
+  return Math.round(v / SHEET.grid) * SHEET.grid
+}
+
+/** Mantém a peça inteira dentro da folha, alinhada à grade. */
+export function clampToSheet(x: number, y: number): { x: number; y: number } {
+  return {
+    x: Math.max(0, Math.min(SHEET.w - PIECE.w, snap(x))),
+    y: Math.max(0, Math.min(SHEET.h - PIECE.h, snap(y))),
+  }
+}
+
+/** Quantas peças de cada tipo o jogador acrescentou (as que vieram na prancha não contam). */
+export function addedCount(design: Design, kind: PieceKind): number {
+  return design.nodes.filter((n) => n.kind === kind && !n.fixed).length
+}
+
+export function canAdd(design: Design, level: Level, kind: PieceKind): boolean {
+  return addedCount(design, kind) < (level.inventory[kind] ?? 0)
+}
+
+/** Acha um lugar livre perto de (x, y) pra uma peça nova, sem cobrir outra. */
+export function freeSpot(design: Design, x: number, y: number): { x: number; y: number } {
+  const overlaps = (px: number, py: number) =>
+    design.nodes.some((n) => Math.abs(n.x - px) < PIECE.w + 4 && Math.abs(n.y - py) < PIECE.h + 4)
+  const start = clampToSheet(x, y)
+  if (!overlaps(start.x, start.y)) return start
+  for (let ring = 1; ring < 12; ring++) {
+    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const p = clampToSheet(x + dx * ring * (PIECE.w + 24) * 0.5, y + dy * ring * (PIECE.h + 20))
+      if (!overlaps(p.x, p.y)) return p
+    }
+  }
+  return start
+}
+
+export function addPiece(design: Design, kind: PieceKind, x: number, y: number): { design: Design; id: string } {
+  const id = nextId(design, kind)
+  const pos = clampToSheet(x, y)
+  const node: PieceNode = { id, kind, tag: nextTag(design, kind), x: pos.x, y: pos.y }
+  return { design: { nodes: [...design.nodes, node], wires: design.wires }, id }
+}
+
+export function removePiece(design: Design, id: string): Design {
+  const node = design.nodes.find((n) => n.id === id)
+  if (!node || node.fixed) return design
+  return {
+    nodes: design.nodes.filter((n) => n.id !== id),
+    wires: design.wires.filter((w) => w.from !== id && w.to !== id),
+  }
+}
+
+export function movePiece(design: Design, id: string, x: number, y: number): Design {
+  const pos = clampToSheet(x, y)
+  return { nodes: design.nodes.map((n) => (n.id === id ? { ...n, ...pos } : n)), wires: design.wires }
+}
+
+export function addWire(design: Design, aId: string, bId: string): { design: Design; verdict: WireVerdict } {
+  const verdict = resolveWire(design, aId, bId)
+  if (!verdict.ok) return { design, verdict }
+  const wires = design.wires.filter((w) => w.id !== verdict.replaces)
+  wires.push({ id: `${verdict.from}>${verdict.to}`, from: verdict.from, to: verdict.to })
+  return { design: { nodes: design.nodes, wires }, verdict }
+}
+
+export function removeWire(design: Design, id: string): Design {
+  return { nodes: design.nodes, wires: design.wires.filter((w) => w.id !== id) }
+}
+
+/** A peça num tamanho. O tamanho pequeno não fica escrito: é o de toda peça nova. */
+function withSize(node: PieceNode, size: Size): PieceNode {
+  const { size: _old, ...rest } = node
+  return size === 1 ? rest : { ...rest, size }
+}
+
+/** Troca o tamanho da máquina. Peça que não tem tamanho (ou que já está nele) fica como está. */
+export function resizePiece(design: Design, id: string, size: Size): Design {
+  const node = design.nodes.find((n) => n.id === id)
+  if (!node || !canResize(node.kind) || !SIZES.includes(size) || sizeOf(node) === size) return design
+  return { nodes: design.nodes.map((n) => (n === node ? withSize(n, size) : n)), wires: design.wires }
+}
+
+/** O tamanho seguinte (`step` 1) ou o anterior (`step` -1), se houver. */
+export function stepSize(size: Size, step: 1 | -1): Size | undefined {
+  return SIZES[SIZES.indexOf(size) + step]
+}
+
+/** O que um desenho guardado pode trazer em cada peça, incluindo o formato de antes dos idiomas. */
+type SavedNode = Partial<Omit<PieceNode, 'size'>> & { name?: unknown; size?: unknown }
+
+/** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
+function savedSize(n: SavedNode, kind: PieceKind, level: Level): Size | null {
+  if (n.size === undefined || n.size === 1) return 1
+  if (!SIZES.includes(n.size as Size) || !canResize(kind) || !level.resize) return null
+  return n.size as Size
+}
+
+/**
+ * A marca de uma peça guardada. Antes de o jogo ter mais de um idioma, a peça guardava
+ * o nome já escrito ("Servidor A", "Banco 2"): a marca é o que vem depois do tipo.
+ */
+function tagOf(n: SavedNode): string | null {
+  if (typeof n.tag === 'string') return /^([A-Z]|\d{1,3})?$/.test(n.tag) ? n.tag : null
+  if (typeof n.name === 'string') return / ([A-Z]|\d{1,3})$/.exec(n.name)?.[1] ?? ''
+  return null
+}
+
+/**
+ * Confere um desenho guardado no navegador contra a prancha atual. Se algo não bate
+ * (a prancha mudou, o dado está corrompido), volta pro desenho original da prancha.
+ */
+export function restore(saved: unknown, level: Level): Design {
+  const preset = structuredClone(level.preset)
+  if (!saved || typeof saved !== 'object') return preset
+  const d = saved as { nodes?: unknown; wires?: unknown }
+  if (!Array.isArray(d.nodes) || !Array.isArray(d.wires)) return preset
+
+  const nodes: PieceNode[] = []
+  const ids = new Set<string>()
+  for (const n of d.nodes as (SavedNode | null)[]) {
+    if (!n || typeof n.id !== 'string' || typeof n.kind !== 'string' || !Object.hasOwn(SPECS, n.kind) || ids.has(n.id)) return preset
+    if (typeof n.x !== 'number' || typeof n.y !== 'number') return preset
+    const tag = tagOf(n)
+    const size = savedSize(n, n.kind, level)
+    if (tag === null || size === null) return preset
+    ids.add(n.id)
+    const original = level.preset.nodes.find((p) => p.id === n.id)
+    // Peça marcada como original tem que existir na prancha, e do mesmo tipo.
+    if (n.fixed ? !original || original.kind !== n.kind : original) return preset
+    const node: PieceNode = { id: n.id, kind: n.kind, tag: original ? original.tag : tag, ...clampToSheet(n.x, n.y) }
+    if (size !== 1) node.size = size
+    if (original) node.fixed = true
+    nodes.push(node)
+  }
+  // Toda peça que veio na prancha tem que continuar lá.
+  if (level.preset.nodes.some((p) => !ids.has(p.id))) return preset
+
+  let clean: Design = { nodes, wires: [] }
+  for (const kind of Object.keys(SPECS) as PieceKind[]) {
+    if (addedCount(clean, kind) > (level.inventory[kind] ?? 0)) return preset
+  }
+  for (const w of d.wires as (Partial<Wire> | null)[]) {
+    if (!w || typeof w.from !== 'string' || typeof w.to !== 'string' || !ids.has(w.from) || !ids.has(w.to)) return preset
+    const from = nodes.find((n) => n.id === w.from)!
+    const to = nodes.find((n) => n.id === w.to)!
+    if (!CAN_CALL[from.kind].includes(to.kind)) return preset
+    const next = addWire(clean, w.from, w.to)
+    if (next.verdict.ok) clean = next.design
+  }
+  return clean
+}

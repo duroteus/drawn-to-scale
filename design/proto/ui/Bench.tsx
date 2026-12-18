@@ -1,0 +1,283 @@
+import { useEffect, useMemo, useRef } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
+import { rateAt } from '../../../src/engine/simulate.ts'
+import type { Level, ReqKind } from '../../../src/engine/types.ts'
+import { useT, wordsOf } from '../../../src/i18n/index.ts'
+import { clock, clockView, onTick, seek, skipToEnd, stepEvent, togglePlay } from '../../../src/state/clock.ts'
+import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runSheet, setSpeed } from '../../../src/state/game.ts'
+import { useStore } from '../../../src/state/store.ts'
+import { Parts } from './Parts.tsx'
+import { Icon, RequestGlyph } from '../../../src/ui/Symbol.tsx'
+
+const ORDER: ReqKind[] = ['read', 'write', 'static', 'job']
+const CHART_H = 40
+
+/** O tráfego da prancha ao longo do tempo, empilhado por tipo de pedido. */
+function loadAreas(level: Level): { kinds: ReqKind[]; areas: { kind: ReqKind; d: string }[] } {
+  const streams = Object.values(level.traffic).flat()
+  const kinds = ORDER.filter((k) => streams.some((s) => s.kind === k))
+  const step = 0.25
+  const times: number[] = []
+  for (let t = 0; t <= level.duration + 1e-9; t += step) times.push(t)
+  const totals = times.map(() => 0)
+  const layers = kinds.map((kind) => {
+    const mine = streams.filter((s) => s.kind === kind)
+    const base = [...totals]
+    times.forEach((t, i) => {
+      for (const s of mine) totals[i] += rateAt(s.rate, t)
+    })
+    return { kind, base, top: [...totals] }
+  })
+  const peak = Math.max(1, ...totals)
+  const y = (v: number) => (CHART_H - (v / peak) * (CHART_H - 3)).toFixed(2)
+  const areas = layers.map(({ kind, base, top }) => {
+    const up = times.map((t, i) => `${t.toFixed(2)} ${y(top[i])}`).join('L')
+    const down = times.map((t, i) => `${t.toFixed(2)} ${y(base[i])}`).reverse().join('L')
+    return { kind, d: `M${up}L${down}Z` }
+  })
+  return { kinds, areas }
+}
+
+function Timeline() {
+  const level = useStore(game, levelOf)
+  const playing = useStore(game, (s) => s.mode === 'play')
+  const result = useStore(game, (s) => (s.mode === 'play' ? s.result : null))
+  const needle = useRef<HTMLDivElement>(null)
+  const { areas } = useMemo(() => loadAreas(level), [level])
+  const t = useT()
+  const phases = t.levels[level.id].phases
+
+  // Em segundos. No ensaio, a régua vai até onde a reprodução de fato termina.
+  const span = playing && result ? clock.end / 1000 : level.duration + 1.5
+  const at = (s: number) => `${(s / span) * 100}%`
+
+  useEffect(() => {
+    if (!playing) return
+    const place = (ms: number) => {
+      if (needle.current) needle.current.style.left = `${(ms / clock.end) * 100}%`
+    }
+    place(clock.t)
+    return onTick(place)
+  }, [playing, result])
+
+  function scrub(e: PointerEvent<HTMLDivElement>) {
+    if (!playing || e.button !== 0) return
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const go = (clientX: number) => {
+      const rect = el.getBoundingClientRect()
+      seek(((clientX - rect.left) / rect.width) * clock.end)
+    }
+    go(e.clientX)
+    el.onpointermove = (ev) => go(ev.clientX)
+    el.onpointerup = el.onpointercancel = () => {
+      el.onpointermove = el.onpointerup = el.onpointercancel = null
+    }
+  }
+
+  // A última marca só entra se o rótulo couber antes da borda.
+  const ticks: number[] = []
+  for (let s = 0; s <= span - 1; s += 5) ticks.push(s)
+
+  return (
+    <div className={`timeline${playing ? ' is-live' : ''}`}>
+      <div className="timeline__track" onPointerDown={scrub}>
+        <svg className="timeline__load" viewBox={`0 0 ${span} ${CHART_H}`} preserveAspectRatio="none" aria-hidden="true">
+          {areas.map((a) => (
+            <path key={a.kind} className={`load load--${a.kind}`} d={a.d} />
+          ))}
+        </svg>
+        {level.events.map((ev, i) => (
+          <span key={i} className="timeline__crash" style={{ left: at(ev.at) }}>
+            <span>{t.bench.crash}</span>
+          </span>
+        ))}
+        {result &&
+          result.events
+            .filter((ev) => ev.code !== 'phase' && ev.t <= clock.end)
+            .map((ev, i) => (
+              <i key={i} className={`timeline__event timeline__event--${ev.tone}`} style={{ left: at(ev.t / 1000) }} />
+            ))}
+        {playing && <div className="timeline__needle" ref={needle} />}
+      </div>
+      <div className="timeline__phases" aria-hidden="true">
+        {level.phases.map((ph, i) => (
+          <span key={ph.from} className={`phase phase--${ph.tone}`} style={{ left: at(ph.from), width: at(ph.to - ph.from) }}>
+            {phases[i]}
+          </span>
+        ))}
+      </div>
+      <div className="timeline__ruler num" style={{ '--second': `${100 / span}%` } as CSSProperties} aria-hidden="true">
+        {ticks.map((s) => (
+          <span key={s} style={{ left: at(s) }}>
+            {s === 0 ? '0' : `${s} s`}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** O botão principal da bancada. Fica sempre no mesmo lugar: roda o ensaio, depois pausa e continua. */
+function MainButton() {
+  const running = useStore(game, (s) => s.mode === 'play')
+  const playing = useStore(clockView, (v) => v.playing)
+  const atEnd = useStore(clockView, (v) => v.done && !v.playing)
+  const t = useT()
+
+  const label = !running ? t.bench.run : playing ? t.bench.pause : atEnd ? t.bench.again : t.bench.resume
+  return (
+    <button type="button" className="btn btn--main btn--run pressable" onClick={running ? togglePlay : runSheet} title={running ? t.bench.spaceKey : undefined}>
+      {/* A chave faz o rótulo novo entrar com um movimento curto, sem o botão sair do lugar. */}
+      <span className="swap" key={label}>
+        <Icon name={running && playing ? 'pause' : 'play'} size={16} />
+        {label}
+      </span>
+    </button>
+  )
+}
+
+function Transport() {
+  const done = useStore(clockView, (v) => v.done)
+  const speed = useStore(clockView, (v) => v.speed)
+  const time = useRef<HTMLSpanElement>(null)
+  const t = useT()
+
+  useEffect(() => {
+    const show = (ms: number) => {
+      if (time.current) time.current.textContent = t.format.clockTime(ms)
+    }
+    show(clock.t)
+    return onTick(show)
+  }, [t])
+
+  return (
+    <div className="transport" role="group" aria-label={t.bench.playback}>
+      <button type="button" className="tool pressable" onClick={() => stepEvent(-1)} title={t.bench.prevEventHint}>
+        <Icon name="prev" />
+        <span className="sr-only">{t.bench.prevEvent}</span>
+      </button>
+      <button type="button" className="tool pressable" onClick={() => stepEvent(1)} title={t.bench.nextEventHint}>
+        <Icon name="next" />
+        <span className="sr-only">{t.bench.nextEvent}</span>
+      </button>
+      <span className="transport__time num" ref={time} aria-hidden="true" />
+      <div className="speed" role="radiogroup" aria-label={t.bench.speed}>
+        {SPEEDS.map((s) => (
+          <button key={s} type="button" role="radio" aria-checked={speed === s} onClick={() => setSpeed(s)}>
+            {t.format.number(s)}×
+          </button>
+        ))}
+      </div>
+      {!done && (
+        <button type="button" className="btn btn--quiet pressable" onClick={skipToEnd}>
+          <Icon name="end" size={15} />
+          {t.bench.skip}
+        </button>
+      )}
+      <button type="button" className="btn btn--quiet pressable" onClick={backToDrawing}>
+        {t.bench.back}
+      </button>
+    </div>
+  )
+}
+
+/** A linha de voz: durante o ensaio narra o que acontece; fora dele, orienta e explica erros de ligação. */
+function Voice() {
+  const playing = useStore(game, (s) => s.mode === 'play')
+  const note = useStore(game, (s) => s.note)
+  const result = useStore(game, (s) => s.result)
+  const tested = useStore(game, (s) => s.resultDesign)
+  const current = useStore(game, resultIsCurrent)
+  const revealed = useStore(game, (s) => s.revealed)
+  const untouched = useStore(game, (s) => designOf(s).nodes.length === 1)
+  const event = useStore(clockView, (v) => v.event)
+  const atEnd = useStore(clockView, (v) => v.done && !v.playing)
+  const level = useStore(game, levelOf)
+  const t = useT()
+
+  let text: string
+  let tone = 'info'
+  if (playing && result && revealed && atEnd) {
+    // Parado no fim: em vez do último evento, o desfecho.
+    text = result.verdict.passed ? t.voice.passed : t.voice.failed
+    tone = result.verdict.passed ? 'good' : 'bad'
+  } else if (playing && result && tested) {
+    const ev = result.events[event]
+    text = ev ? t.event(ev, tested, wordsOf(t, level)) : t.voice.started
+    tone = ev?.tone ?? 'info'
+  } else if (note) {
+    text = t.notice(note.notice)
+    tone = note.tone
+  } else if (untouched) {
+    text = t.voice.untouched
+  } else if (current && result) {
+    text = result.verdict.passed ? t.voice.passedKeepGoing : t.voice.failed
+    tone = result.verdict.passed ? 'good' : 'bad'
+  } else {
+    text = t.voice.ready
+  }
+
+  return (
+    <p className={`voice voice--${tone}`} aria-live="polite">
+      {/* Frase nova entra de baixo, como uma legenda trocando. */}
+      <span className="voice__line" key={text}>
+        {text}
+      </span>
+    </p>
+  )
+}
+
+function Legend() {
+  const level = useStore(game, levelOf)
+  const t = useT()
+  const kinds = ORDER.filter((k) => Object.values(level.traffic).some((streams) => streams.some((s) => s.kind === k)))
+  return (
+    <div className="legend" role="group" aria-label={t.bench.legend}>
+      <ul>
+        {kinds.map((kind) => (
+          <li key={kind}>
+            <RequestGlyph kind={kind} />
+            {wordsOf(t, level).requests[kind].one}
+          </li>
+        ))}
+      </ul>
+      <ul className="legend__key">
+        <li>
+          <RequestGlyph kind="read" />
+          {t.bench.request}
+        </li>
+        <li>
+          <RequestGlyph kind="read" hollow />
+          {t.bench.reply}
+        </li>
+        <li>
+          <span className="legend__err" aria-hidden="true">
+            <Icon name="cross" size={13} />
+          </span>
+          {t.bench.error}
+        </li>
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * A bancada de ensaio. Em cima, as peças (desenhando) ou os controles da reprodução
+ * (ensaiando). No meio, o botão principal e o roteiro do tráfego. Embaixo, a linha de voz.
+ */
+export function Bench() {
+  const playing = useStore(game, (s) => s.mode === 'play')
+  const t = useT()
+  return (
+    <section className="bench" aria-label={t.bench.region}>
+      <div className="bench__top">{playing ? <Transport /> : <Parts />}</div>
+      <div className="bench__main">
+        <MainButton />
+      </div>
+      <Timeline />
+      <Voice />
+      <Legend />
+    </section>
+  )
+}

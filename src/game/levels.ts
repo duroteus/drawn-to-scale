@@ -1,0 +1,535 @@
+import type { Design, Level, PieceKind, PieceNode, Wire } from '../engine/types.ts'
+
+/**
+ * As pranchas do jogo. Cada uma é só dado: o que já vem desenhado, o tráfego do
+ * ensaio, o que quebra no meio e o que o projeto precisa cumprir.
+ *
+ * Os números foram calibrados contra os testes em `levels.test.ts`: toda prancha
+ * tem uma solução de referência que passa, o desenho inicial reprova e os atalhos
+ * mais óbvios (peça a menos, ligação pela metade) também reprovam.
+ *
+ * Os textos de cada prancha (título, briefing, rótulo das fases, dicas, lição) ficam
+ * em `src/i18n`, um conjunto por idioma, guardados pelo mesmo `id`.
+ */
+
+/** As pranchas do projeto PãoJá. A ordem aqui é a ordem no jogo. */
+export const PROJECT_IDS = [
+  'no-ar',
+  'maquina-maior',
+  'saiu-no-jornal',
+  'pane-as-seis',
+  'cardapio',
+  'nota-fiscal',
+  'foto-de-pao',
+  'banco-tropecou',
+  'dia-das-maes',
+] as const
+
+/** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
+export const CASE_IDS = ['encurtador'] as const
+
+export type CaseId = (typeof CASE_IDS)[number]
+
+/** As etapas de cada entrevista, em ordem. */
+export const STAGE_IDS = ['encurtador-1', 'encurtador-2', 'encurtador-3'] as const
+
+/** Toda folha que se joga: prancha do projeto ou etapa de entrevista. Os textos são guardados por este id. */
+export type LevelId = (typeof PROJECT_IDS)[number] | (typeof STAGE_IDS)[number]
+
+/**
+ * Os níveis do jogo, como numa carreira: cada um junta pranchas da mesma dificuldade e
+ * traz peças novas. Terminar a última prancha de um nível sobe o jogador pro seguinte.
+ */
+export const TIERS = ['tutorial', 'junior', 'pleno', 'senior'] as const
+
+export type Tier = (typeof TIERS)[number]
+
+/** Uma prancha do projeto: os dados do motor, com um `id` que tem texto em todo idioma. */
+export interface ProjectLevel extends Level {
+  kind: 'project'
+  id: LevelId
+  tier: Tier
+}
+
+/**
+ * Uma etapa de entrevista. As etapas de um caso compartilham o desenho: cada uma é uma
+ * pergunta de seguimento ("e se um link viralizar?") feita sobre o que já foi montado.
+ * Por isso todas começam do mesmo jeito e liberam as mesmas peças; o que muda é o
+ * tráfego, o que quebra no meio e o que o projeto precisa cumprir.
+ */
+export interface CaseStage extends Level {
+  kind: 'case'
+  id: LevelId
+  case: CaseId
+}
+
+export type GameLevel = ProjectLevel | CaseStage
+
+/** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
+function p(kind: PieceKind, n: number, x: number, y: number, tag = ''): PieceNode {
+  return { id: `${kind}-${n}`, kind, tag, x, y, fixed: true }
+}
+
+function w(from: string, to: string): Wire {
+  return { id: `${from}>${to}`, from, to }
+}
+
+function design(nodes: PieceNode[], wires: [string, string][]): Design {
+  return { nodes, wires: wires.map(([a, b]) => w(a, b)) }
+}
+
+const USERS = 'client-1'
+
+/** Poucos itens concentram quase todos os acessos ao cardápio. */
+const MENU = { count: 40, skew: 1.15 }
+/** São sempre as mesmas dez fotos. */
+const PHOTOS = { count: 10, skew: 0.6 }
+
+export const LEVELS: ProjectLevel[] = [
+  {
+    // Colocar o site no ar: usuários, um servidor, um banco.
+    id: 'no-ar',
+    number: 1,
+    kind: 'project',
+    tier: 'tutorial',
+    seed: 11,
+    duration: 15,
+    drain: 7,
+    traffic: { [USERS]: [{ kind: 'read', rate: [[0, 2]], keys: MENU }] },
+    events: [],
+    phases: [{ from: 0, to: 15, tone: 'calm' }],
+    requirements: [{ type: 'success', min: 0.99 }],
+    inventory: { server: 1, db: 1 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // O movimento triplica e não há peça nova: a saída é uma máquina maior (escala vertical).
+    id: 'maquina-maior',
+    number: 2,
+    kind: 'project',
+    tier: 'tutorial',
+    seed: 17,
+    duration: 24,
+    drain: 7,
+    traffic: { [USERS]: [{ kind: 'read', rate: [[0, 2], [4, 2], [9, 6], [24, 6]], keys: MENU }] },
+    events: [],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 24, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'budget', max: 560 },
+    ],
+    inventory: { lb: 1, server: 2 },
+    resize: true,
+    preset: design(
+      [p('client', 1, 40, 300), p('server', 1, 480, 300, 'A'), p('db', 1, 920, 300)],
+      [[USERS, 'server-1'], ['server-1', 'db-1']],
+    ),
+  },
+  {
+    // Pico maior do que a máquina grande aguenta pelo preço: os servidores crescem na
+    // horizontal, atrás de um balanceador. E o banco, que guarda os dados, cresce na vertical.
+    id: 'saiu-no-jornal',
+    number: 3,
+    kind: 'project',
+    tier: 'junior',
+    seed: 23,
+    duration: 26,
+    drain: 7,
+    traffic: { [USERS]: [{ kind: 'read', rate: [[0, 3], [5, 3], [11, 12], [26, 12]], keys: MENU }] },
+    events: [],
+    phases: [
+      { from: 0, to: 5, tone: 'calm' },
+      { from: 5, to: 26, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'budget', max: 900 },
+    ],
+    inventory: { server: 3, lb: 1 },
+    resize: true,
+    preset: design(
+      [p('client', 1, 40, 300), p('server', 1, 480, 300, 'A'), p('db', 1, 920, 300)],
+      [[USERS, 'server-1'], ['server-1', 'db-1']],
+    ),
+  },
+  {
+    // Um servidor cai no meio do movimento: folga pra falhar.
+    id: 'pane-as-seis',
+    number: 4,
+    kind: 'project',
+    tier: 'junior',
+    seed: 37,
+    duration: 26,
+    drain: 7,
+    traffic: { [USERS]: [{ kind: 'read', rate: [[0, 6]], keys: MENU }] },
+    events: [{ at: 10, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+    phases: [
+      { from: 0, to: 10, tone: 'calm' },
+      { from: 10, to: 26, tone: 'chaos' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.94 },
+      { type: 'budget', max: 560 },
+    ],
+    inventory: { server: 2 },
+    resize: true,
+    preset: design(
+      [
+        p('client', 1, 40, 300),
+        p('lb', 1, 260, 300),
+        p('server', 1, 480, 220, 'A'),
+        p('server', 2, 480, 380, 'B'),
+        p('db', 1, 920, 300),
+      ],
+      [[USERS, 'lb-1'], ['lb-1', 'server-1'], ['lb-1', 'server-2'], ['server-1', 'db-1'], ['server-2', 'db-1']],
+    ),
+  },
+  {
+    // O gargalo é o banco, e quase todo mundo pede os mesmos itens: cache.
+    id: 'cardapio',
+    number: 5,
+    kind: 'project',
+    tier: 'pleno',
+    seed: 41,
+    duration: 28,
+    drain: 7,
+    traffic: { [USERS]: [{ kind: 'read', rate: [[0, 4], [4, 4], [12, 14], [28, 14]], keys: MENU }] },
+    events: [],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 28, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'p95', max: 2500 },
+      { type: 'budget', max: 720 },
+    ],
+    inventory: { server: 2, cache: 1 },
+    resize: true,
+    preset: design(
+      [
+        p('client', 1, 40, 300),
+        p('lb', 1, 260, 300),
+        p('server', 1, 480, 120, 'A'),
+        p('server', 2, 480, 240, 'B'),
+        p('server', 3, 480, 360, 'C'),
+        p('server', 4, 480, 480, 'D'),
+        p('db', 1, 920, 300),
+      ],
+      [
+        [USERS, 'lb-1'],
+        ['lb-1', 'server-1'],
+        ['lb-1', 'server-2'],
+        ['lb-1', 'server-3'],
+        ['lb-1', 'server-4'],
+        ['server-1', 'db-1'],
+        ['server-2', 'db-1'],
+        ['server-3', 'db-1'],
+        ['server-4', 'db-1'],
+      ],
+    ),
+  },
+  {
+    // Trabalho lento em rajada: fila e workers.
+    id: 'nota-fiscal',
+    number: 6,
+    kind: 'project',
+    tier: 'pleno',
+    seed: 53,
+    duration: 26,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 4]], keys: MENU },
+        { kind: 'job', rate: [[0, 0], [6, 0], [6, 2.5], [14, 2.5], [14, 0]] },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 14, tone: 'peak' },
+      { from: 14, to: 26, tone: 'calm' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'jobs', min: 1 },
+      { type: 'budget', max: 640 },
+    ],
+    inventory: { queue: 1, worker: 3 },
+    resize: true,
+    preset: design(
+      [
+        p('client', 1, 40, 200),
+        p('lb', 1, 260, 200),
+        p('server', 1, 480, 120, 'A'),
+        p('server', 2, 480, 280, 'B'),
+        p('db', 1, 920, 200),
+      ],
+      [[USERS, 'lb-1'], ['lb-1', 'server-1'], ['lb-1', 'server-2'], ['server-1', 'db-1'], ['server-2', 'db-1']],
+    ),
+  },
+  {
+    // Arquivos estáticos ocupando os servidores: CDN.
+    id: 'foto-de-pao',
+    number: 7,
+    kind: 'project',
+    tier: 'pleno',
+    seed: 67,
+    duration: 26,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 4]], keys: MENU },
+        { kind: 'static', rate: [[0, 4], [4, 4], [10, 12], [26, 12]], keys: PHOTOS },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 26, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'budget', max: 500 },
+    ],
+    inventory: { cdn: 1, server: 2 },
+    resize: true,
+    preset: design(
+      [
+        p('client', 1, 40, 340),
+        p('lb', 1, 320, 340),
+        p('server', 1, 540, 260, 'A'),
+        p('server', 2, 540, 420, 'B'),
+        p('db', 1, 920, 340),
+      ],
+      [[USERS, 'lb-1'], ['lb-1', 'server-1'], ['lb-1', 'server-2'], ['server-1', 'db-1'], ['server-2', 'db-1']],
+    ),
+  },
+  {
+    // O banco principal cai: réplica e failover.
+    id: 'banco-tropecou',
+    number: 8,
+    kind: 'project',
+    tier: 'senior',
+    seed: 71,
+    duration: 28,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 5]], keys: MENU },
+        { kind: 'write', rate: [[0, 1.5]] },
+      ],
+    },
+    events: [{ at: 12, type: 'crash', target: { id: 'db-1' } }],
+    phases: [
+      { from: 0, to: 12, tone: 'calm' },
+      { from: 12, to: 28, tone: 'chaos' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.9 },
+      { type: 'budget', max: 700 },
+    ],
+    inventory: { replica: 1 },
+    resize: true,
+    preset: design(
+      [
+        p('client', 1, 40, 300),
+        p('lb', 1, 260, 300),
+        p('server', 1, 480, 160, 'A'),
+        p('server', 2, 480, 300, 'B'),
+        p('server', 3, 480, 440, 'C'),
+        p('db', 1, 920, 200),
+      ],
+      [
+        [USERS, 'lb-1'],
+        ['lb-1', 'server-1'],
+        ['lb-1', 'server-2'],
+        ['lb-1', 'server-3'],
+        ['server-1', 'db-1'],
+        ['server-2', 'db-1'],
+        ['server-3', 'db-1'],
+      ],
+    ),
+  },
+  {
+    // Tudo junto, com orçamento justo e uma queda no pior momento.
+    id: 'dia-das-maes',
+    number: 9,
+    kind: 'project',
+    tier: 'senior',
+    seed: 89,
+    duration: 32,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 3], [6, 3], [14, 12], [32, 12]], keys: MENU },
+        { kind: 'static', rate: [[0, 3], [6, 3], [14, 10], [32, 10]], keys: PHOTOS },
+        { kind: 'write', rate: [[0, 0.5], [6, 0.5], [14, 1.5], [32, 1.5]] },
+        { kind: 'job', rate: [[0, 0], [8, 0], [8, 2], [18, 2], [18, 0]] },
+      ],
+    },
+    events: [{ at: 18, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 18, tone: 'peak' },
+      { from: 18, to: 32, tone: 'chaos' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'jobs', min: 1 },
+      { type: 'budget', max: 960 },
+    ],
+    inventory: { lb: 1, server: 3, cache: 1, cdn: 1, queue: 1, worker: 3 },
+    resize: true,
+    preset: design(
+      [p('client', 1, 40, 300), p('server', 1, 480, 300, 'A'), p('db', 1, 920, 260)],
+      [[USERS, 'server-1'], ['server-1', 'db-1']],
+    ),
+  },
+]
+
+// ───────────── entrevistas ─────────────
+
+/**
+ * O que toda etapa de entrevista tem: a folha começa só com os usuários, toda peça está
+ * liberada (como num quadro branco) e as máquinas mudam de tamanho. Quem limita é o orçamento.
+ */
+const INTERVIEW = {
+  preset: design([p('client', 1, 40, 300)], []),
+  inventory: { cdn: 1, lb: 1, server: 6, cache: 1, db: 1, replica: 1, queue: 1, worker: 3 },
+  resize: true,
+} satisfies Pick<Level, 'preset' | 'inventory' | 'resize'>
+
+/** Links encurtados: muitos links, e poucos concentram quase todos os acessos. */
+const LINKS = { count: 300, skew: 1.05 }
+/** O link que viralizou: um só, aberto por todo mundo. */
+const VIRAL = { count: 1, skew: 0 }
+
+export const CASES: Record<CaseId, CaseStage[]> = {
+  encurtador: [
+    {
+      // O básico: muita leitura, pouca gravação. Servidores sem estado atrás de um balanceador.
+      ...INTERVIEW,
+      kind: 'case',
+      case: 'encurtador',
+      id: 'encurtador-1',
+      number: 1,
+      seed: 101,
+      duration: 24,
+      drain: 7,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 2], [4, 2], [9, 6], [24, 6]], keys: LINKS },
+          { kind: 'write', rate: [[0, 0.2], [4, 0.2], [9, 0.6], [24, 0.6]] },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 4, tone: 'calm' },
+        { from: 4, to: 24, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'budget', max: 560 },
+      ],
+    },
+    {
+      // Um link viralizou: todo mundo abre o mesmo. Cache na frente do banco.
+      ...INTERVIEW,
+      kind: 'case',
+      case: 'encurtador',
+      id: 'encurtador-2',
+      number: 2,
+      seed: 103,
+      duration: 26,
+      drain: 7,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 6]], keys: LINKS },
+          { kind: 'write', rate: [[0, 0.6]] },
+          { kind: 'read', rate: [[0, 0], [6, 0], [11, 7], [26, 7]], keys: VIRAL },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 6, tone: 'calm' },
+        { from: 6, to: 26, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'budget', max: 640 },
+      ],
+    },
+    {
+      // O banco caiu: réplica pronta pra assumir. O cache segura boa parte dos acessos enquanto isso.
+      ...INTERVIEW,
+      kind: 'case',
+      case: 'encurtador',
+      id: 'encurtador-3',
+      number: 3,
+      seed: 107,
+      duration: 26,
+      drain: 7,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 6]], keys: LINKS },
+          { kind: 'write', rate: [[0, 0.6]] },
+        ],
+      },
+      events: [{ at: 10, type: 'crash', target: { id: 'db-1' } }],
+      phases: [
+        { from: 0, to: 10, tone: 'calm' },
+        { from: 10, to: 26, tone: 'chaos' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.95, kinds: ['read'] },
+        { type: 'success', min: 0.75, kinds: ['write'] },
+        { type: 'budget', max: 800 },
+      ],
+    },
+  ],
+}
+
+/**
+ * As contas do começo da entrevista: o resultado certo e quanto pode errar pra mais ou
+ * pra menos (2 quer dizer "metade até o dobro"). Em entrevista o que conta é a ordem de
+ * grandeza, não a casa decimal.
+ */
+export interface Estimate {
+  id: string
+  answer: number
+  tolerance: number
+}
+
+/** 80 milhões de links por mês, 10 acessos por link, 500 bytes por link, guardados por 5 anos. */
+const MONTH = 30 * 24 * 3600
+export const ESTIMATES: Record<CaseId, Estimate[]> = {
+  encurtador: [
+    { id: 'writes', answer: 80e6 / MONTH, tolerance: 2 },
+    { id: 'reads', answer: (10 * 80e6) / MONTH, tolerance: 2 },
+    { id: 'storage', answer: (80e6 * 12 * 5 * 500) / 1e9, tolerance: 2 },
+  ],
+}
+
+/** Cada pedido no ensaio de uma entrevista vale tantos pedidos de verdade. */
+export const INTERVIEW_SCALE = 50
+
+/** Toda folha que se joga, das pranchas às etapas de entrevista. */
+export const SHEETS: GameLevel[] = [...LEVELS, ...CASE_IDS.flatMap((id) => CASES[id])]
+
+export function levelById(id: string): GameLevel {
+  return SHEETS.find((l) => l.id === id) ?? LEVELS[0]
+}
+
+/** As folhas da mesma trilha, em ordem: as pranchas do projeto, ou as etapas da mesma entrevista. */
+export function trackOf(level: GameLevel): GameLevel[] {
+  return level.kind === 'case' ? CASES[level.case] : LEVELS
+}
+
+/** Onde fica guardado o desenho: cada prancha tem o seu; as etapas de uma entrevista dividem um só. */
+export function designKey(level: GameLevel): string {
+  return level.kind === 'case' ? level.case : level.id
+}

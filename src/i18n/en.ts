@@ -1,0 +1,881 @@
+import type { WireRefusal } from '../engine/design.ts'
+import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
+import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
+import { INTERVIEW_SCALE } from '../game/levels.ts'
+import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import { cap, count, createFormat, namer, pairKey, requirementValue } from './shared.ts'
+import type { CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
+
+/**
+ * Inglês. Mesma estrutura de `pt.ts`, seção por seção, pra dar pra comparar lado a lado.
+ *
+ * Vocabulário fixo, pra a tradução não variar de uma tela pra outra:
+ *   prancha, folha → sheet      peça → part           ligar, fio → connect, wire
+ *   ensaio → test               laudo → report        pedido → request
+ *   consulta → lookup           compra → order        nota fiscal → invoice
+ *   vaga → slot                 fila de espera → waiting line (a peça "Fila" é Queue)
+ *   recusar → refuse            cair → go down        projeto (o desenho) → design
+ *
+ * A padaria ganha nome em inglês (PãoJá vira BreadNow); a dona continua sendo a Marta. A moeda vira "$".
+ */
+
+const format = createFormat({ tag: 'en-US', money: (amount) => `$${amount}`, and: 'and', serialComma: true })
+const { money, seconds, rate } = format
+
+const { server, db, cache, queue, worker, lb } = SPECS
+
+/** 2500 → "2.5 seconds" · 1000 → "1 second" */
+function secs(ms: number): string {
+  const s = ms / 1000
+  return `${format.number(s)} ${s === 1 ? 'second' : 'seconds'}`
+}
+
+// ───────────── peças ─────────────
+
+const pieces: Record<PieceKind, PieceText> = {
+  client: {
+    label: 'Users',
+    name: 'Users',
+    does: 'The ones making the requests. They only know one address.',
+    facts: () => [`They give up if the reply takes longer than ${seconds(TIMING.patience)}`],
+  },
+  cdn: {
+    label: 'CDN',
+    name: 'CDN',
+    does: 'Sits between the users and the system. Keeps a copy of the photos and passes everything else on to the origin.',
+    facts: () => ['Answers a repeated photo without touching the servers', 'The first time a photo is asked for, it fetches it from the origin'],
+  },
+  lb: {
+    label: 'Balancer',
+    name: 'Load balancer',
+    does: 'Takes the requests and rotates them among the servers connected to it.',
+    facts: () => [`Takes ${seconds(TIMING.detect)} to notice a server went down`, 'After that, it stops sending requests to it'],
+  },
+  server: {
+    label: 'Server',
+    name: 'Server',
+    does: "Takes the request, does its part and fetches the data from another part. It doesn't keep anything.",
+    facts: (s) => [
+      `Handles ${s.slots} requests at a time`,
+      `${s.queue} more wait in line, the rest are refused`,
+      'Its slot stays busy while it waits for the database',
+    ],
+  },
+  cache: {
+    label: 'Cache',
+    name: 'Cache',
+    does: 'Fast memory next to the server. Answers right away anything that was asked before.',
+    facts: () => [`Keeps the ${cache.cap} most recent items`, 'Starts empty and fills up with use'],
+  },
+  db: {
+    label: 'Database',
+    name: 'Database',
+    does: 'Keeps the data. Every read and every write ends up here.',
+    facts: (s) => [`Handles ${s.slots} operations at a time`, `A read takes ${seconds(db.readMs)}, a write takes ${seconds(db.writeMs)}`],
+  },
+  replica: {
+    label: 'Replica',
+    name: 'Replica',
+    does: 'A copy of the primary database. Shares the reads with it and takes over if it goes down.',
+    facts: (s) => [
+      'Only has the data if the primary database is connected to it',
+      `Handles ${s.slots} reads at a time`,
+      `Takes ${seconds(TIMING.failover)} to take over the writes`,
+    ],
+  },
+  queue: {
+    label: 'Queue',
+    name: 'Queue',
+    does: 'Holds tasks for later. The server drops the task off and lets the customer go right away.',
+    facts: () => [`Holds up to ${queue.cap} tasks`, 'Only drains if a worker is pulling from it'],
+  },
+  worker: {
+    label: 'Worker',
+    name: 'Worker',
+    does: 'Pulls tasks from the queue and processes them at its own pace. When done, it saves the result to the database.',
+    facts: () => [`Processes ${worker.slots} tasks at a time`, `Each task takes ${seconds(worker.jobMs)}`],
+  },
+}
+
+const name = namer(pieces)
+
+// ───────────── nomes com artigo ─────────────
+
+/** "Server A" dispensa artigo; peça sem marca leva: "the Queue". */
+const the = (p: PieceRef) => (p.tag ? name(p) : `the ${name(p)}`)
+/** "The Queue" */
+const The = (p: PieceRef) => cap(the(p))
+/** Só os usuários são plural. */
+const many = (p: PieceRef) => p.kind === 'client'
+
+// ───────────── por que duas peças não se ligam ─────────────
+
+const NOT_DB = "Users don't reach the database directly. The server is the one that reads and writes."
+const LB_ONLY = 'The load balancer only spreads requests across servers.'
+const CDN_ONLY = 'The CDN only passes requests on to a server or a load balancer.'
+const CACHE_ALONE = "The cache doesn't fetch from the database on its own. The server checks the cache and, if it isn't there, goes to the database."
+
+/** Só os pares em que a explicação ensina alguma coisa. Os outros ganham a frase genérica. */
+export const whyNot: Record<string, string> = {
+  [pairKey('client', 'db')]: NOT_DB,
+  [pairKey('client', 'replica')]: NOT_DB,
+  [pairKey('client', 'cache')]: "Users don't check the cache directly. The server does.",
+  [pairKey('client', 'queue')]: "Users don't write to the queue. The server takes the request and leaves the task there.",
+  [pairKey('client', 'worker')]: "Users don't talk to the worker. It only pulls tasks from the queue.",
+  [pairKey('lb', 'db')]: LB_ONLY,
+  [pairKey('lb', 'replica')]: LB_ONLY,
+  [pairKey('lb', 'cache')]: LB_ONLY,
+  [pairKey('lb', 'queue')]: LB_ONLY,
+  [pairKey('lb', 'worker')]: LB_ONLY,
+  [pairKey('lb', 'lb')]: "One load balancer behind another doesn't help here.",
+  [pairKey('cdn', 'db')]: CDN_ONLY,
+  [pairKey('cdn', 'replica')]: CDN_ONLY,
+  [pairKey('cdn', 'cache')]: CDN_ONLY,
+  [pairKey('cdn', 'queue')]: CDN_ONLY,
+  [pairKey('cdn', 'worker')]: CDN_ONLY,
+  [pairKey('server', 'server')]: "Servers don't call each other. To split the requests, put a load balancer in front of them.",
+  [pairKey('server', 'worker')]: "The server doesn't call the worker. It leaves the task in the queue and the worker pulls it from there.",
+  [pairKey('cache', 'db')]: CACHE_ALONE,
+  [pairKey('cache', 'replica')]: CACHE_ALONE,
+  [pairKey('db', 'db')]: "Two primary databases don't share data. To have a copy, use a replica.",
+  [pairKey('db', 'queue')]: 'The queue hands tasks to the workers. The worker is the one that writes to the database.',
+  [pairKey('replica', 'worker')]: 'The worker needs to write, and the replica only accepts reads. Connect the worker to the primary database.',
+  [pairKey('replica', 'replica')]: 'A replica copies from the primary database, not from another replica.',
+}
+
+function refusal(why: WireRefusal): string {
+  switch (why.code) {
+    case 'self':
+      return "A part can't connect to itself."
+    case 'missing':
+      return 'Part not found.'
+    case 'pair':
+      return whyNot[pairKey(why.a, why.b)] ?? `${pieces[why.a].label} and ${pieces[why.b].label} don't connect.`
+    case 'duplicate':
+      return 'These parts are already connected.'
+    case 'replica-fed':
+      return 'This replica already copies from another database.'
+    case 'worker-fed':
+      return 'This worker already pulls tasks from another queue.'
+  }
+}
+
+// ───────────── narração do ensaio ─────────────
+
+function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): string {
+  const at = (i: number) => design.nodes[i]
+  switch (ev.code) {
+    case 'phase':
+      return phases[ev.index] ? `${phases[ev.index]}.` : ''
+    case 'first-ok':
+      return 'The first reply made it back to the users.'
+    case 'crash':
+      return `${The(at(ev.node))} went down.`
+    case 'recover':
+      return `${The(at(ev.node))} is back up.`
+    case 'detected': {
+      const node = at(ev.node)
+      if (ev.by.length === 1) {
+        return `${The(at(ev.by[0]))} noticed ${the(node)} was down and stopped sending requests there.`
+      }
+      return `Its neighbors noticed ${the(node)} was down and stopped sending requests there.`
+    }
+    case 'promoted':
+      return `${The(at(ev.node))} took over from the primary database and started accepting ${requests.write.many}.`
+    case 'cache-warm':
+      return at(ev.node).kind === 'cdn'
+        ? `${The(at(ev.node))} now holds the ${requests.static.many}: more than half of the requests never reach the servers.`
+        : `${The(at(ev.node))} warmed up: more than half of the ${requests.read.many} never reach the database.`
+    case 'backlog': {
+      const node = at(ev.node)
+      const hasWorker = design.wires.some((w) => w.from === node.id)
+      return hasWorker
+        ? `${The(node)} is holding the tasks while the workers get through them.`
+        : `${The(node)} is piling up tasks and has no worker to pull them.`
+    }
+    case 'drained':
+      return `${The(at(ev.node))} is empty: the workers got through everything.`
+    case 'traffic-end':
+      return 'The traffic is over. Waiting for the last replies.'
+    case 'fail':
+      return failure(ev, design)
+  }
+}
+
+function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): string {
+  const node = design.nodes[ev.node]
+  const N = The(node)
+  switch (ev.reason) {
+    case 'no-entry':
+      return "The requests have nowhere to go: the users aren't connected to anything."
+    case 'no-db':
+      return `${N} got the request but has no database to ask.`
+    case 'overload':
+      if (node.kind === 'server') {
+        return `${N} is full: ${server.slots} slots busy and the waiting line full. It started refusing requests.`
+      }
+      return `${N} is full: more is coming in than it can answer. It started refusing.`
+    case 'down':
+      return `Requests are still arriving at ${the(node)}, which is down. Those are lost.`
+    case 'db-down':
+      return `${N} lost its database: the one it was connected to went down.`
+    case 'lb-empty':
+      return `${N} has no server connected to pass the requests on to.`
+    case 'lb-no-healthy':
+      return `${N} has no server left that is up.`
+    case 'cdn-no-origin':
+      return `${N} has nowhere to fetch from: it needs a connection to a server or a load balancer.`
+    case 'replica-empty':
+      return `${N} doesn't have the data: it gets no copy from any database.`
+    case 'replica-readonly':
+      return `${N} only accepts reads.`
+    case 'queue-full':
+      return `${N} filled up and started refusing tasks.`
+    case 'timeout':
+      return `A user gave up waiting. The request was stuck at ${the(node)}.`
+    case 'worker-no-db':
+      return `${N} finished a task and has no database to save the result to.`
+    case 'no-handler':
+    case 'job-stuck':
+      return `${N} couldn't handle it.`
+  }
+}
+
+// ───────────── laudo ─────────────
+
+function cause(c: Cause, design: Design, words: Vocab): string {
+  const node = design.nodes[c.node]
+  const N = The(node)
+  const one = c.count === 1
+  const requests = count(c.count, 'request', 'requests')
+  const invoices = count(c.count, words.job.one, words.job.many)
+  switch (c.reason) {
+    case 'no-entry':
+      return `${requests} had nowhere to go: the users aren't connected to any part.`
+    case 'no-db':
+      return `${N} got ${requests} with no database to ask.`
+    case 'overload':
+      if (node.kind === 'server') return `${N} refused ${requests}: slots busy and the waiting line full.`
+      return `${N} refused ${count(c.count, 'operation', 'operations')}: more came in than it could answer.`
+    case 'down':
+      return `${requests} ${one ? 'was' : 'were'} sent to ${the(node)} after it went down.`
+    case 'db-down':
+      return `${N} had no database for ${requests}: the one it was connected to went down.`
+    case 'lb-empty':
+      return `${N} got ${requests} with no server to pass ${one ? 'it' : 'them'} on to.`
+    case 'lb-no-healthy':
+      return `${N} had no server up for ${requests}.`
+    case 'cdn-no-origin':
+      return `${N} had nowhere to fetch from for ${requests}: it needs a connection to a server or a load balancer.`
+    case 'replica-empty':
+      return `${N} answered ${count(c.count, words.read.one, words.read.many)} with an error: it gets no copy from any database.`
+    case 'replica-readonly':
+      return `${N} refused ${count(c.count, 'write', 'writes')}: it only accepts reads.`
+    case 'queue-full':
+      return `${N} refused ${count(c.count, 'task', 'tasks')} because it was full.`
+    case 'timeout':
+      return `${count(c.count, 'user', 'users')} gave up after ${seconds(TIMING.patience)}. ${one ? 'The request was' : 'The requests were'} stuck at ${the(node)}.`
+    case 'worker-no-db':
+      return `${N} processed ${invoices} and had no database to save the result to.`
+    case 'job-stuck':
+      return node.kind === 'queue'
+        ? `${invoices} ${one ? 'was' : 'were'} left in ${the(node)}, never processed by the end.`
+        : `${invoices} ${one ? 'was' : 'were'} still at ${the(node)} when the test ended.`
+    case 'no-handler':
+      return `${N} couldn't handle ${requests}.`
+  }
+}
+
+function mark(c: Cause): string {
+  switch (c.reason) {
+    case 'no-entry':
+      return 'not connected'
+    case 'no-db':
+      return 'no database'
+    case 'overload':
+      return `refused ${c.count}`
+    case 'down':
+      return `${c.count} lost while down`
+    case 'db-down':
+      return 'lost its database'
+    case 'lb-empty':
+      return 'no servers'
+    case 'lb-no-healthy':
+      return 'nobody up'
+    case 'cdn-no-origin':
+      return 'no origin'
+    case 'replica-empty':
+      return 'no copy of the data'
+    case 'replica-readonly':
+      return 'read-only'
+    case 'queue-full':
+      return `full: refused ${c.count}`
+    case 'timeout':
+      return `${c.count} gave up here`
+    case 'worker-no-db':
+      return 'nowhere to save'
+    case 'job-stuck':
+      return `${c.count} stuck here`
+    case 'no-handler':
+      return "can't handle this"
+  }
+}
+
+// ───────────── pranchas ─────────────
+
+const levels: Record<LevelId, LevelText> = {
+  'no-ar': {
+    title: 'Going live',
+    ask: 'Put the BreadNow website online.',
+    story: [
+      'BreadNow delivers warm bread early in the morning. Until yesterday, orders came in by phone. Now the owner, Marta, wants a website.',
+      "There aren't many visitors yet. Every visit looks up the menu, which is kept in the database.",
+    ],
+    scenario: '15 seconds of quiet traffic: 2 lookups per second.',
+    phases: ['Quiet traffic'],
+    hints: [
+      'Drag a Server and a Database from the parts list onto the sheet.',
+      'To connect two parts, drag from the dot on the edge of one to the other.',
+      'Users talk to the server, and the server looks things up in the database.',
+    ],
+    lesson: {
+      title: 'Three tiers',
+      body: "Almost every web system starts like this: someone asks, a server decides what to do, a database keeps the data. Notice that the server's slot stays busy while it waits for the database to answer. That will matter from here on.",
+    },
+  },
+  'maquina-maior': {
+    title: 'A bigger machine',
+    ask: 'Handle three times the people.',
+    story: [
+      'It worked: in its first week, the BreadNow website filled up with orders. Now, at bread time, three times as many people show up.',
+      `A server handles ${server.slots} requests at a time. With all ${server.slots} slots busy, the next ones wait in a short line. When the line fills up, the server refuses them.`,
+      'There are two ways to grow: swap the server for a bigger machine, or add more servers with a load balancer in front. Both work; what changes is the price. Every part has a monthly cost, written on it, and everything on the sheet added together has to fit the budget.',
+    ],
+    scenario: 'Traffic climbs from 2 to 6 lookups per second.',
+    phases: ['Early morning', 'Bread time'],
+    hints: [
+      `Watch Server A at the peak: all ${server.slots} slots fill up and it starts refusing requests.`,
+      "Bigger machine: click the server and choose the size in the column on the left. Size L would handle it, but it doesn't fit the budget.",
+      'More machines: users only know one address, so put a Load balancer in front, connect the servers to it, and each server to the database. Then compare the cost of the two options.',
+    ],
+    lesson: {
+      title: 'Vertical or horizontal',
+      body: `Both ways pass. Swapping for a bigger machine is vertical scaling: nothing changes in the drawing, and here the design costs ${money(costAt('server', 2) + db.cost)}. Adding servers behind a load balancer is horizontal scaling: ${money(lb.cost + 2 * server.cost + db.cost)}. At this size, vertical is cheaper because it skips the load balancer. But it has a ceiling: the L is the largest machine there is, and it costs more than four small ones. Horizontal has no ceiling, and if one server goes down the others keep going. The next sheet shows when each one pays off.`,
+    },
+  },
+  'saiu-no-jornal': {
+    title: 'Front-page news',
+    ask: 'Handle the traffic after the newspaper story.',
+    story: [
+      "The local paper ran a story about BreadNow. Tomorrow morning there will be a lot more people on the site at the same time: twice last week's peak.",
+      'Last time, you could choose between a bigger machine and more servers. This time, do the math first: the budget is still tight.',
+    ],
+    scenario: 'Traffic climbs from 3 to 12 lookups per second and stays there.',
+    phases: ['Before the story', 'Everyone read the paper'],
+    hints: [
+      'Try Server A at size L and run it: notice what fills up first, and the cost.',
+      'Users only know one address. A Load balancer takes the requests and rotates them among the servers connected to it, and every new server needs the database too.',
+      "With the servers split up, the bottleneck moves to the database. It keeps the data, so you can't just have several identical ones: the way out is a bigger machine.",
+    ],
+    lesson: {
+      title: 'Horizontal scaling',
+      body: `Instead of one bigger machine, several identical ones behind a load balancer. Four S servers and a load balancer cost ${money(4 * server.cost + lb.cost)} and have the same ${4 * server.slots} slots as an L server, which costs ${money(costAt('server', 4))}. And there is no ceiling: if you need more, add one more. This works because servers don't keep anything. The database does, and that's why it grew the other way: vertically.`,
+    },
+  },
+  'pane-as-seis': {
+    title: 'Six a.m. outage',
+    ask: 'Keep serving when a server goes down.',
+    story: [
+      "Last week a server froze at 6 a.m., right at bread time. Marta wants a guarantee that this won't take the site down again.",
+      `In the test, a server goes down in the middle of the traffic and doesn't come back. The load balancer checks the health of its servers, but takes ${secs(TIMING.detect)} to notice the failure.`,
+    ],
+    scenario: '6 lookups per second. At 10 s, the busiest server goes down.',
+    phases: ['A normal morning', 'One server short'],
+    hints: [
+      'After the crash, how many servers are left? Can they handle 6 lookups per second?',
+      'In this scenario, each server handles about 3 lookups per second.',
+      "Keep one server more than you need: that way losing one doesn't hurt.",
+    ],
+    lesson: {
+      title: 'Room to fail',
+      body: "Redundancy isn't having two of everything: it's having capacity left over after a part goes down. If you need N servers to keep up, run N+1. A bigger machine instead of an extra one doesn't work: the big one does most of the work, and when it goes down it takes most of the capacity with it. And notice the second when the load balancer didn't know about the failure yet: the requests sent to the dead server were lost.",
+    },
+  },
+  cardapio: {
+    title: 'The menu by heart',
+    ask: 'Stop asking the database the same thing.',
+    story: [
+      'BreadNow grew, and almost everyone looks at the same items: French rolls, cheese bread, custard doughnuts.',
+      `The database handles ${db.slots} lookups at a time and it is at its limit. Adding servers doesn't change that, because they all ask the same database.`,
+    ],
+    scenario: 'Traffic climbs to 14 lookups per second, almost all for the same items.',
+    phases: ['Bakery opening', 'A line out the door'],
+    hints: [
+      `Look at the Database: its ${db.slots} slots are always full and it refuses lookups.`,
+      "More servers only send more lookups to the same database. And a bigger database doesn't fit the budget.",
+      "Connect every server to a Cache. The server asks the cache first and only goes to the database when the cache doesn't have it.",
+    ],
+    lesson: {
+      title: 'Cache',
+      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. An M database would hold up too, but it costs ${money(costAt('db', 2))} a month, against ${money(db.cost)} for the S. The cache does the job for ${money(cache.cost)}.`,
+    },
+  },
+  'nota-fiscal': {
+    title: 'Invoices',
+    ask: 'Issue invoices without freezing the site.',
+    story: [
+      `Every order now issues an invoice, and that is slow: ${secs(worker.jobMs)} of processing per invoice. At 7 a.m. the invoices arrive in a burst.`,
+      'Today the server processes the invoice right there, holding its slot the whole time. Meanwhile, people who just want to see the menu go unserved.',
+      "The customer doesn't need to wait for the invoice to be ready. They only need to know the order was received.",
+    ],
+    scenario: '4 lookups per second the whole time. From 6 to 14 s, 2.5 invoices per second on top.',
+    phases: ['Lookups only', 'Invoice burst', 'After the burst'],
+    hints: [
+      'During the burst, each invoice holds a server slot for more than 3 seconds.',
+      'With a Queue connected, the server just writes the task down and lets the customer go right away.',
+      'The queue needs Workers to pull the tasks, and each worker needs the database to save the result.',
+    ],
+    lesson: {
+      title: 'Queues and asynchronous work',
+      body: "Slow work doesn't have to happen while the customer waits. The server leaves a note in the queue and answers right away. The workers process at their own pace. The queue absorbs the burst: it fills up fast, drains slowly, and nobody gets refused.",
+    },
+  },
+  'foto-de-pao': {
+    title: 'Bread photos in 4K',
+    ask: 'Take the photos off the servers.',
+    story: [
+      'The new menu has a big photo of every bread. Each visit loads several images, and they are always the same ten photos.',
+      'Delivering a file takes up a server slot just like a real request does. The servers are spending almost all their time sending photos.',
+    ],
+    scenario: '4 lookups per second, and photos climb from 4 to 12 per second.',
+    phases: ['New menu goes live', 'Everyone looking at photos'],
+    hints: [
+      "The servers are packed with photo requests, which don't even need the database.",
+      'A CDN keeps copies of the files and answers without bothering the servers.',
+      'Users only know one address: connect them to the CDN, and the CDN to the load balancer.',
+    ],
+    lesson: {
+      title: 'CDN',
+      body: "A file that doesn't change can be delivered by a network of copies close to the user. The first time someone asks for a photo, the CDN fetches it from the origin and keeps it. From the second time on, it answers by itself. Anything dynamic still passes through it to the servers.",
+    },
+  },
+  'banco-tropecou': {
+    title: 'The database stumbled',
+    ask: 'Survive the database going down.',
+    story: [
+      'Everything depends on a single database. If it goes down, the whole site goes down with it.',
+      `A replica keeps a copy of the primary database's data. It serves reads from the start and, ${secs(TIMING.failover)} after the primary goes down, takes over the orders too.`,
+    ],
+    scenario: "5 lookups and 1.5 orders per second. At 12 s, the primary database goes down and doesn't come back.",
+    phases: ['A normal morning', 'No primary database'],
+    hints: [
+      'Without the database, no server can answer.',
+      'A Replica only has the data if the primary database is connected to it.',
+      'Every server needs to be connected to the replica as well. Otherwise it has nowhere to go when the primary goes down.',
+    ],
+    lesson: {
+      title: 'Replicas and failover',
+      body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. The switch isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept.",
+    },
+  },
+  'dia-das-maes': {
+    title: "Mother's Day",
+    ask: 'The busiest day of the year, with everything at once.',
+    story: [
+      "Mother's Day Sunday: menu, photos, orders and invoices, all at the same time. And something always breaks at the worst moment.",
+      'You start with just the basics and the budget is tight. Use what you learned on the other sheets.',
+    ],
+    scenario:
+      'Traffic grows to 12 lookups, 10 photos and 1.5 orders per second. From 8 to 18 s, 2 invoices per second on top. At 18 s, a server goes down.',
+    phases: ['Early Sunday', "Mother's Day breakfast", 'One server short'],
+    hints: [
+      'Run it once and see what breaks first. Fix one bottleneck at a time.',
+      'Photos call for a CDN, repeated lookups call for a cache, invoices call for a queue and workers.',
+      'A server will go down: keep capacity to spare after the crash, and let the load balancer route around it.',
+    ],
+    lesson: {
+      title: 'The full design',
+      body: 'No single part solves everything. Each one takes a kind of load off another: the CDN spares the servers, the cache spares the database, the queue spares whoever is waiting. Designing is finding the current bottleneck and knowing which part relieves it.',
+    },
+  },
+
+  // ───────────── interview: URL shortener ─────────────
+
+  'encurtador-1': {
+    title: 'The basics',
+    ask: 'Design a URL shortener.',
+    story: [
+      'The question: design a service that turns a long address into a short one. Whoever opens the short one is sent to the original address.',
+      "There are about 80 million new links a month, and each link is opened 10 times on average. Responses have to be fast and the service can't turn redirects away.",
+      'Before drawing, do the math: it tells you what kind of system this is.',
+    ],
+    scenario: `Traffic climbs to 300 redirects and 30 new links per second. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 300 redirects become 6.`,
+    phases: ['Overnight', 'Business hours'],
+    hints: [
+      'Start with the path of a redirect: user, server, database.',
+      "One server isn't enough, and users only know one address: a load balancer in front of several servers.",
+      "Servers don't keep anything, so it doesn't matter which one answers. The link lives in the database.",
+    ],
+    lesson: {
+      title: 'Stateless servers',
+      body: "The classic answer starts like this: a load balancer, a few identical servers and a database. Since servers don't keep anything, any of them can handle any redirect, and growing is just adding one more. Notice the ratio from the math: 10 reads for every write. The next questions dig into that.",
+    },
+  },
+  'encurtador-2': {
+    title: 'A link went viral',
+    ask: 'What if a link goes viral?',
+    story: [
+      'Follow-up: someone famous posted one of the links, and within seconds everyone is opening the same address.',
+      'The drawing is the same as in the previous step. Does it hold up?',
+    ],
+    scenario: `Normal traffic continues, and a single link gets 350 more redirects per second (${350 / INTERVIEW_SCALE} in the test).`,
+    phases: ['A normal day', 'The link went viral'],
+    hints: [
+      'Notice what fills up first: the servers or the database?',
+      'Everyone is asking for the same link. Does it make sense to ask the database every time?',
+      "A Cache connected to the servers keeps the most-opened links. A bigger database would hold up too, but it doesn't fit the budget.",
+    ],
+    lesson: {
+      title: 'Cache and hot keys',
+      body: "When everyone asks for the same thing, keeping the answer in memory takes almost all the load off the database. It works especially well for a URL shortener, because a link's address almost never changes: the cache doesn't go stale. In the interview, this is the hot key problem, and the cache is the expected answer.",
+    },
+  },
+  'encurtador-3': {
+    title: 'The database went down',
+    ask: 'What if the database goes down?',
+    story: [
+      "Last question: the database goes down in the middle of the day and won't be back soon.",
+      "People opening a link can't be left without an answer. People creating a new link can wait a few seconds, but not many.",
+    ],
+    scenario: "300 redirects and 30 new links per second. At 10 s, the database goes down and doesn't come back.",
+    phases: ['Everything up', 'No primary database'],
+    hints: [
+      'Without a database, only what is in the cache keeps answering.',
+      'A Replica keeps a copy of the data. It needs to be connected to the database and to every server.',
+      'For a few seconds, until the replica takes over, new links fail. Redirects keep going, through the replica and the cache.',
+    ],
+    lesson: {
+      title: 'Replicas and failover',
+      body: "With a replica, redirects don't even notice the failure: it already had the data and starts answering on its own. Only new links fail for a few seconds, until it is promoted. For a read-heavy system that's a good trade: reads always up, writes with a short window of failure. In the interview, say out loud which side you protected and why.",
+    },
+  },
+}
+
+const cases: Record<CaseId, CaseText> = {
+  encurtador: {
+    title: 'URL shortener',
+    about: 'Turn a long address into a short one, and send whoever opens the short one to the right place. Lots of reads, few writes.',
+    requests: {
+      read: { one: 'redirect', many: 'redirects' },
+      write: { one: 'new link', many: 'new links' },
+    },
+    estimates: {
+      writes: {
+        question: 'How many new links per second, on average?',
+        unit: 'per second',
+        explain: '80 million a month ÷ (30 days × 86,400 seconds) is about 31 per second. Rounding to 30 is fine: what matters is the order of magnitude.',
+      },
+      reads: {
+        question: 'And how many redirects per second?',
+        unit: 'per second',
+        explain: "Each link is opened about 10 times, so it's 10 times the writes: about 300 per second. It's a read-heavy system, and that drives the design.",
+      },
+      storage: {
+        question: 'How much space do 5 years of links take, counting about 500 bytes per link?',
+        unit: 'GB',
+        explain: '80 million × 12 months × 5 years is 4.8 billion links. Times 500 bytes, about 2,400 GB (2.4 TB). It fits in one database: the problem here is traffic, not size.',
+      },
+    },
+  },
+}
+
+// ───────────── tudo junto ─────────────
+
+// ───────────── tamanhos e níveis ─────────────
+
+const SIZES_EN: Record<Size, { letter: string; name: string }> = {
+  1: { letter: 'S', name: 'small' },
+  2: { letter: 'M', name: 'medium' },
+  4: { letter: 'L', name: 'large' },
+}
+
+const TIERS_EN: Record<Tier, { name: string; about: string }> = {
+  tutorial: { name: 'Tutorial', about: 'Build, connect, run the test and change the machine size.' },
+  junior: { name: 'Junior', about: 'Grow: several machines behind a load balancer, and room for one to fail.' },
+  pleno: { name: 'Mid-level', about: 'Take load off the bottleneck: cache, queue and CDN.' },
+  senior: { name: 'Senior', about: 'The database going down, and the full design.' },
+}
+
+/** O nível dentro de uma frase: "junior level", "mid level" (não "mid-level level"). */
+const TIER_PHRASE: Record<Tier, string> = { tutorial: 'tutorial', junior: 'junior level', pleno: 'mid level', senior: 'senior level' }
+
+const REJECTED = 'Rejected. The red notes show where requests were lost.'
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th", 23 → "23rd" */
+function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13
+  const suffix = teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
+  return `${n}${suffix}`
+}
+
+export const en: Messages = {
+  locale: 'en',
+  tag: 'en',
+  language: 'English',
+  meta: {
+    title: 'Drawn to Scale',
+    description: 'A system design game: build the architecture from parts, run a load test and see where it breaks.',
+  },
+  format,
+
+  pieces,
+  pieceName: name,
+  requests: {
+    read: { one: 'lookup', many: 'lookups' },
+    write: { one: 'order', many: 'orders' },
+    static: { one: 'photo', many: 'photos' },
+    job: { one: 'invoice', many: 'invoices' },
+  },
+  sizes: SIZES_EN,
+  tiers: TIERS_EN,
+
+  requirement: {
+    label(req, requests) {
+      switch (req.type) {
+        case 'success':
+          return `${rate(req.min)} of ${req.kinds?.length === 1 ? requests[req.kinds[0]].many : 'requests'} served`
+        case 'p95':
+          return `95% of replies within ${seconds(req.max)}`
+        case 'jobs':
+          return req.min >= 1 ? `Every ${requests.job.one} done by the end` : `${rate(req.min)} of ${requests.job.many} done`
+        case 'budget':
+          return `Cost at most ${money(req.max)} a month`
+      }
+    },
+    note: (req) => (req.type === 'budget' ? 'cost of all parts on the sheet' : null),
+    value: (type, value) => requirementValue(format, type, value),
+    summary: ({ type, value }) => (type === 'success' ? `${rate(value)} served` : requirementValue(format, type, value)),
+  },
+
+  event,
+  cause,
+  mark,
+  idle: (nodes) => `${cap(format.list(nodes.map(the)))} didn't get a single request.`,
+  notice(n) {
+    switch (n.type) {
+      case 'wire-refused':
+        return refusal(n.why)
+      case 'wire-moved':
+        return `Users only know one address: the wire left ${n.from ? the(n.from) : 'another part'} and went to ${the(n.to)}.`
+      case 'none-left':
+        return `No ${pieces[n.kind].name} left on this sheet.`
+      case 'fixed':
+        return many(n.piece)
+          ? `${The(n.piece)} were already part of the design: you can move and rewire them, but not remove them.`
+          : `${The(n.piece)} was already part of the design: you can move and rewire it, but not remove it.`
+      case 'resized': {
+        const spec = specOf({ kind: n.piece.kind, size: n.size })
+        return `${The(n.piece)} is now a ${SIZES_EN[n.size].name} machine: ${spec.slots} slots, ${money(spec.cost)} a month.`
+      }
+      case 'size-limit':
+        return n.max ? `${The(n.piece)} is already the largest size there is.` : `${The(n.piece)} is already the smallest size.`
+      case 'no-size':
+        return 'Only servers, databases and replicas come in sizes.'
+    }
+  },
+
+  levels,
+  cases,
+
+  bench: {
+    region: 'Load test',
+    run: 'Run test',
+    pause: 'Pause',
+    resume: 'Resume',
+    again: 'Watch again',
+    spaceKey: 'Space',
+    playback: 'Test playback',
+    prevEvent: 'Previous event',
+    prevEventHint: 'Previous event (left arrow)',
+    nextEvent: 'Next event',
+    nextEventHint: 'Next event (right arrow)',
+    speed: 'Speed',
+    skip: 'Skip to report',
+    back: 'Back to drawing',
+    crash: 'crash',
+    legend: 'Request legend',
+    request: 'request',
+    reply: 'reply',
+    error: 'error',
+  },
+
+  voice: {
+    passed: 'Approved. The design met everything it needed to.',
+    failed: REJECTED,
+    started: 'The test has started.',
+    untouched: 'Build the system from the parts and run the test to see if it holds up.',
+    passedKeepGoing: 'Approved. You can keep tweaking it to spend less.',
+    ready: 'When the drawing is ready, run the test.',
+  },
+
+  board: {
+    region: 'Drawing sheet',
+    tools: 'Drawing tools',
+    undo: 'Undo',
+    undoHint: 'Undo (Ctrl+Z)',
+    redo: 'Redo',
+    redoHint: 'Redo (Ctrl+Shift+Z)',
+    reset: 'Start over',
+    resetHint: "Go back to this sheet's original drawing",
+    wire: (from, to) => `Connection from ${from} to ${to}`,
+    cut: (from, to) => `Disconnect ${from} from ${to}`,
+    empty: ['Drag parts from the list below onto the sheet.', "Then connect them by pulling from the dot on a part's edge."],
+  },
+
+  notes: {
+    region: 'Sheet notes',
+    sheet: (number, total, tier) => `Sheet ${number} of ${total}, ${TIER_PHRASE[tier]}`,
+    needs: 'The design needs',
+    met: 'met',
+    unmet: 'not met',
+    stampWord: (passed) => (passed ? 'APPROVED' : 'REJECTED'),
+    revision: (n) => `revision ${n}`,
+    stamp: (passed, n) => `Design ${passed ? 'approved' : 'rejected'} at revision ${n}.`,
+    stage: (number, total) => `Interview, step ${number} of ${total}`,
+  },
+
+  brief: {
+    estimates: 'The math',
+    estimatesLead: 'Before drawing, estimate the numbers. Being off is fine, as long as you are in the same order of magnitude.',
+    check: 'Check',
+    estimateOk: (answer) => `Spot on: it's about ${answer}.`,
+    estimateOff: (answer) => `Off: it's about ${answer}.`,
+    scenario: 'In the test',
+    hints: 'Hints',
+    askHint: 'Ask for a hint',
+    askAnother: 'Ask for another hint',
+    revisions: 'Revisions',
+    approved: 'approved',
+    rejected: 'rejected',
+  },
+
+  detail: {
+    stock: (cost, left) => `${cost} a month each. ${left > 0 ? `${left} available on this sheet.` : 'None left on this sheet.'}`,
+    made: 'Requests made',
+    received: 'Received',
+    refused: 'Refused',
+    lost: 'Lost while down',
+    answered: 'Answered without going further',
+    longestLine: 'Longest waiting line',
+    wires: 'Connections',
+    sendsTo: (other) => `sends to ${other}`,
+    receivesFrom: (other) => `receives from ${other}`,
+    disconnect: 'Disconnect',
+    connectTo: (other) => `Connect to ${other}`,
+    fixed: 'Already part of the design: can be moved and rewired, but not removed.',
+    remove: 'Remove from the sheet',
+    size: 'Machine size',
+    sizeSlots: (slots) => `${slots} slots`,
+    sizeNote: 'A bigger machine handles more at once, without changing the drawing. But the price grows faster than the slots.',
+    sizes: (entries) => `Sizes: ${format.list(entries)}.`,
+  },
+
+  diary: { title: 'Test log' },
+
+  report: {
+    title: 'What happened',
+    last: 'In the last test',
+    allServed: (total) => `No requests were lost: all ${total} were served.`,
+    lost: (lost, total) => `${lost} of ${total} requests ${lost === 1 ? 'was' : 'were'} lost.`,
+    unfinished: 'Every request was accepted, but not everything got done.',
+    openSheet: (number) => `Open sheet ${number}`,
+    nextStage: (number) => `Go to step ${number}`,
+    caseDone: 'Interview complete. This design answers the questions that usually come with this case.',
+    promoted: (from, to) => `${cap(TIER_PHRASE[from])} complete. You've moved up to ${TIER_PHRASE[to]}.`,
+    end: 'That was the last sheet. The BreadNow design is delivered.',
+  },
+
+  parts: {
+    title: 'Parts',
+    none: 'No new parts on this sheet. You can change the size of the ones already on it.',
+    left: (left, total) => `${left} of ${total}`,
+    describe: (piece, left, total, cost) => `${piece}: ${left} of ${total} available, ${cost} each. Add to the sheet.`,
+  },
+
+  piece: {
+    down: 'down',
+    load: (busy, slots, waiting) => `${busy} of ${slots} slots busy, ${waiting} waiting`,
+    primary: 'primary',
+    empty: 'empty',
+    hits: (percent) => `${percent}% hits`,
+    queued: (n) => `${n} queued`,
+    customers: 'customers',
+    describe: (piece, down, size) => `${piece}${size > 1 ? `, ${SIZES_EN[size].name} machine` : ''}${down ? ', down' : ''}`,
+  },
+
+  block: {
+    region: 'Title block',
+    project: 'Project',
+    projectName: 'BreadNow, bread delivery',
+    sheet: 'Sheet',
+    of: (a, b) => `${a} of ${b}`,
+    approved: 'Approved',
+    nav: 'Sheets',
+    previous: 'Previous sheet',
+    next: 'Next sheet',
+    nextLocked: 'Get this sheet approved to open the next one',
+    all: 'Sheets',
+    allHint: 'See every sheet in the project',
+    language: 'Language',
+    interview: 'Interview',
+    stage: 'Step',
+  },
+
+  support: {
+    title: 'Support the project',
+    lead: "Enjoying it? The game is open source and free. If you'd like to send something to whoever made it, feel free.",
+    pix: 'Pix (Brazil):',
+    copy: 'Copy key',
+    copied: 'Copied',
+    scan: 'In Brazil? Scan the QR code with your bank app, or copy the Pix code and paste it there.',
+    copyCode: 'Copy Pix code',
+    codeCopied: 'Code copied',
+    link: 'Support the project',
+  },
+
+  intro: { skip: 'Click or press any key to skip', skipTouch: 'Tap to skip' },
+
+  online: {
+    title: 'Leaderboard',
+    open: 'See leaderboard',
+    board: 'Leaderboard for this sheet',
+    signInLead: 'Sign in to put your solutions on the leaderboard. Without signing in, the game is the same.',
+    github: 'Sign in with GitHub',
+    google: 'Sign in with Google',
+    sending: 'Sending to the leaderboard…',
+    place: ordinal,
+    saved: (position, total) => `Your solution made the leaderboard in ${ordinal(position)} place, out of ${total}.`,
+    kept: (position, total) => `Your best solution is still on the leaderboard, in ${ordinal(position)} place out of ${total}.`,
+    failed: "Couldn't send it to the leaderboard right now. Your approval still counts here.",
+    empty: 'Nobody is on the leaderboard for this sheet yet.',
+    you: 'you',
+    ranking: 'Overall ranking',
+    rankingEmpty: 'Nobody is on the ranking yet.',
+    rankingLead: '100 points per solved sheet, and up to 100 more for spending as little as possible.',
+    points: (points, solved) => `${points} points, ${count(solved, 'sheet', 'sheets')}`,
+    signedAs: (name) => `Signed in as ${name}`,
+    signOut: 'Sign out',
+  },
+
+  index: {
+    title: 'Sheets of the BreadNow project',
+    close: 'Close',
+    lockedUntil: (number) => `get ${number} approved first`,
+    approved: (cost) => `approved${cost ? ` at ${cost}` : ''}`,
+    pending: 'pending',
+    know: 'Already know this stuff?',
+    unlock: 'Unlock every sheet',
+    interviews: 'Interviews',
+    interviewsAbout: 'Classic system design interview cases, in steps, with every part unlocked. Best after the mid level.',
+  },
+}

@@ -1,0 +1,781 @@
+import { TIMING, hopMs, sizeOf, specOf } from './pieces.ts'
+import type { PieceSpec } from './pieces.ts'
+import { mulberry32, zipfSampler } from './rng.ts'
+import type {
+  CrashTarget,
+  Design,
+  FailReason,
+  Frames,
+  Fx,
+  FxType,
+  Hop,
+  Level,
+  NodeStats,
+  PieceKind,
+  PieceNode,
+  ReqKind,
+  ReqRec,
+  SimEvent,
+  SimEventBody,
+  SimRun,
+} from './types.ts'
+
+/**
+ * Simulação por eventos discretos. Dado um desenho e uma prancha, calcula de uma vez
+ * tudo o que acontece no ensaio: cada viagem de cada pedido, o estado das peças ao longo
+ * do tempo e o que deu errado. A interface só reproduz esse registro (dá pra pausar,
+ * voltar e acelerar porque nada é calculado durante a animação).
+ *
+ * Regras gerais do mundo:
+ * - Um fio A→B quer dizer "A chama B". A resposta volta pelo mesmo fio.
+ * - Toda chamada recebe exatamente uma resposta (boa ou de erro).
+ * - Peças com vagas (servidor, banco, cache) atendem `slots` pedidos por vez, seguram
+ *   `queue` na espera e recusam o resto. Máquina maior tem mais das duas (`specOf`).
+ * - Quem reveza entre vizinhos (balanceador, leituras) dá a cada um uma parte do
+ *   movimento proporcional ao tamanho dele.
+ * - O servidor fica com a vaga presa enquanto espera o banco: banco lento trava servidor.
+ * - Quando uma peça cai, os vizinhos levam `TIMING.detect` pra perceber.
+ */
+
+type Reply = { ok: true; hit?: boolean } | { ok: false; reason: FailReason; at: number }
+type Msg = 'req' | 'get' | 'read' | 'write' | 'enqueue'
+
+const OK: Reply = { ok: true }
+const noop = () => {}
+
+interface Out {
+  to: Rt
+  wire: number
+}
+
+/** Uma chamada em andamento: quem pediu espera `cb`. */
+interface Ctx {
+  req: ReqRec
+  msg: Msg
+  from: Rt
+  to: Rt
+  wire: number
+  cb: (r: Reply) => void
+  /** A peça que estava atendendo caiu: o que ela ainda fizer não vale mais. */
+  dead: boolean
+  replied: boolean
+}
+
+interface JobMsg {
+  req: ReqRec
+  attempts: number
+  queue: Rt
+}
+
+/** Estado de uma peça durante o ensaio. */
+interface Rt {
+  i: number
+  node: PieceNode
+  kind: PieceKind
+  spec: PieceSpec
+  out: Out[]
+  inn: Rt[]
+  up: boolean
+  /** O que os vizinhos enxergam (atrasado em relação a `up`). */
+  visibleUp: boolean
+  epoch: number
+  busy: number
+  waiting: { ctx: Ctx; run: () => void }[]
+  active: Set<Ctx>
+  rr: number
+  rrRead: number
+  /** Cache e CDN: itens guardados, do mais antigo pro mais recente. */
+  store: Map<number, true>
+  /** Fila: mensagens esperando. */
+  msgs: JobMsg[]
+  /** Worker: tarefas em processamento. */
+  jobs: Set<JobMsg>
+  /** Réplica: recebe replicação de um banco principal. */
+  linked: boolean
+  /** Réplica: assumiu como principal. */
+  promoted: boolean
+  stats: NodeStats
+}
+
+interface Ev {
+  t: number
+  seq: number
+  fn: () => void
+}
+
+/** Agenda de eventos: fila de prioridade por tempo; empates saem na ordem em que entraram. */
+class Agenda {
+  now = 0
+  heap: Ev[] = []
+  seq = 0
+
+  at(t: number, fn: () => void): void {
+    const ev: Ev = { t: t < this.now ? this.now : t, seq: this.seq++, fn }
+    const h = this.heap
+    let i = h.length
+    h.push(ev)
+    while (i > 0) {
+      const p = (i - 1) >> 1
+      if (before(h[p], ev)) break
+      h[i] = h[p]
+      i = p
+    }
+    h[i] = ev
+  }
+
+  after(ms: number, fn: () => void): void {
+    this.at(this.now + ms, fn)
+  }
+
+  run(until: number): void {
+    const h = this.heap
+    while (h.length && h[0].t <= until) {
+      const top = h[0]
+      const last = h.pop()!
+      if (h.length) {
+        let i = 0
+        for (;;) {
+          let c = 2 * i + 1
+          if (c >= h.length) break
+          if (c + 1 < h.length && before(h[c + 1], h[c])) c++
+          if (before(last, h[c])) break
+          h[i] = h[c]
+          i = c
+        }
+        h[i] = last
+      }
+      this.now = top.t
+      top.fn()
+    }
+    this.now = until
+  }
+}
+
+function before(a: Ev, b: Ev): boolean {
+  return a.t < b.t || (a.t === b.t && a.seq < b.seq)
+}
+
+export interface Arrival {
+  t: number
+  client: string
+  kind: ReqKind
+  key: number
+}
+
+export function rateAt(points: [number, number][], s: number): number {
+  if (!points.length) return 0
+  if (s <= points[0][0]) return points[0][1]
+  for (let i = 1; i < points.length; i++) {
+    const [t1, r1] = points[i]
+    if (s <= t1) {
+      const [t0, r0] = points[i - 1]
+      return t1 === t0 ? r1 : r0 + ((r1 - r0) * (s - t0)) / (t1 - t0)
+    }
+  }
+  return points[points.length - 1][1]
+}
+
+/**
+ * Gera os pedidos da prancha. Depende só da prancha (nunca do desenho), então todo
+ * projeto enfrenta exatamente o mesmo tráfego. Os intervalos têm um pouco de
+ * irregularidade, mas sem rajadas aleatórias: os limites ficam nítidos.
+ */
+export function arrivals(level: Level): Arrival[] {
+  const rng = mulberry32(level.seed)
+  const out: Arrival[] = []
+  const step = 10
+  for (const client of Object.keys(level.traffic).sort()) {
+    for (const s of level.traffic[client]) {
+      const pick = s.keys ? zipfSampler(s.keys.count, s.keys.skew) : null
+      let acc = 0
+      let next = 0.3 + rng() * 0.7
+      for (let t = 0; t < level.duration * 1000; t += step) {
+        acc += (rateAt(s.rate, t / 1000) * step) / 1000
+        while (acc >= next) {
+          out.push({ t, client, kind: s.kind, key: pick ? pick(rng) : 0 })
+          next += 0.6 + rng() * 0.8
+        }
+      }
+    }
+  }
+  out.sort((a, b) => a.t - b.t)
+  return out
+}
+
+function emptyStats(): NodeStats {
+  return { received: 0, done: 0, rejected: 0, lost: 0, hits: 0, misses: 0, peakQueue: 0 }
+}
+
+export function simulate(design: Design, level: Level): SimRun {
+  const ag = new Agenda()
+  const trafficEnd = level.duration * 1000
+  const end = trafficEnd + Math.max(level.drain * 1000, TIMING.patience + 500)
+  const n = design.nodes.length
+
+  const hops: Hop[] = []
+  const fx: Fx[] = []
+  const events: SimEvent[] = []
+  const reqs: ReqRec[] = []
+  const noted = new Set<string>()
+
+  const rts: Rt[] = design.nodes.map((node, i) => ({
+    i,
+    node,
+    kind: node.kind,
+    spec: specOf(node),
+    out: [],
+    inn: [],
+    up: true,
+    visibleUp: true,
+    epoch: 0,
+    busy: 0,
+    waiting: [],
+    active: new Set(),
+    rr: 0,
+    rrRead: 0,
+    store: new Map(),
+    msgs: [],
+    jobs: new Set(),
+    linked: false,
+    promoted: false,
+    stats: emptyStats(),
+  }))
+  const byId = new Map<string, Rt>()
+  for (const r of rts) byId.set(r.node.id, r)
+  design.wires.forEach((w, wire) => {
+    const a = byId.get(w.from)
+    const b = byId.get(w.to)
+    if (!a || !b || a === b) return
+    a.out.push({ to: b, wire })
+    b.inn.push(a)
+  })
+  for (const r of rts) r.linked = r.kind === 'replica' && r.inn.some((p) => p.kind === 'db')
+
+  // ───────────── narração ─────────────
+
+  function emit(tone: SimEvent['tone'], body: SimEventBody): void {
+    events.push({ t: ag.now, tone, ...body })
+  }
+
+  /** Narra só a primeira vez que algo acontece (senão vira ruído). */
+  function once(key: string, tone: SimEvent['tone'], body: SimEventBody): void {
+    if (noted.has(key)) return
+    noted.add(key)
+    emit(tone, body)
+  }
+
+  // ───────────── transporte ─────────────
+
+  function call(from: Rt, o: Out, msg: Msg, req: ReqRec, cb: (r: Reply) => void): void {
+    const d = hopMs(from.kind, o.to.kind)
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub' })
+    const ctx: Ctx = { req, msg, from, to: o.to, wire: o.wire, cb, dead: false, replied: false }
+    ag.after(d, () => receive(ctx))
+  }
+
+  function reply(ctx: Ctx, r: Reply): void {
+    if (ctx.replied) return
+    ctx.replied = true
+    const d = hopMs(ctx.from.kind, ctx.to.kind)
+    const shape = !r.ok ? 'err' : ctx.msg === 'get' && !r.hit ? 'miss' : 'ok'
+    hops.push({ wire: ctx.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: ctx.req.id, kind: ctx.req.kind, shape })
+    ag.after(d, () => ctx.cb(r))
+  }
+
+  /** Aviso de mão única: não espera resposta (gravar no cache, replicar pro banco reserva). */
+  function send(from: Rt, o: Out, req: ReqRec, onArrive: () => void): void {
+    const d = hopMs(from.kind, o.to.kind)
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: 'aux' })
+    ag.after(d, onArrive)
+  }
+
+  /** Registra que `node` não conseguiu atender, e devolve o erro pra quem chamou. */
+  function fail(node: Rt, reason: FailReason, type: FxType = 'reject'): Reply {
+    fx.push({ t: ag.now, node: node.i, type })
+    once(`fail:${reason}:${node.i}`, 'bad', { code: 'fail', reason, node: node.i })
+    return { ok: false, reason, at: node.i }
+  }
+
+  function refuse(ctx: Ctx, reason: FailReason, type: FxType = 'reject'): void {
+    reply(ctx, fail(ctx.to, reason, type))
+  }
+
+  function receive(ctx: Ctx): void {
+    const node = ctx.to
+    ctx.req.where = node.i
+    if (!node.up) {
+      node.stats.lost++
+      return refuse(ctx, 'down', 'lost')
+    }
+    node.stats.received++
+    switch (node.kind) {
+      case 'lb':
+        return lbRecv(node, ctx)
+      case 'cdn':
+        return cdnRecv(node, ctx)
+      case 'server':
+        return admit(node, ctx, () => serverRun(node, ctx))
+      case 'cache':
+        return admit(node, ctx, () => cacheRun(node, ctx))
+      case 'db':
+      case 'replica':
+        return dbRecv(node, ctx)
+      case 'queue':
+        return queueRecv(node, ctx)
+      default:
+        return refuse(ctx, 'no-handler')
+    }
+  }
+
+  // ───────────── vagas e sala de espera ─────────────
+
+  function admit(node: Rt, ctx: Ctx, run: () => void): void {
+    if (node.busy < node.spec.slots) {
+      node.busy++
+      node.active.add(ctx)
+      run()
+    } else if (node.waiting.length < node.spec.queue) {
+      node.waiting.push({ ctx, run })
+      if (node.waiting.length > node.stats.peakQueue) node.stats.peakQueue = node.waiting.length
+    } else {
+      node.stats.rejected++
+      refuse(ctx, 'overload')
+    }
+  }
+
+  function finish(node: Rt, ctx: Ctx, r: Reply): void {
+    if (ctx.dead) return
+    node.active.delete(ctx)
+    node.busy--
+    node.stats.done++
+    reply(ctx, r)
+    const next = node.waiting.shift()
+    if (next) {
+      node.busy++
+      node.active.add(next.ctx)
+      next.run()
+    }
+  }
+
+  // ───────────── escolha de vizinhos ─────────────
+
+  function pick(node: Rt, kind: PieceKind): Out | undefined {
+    return node.out.find((o) => o.to.kind === kind && o.to.visibleUp)
+  }
+
+  /**
+   * A ordem do rodízio: cada vizinho entra tantas vezes quanto o tamanho dele, intercalado
+   * (P, M → P, M, M). Com todos do mesmo tamanho é a própria lista, na ordem dos fios.
+   */
+  function rotation(outs: Out[]): Out[] {
+    let most = 1
+    for (const o of outs) most = Math.max(most, sizeOf(o.to.node))
+    if (most === 1) return outs
+    const order: Out[] = []
+    for (let k = 0; k < most; k++) for (const o of outs) if (sizeOf(o.to.node) > k) order.push(o)
+    return order
+  }
+
+  function isData(o: Out): boolean {
+    return o.to.kind === 'db' || o.to.kind === 'replica'
+  }
+
+  /** Leituras se revezam entre o banco principal e as réplicas. */
+  function pickRead(node: Rt): Out | undefined {
+    const c = rotation(node.out.filter((o) => isData(o) && o.to.visibleUp))
+    return c.length ? c[node.rrRead++ % c.length] : undefined
+  }
+
+  /** Escritas vão só pro principal (ou pra réplica que assumiu o lugar dele). */
+  function pickPrimary(node: Rt): Out | undefined {
+    return pick(node, 'db') ?? node.out.find((o) => o.to.kind === 'replica' && o.to.promoted && o.to.visibleUp)
+  }
+
+  function noData(node: Rt): Reply {
+    return fail(node, node.out.some(isData) ? 'db-down' : node.kind === 'worker' ? 'worker-no-db' : 'no-db')
+  }
+
+  // ───────────── servidor ─────────────
+
+  function serverRun(node: Rt, ctx: Ctx): void {
+    const req = ctx.req
+    ag.after(node.spec.work, () => {
+      if (ctx.dead) return
+      if (req.kind === 'static') {
+        ag.after(node.spec.staticMs, () => finish(node, ctx, OK))
+      } else if (req.kind === 'read') {
+        readData(node, ctx, (r) => finish(node, ctx, r))
+      } else if (req.kind === 'write') {
+        writeData(node, req, (r) => finish(node, ctx, r))
+      } else {
+        const q = pick(node, 'queue')
+        if (q) {
+          // Com fila: anota a tarefa e libera o usuário na hora.
+          call(node, q, 'enqueue', req, (r) => finish(node, ctx, r))
+        } else {
+          // Sem fila: processa ali mesmo, com a vaga presa o tempo todo.
+          ag.after(node.spec.jobMs, () => {
+            if (ctx.dead) return
+            writeData(node, req, (r) => {
+              if (r.ok && !ctx.dead) req.jobDone = ag.now
+              finish(node, ctx, r)
+            })
+          })
+        }
+      }
+    })
+  }
+
+  function readData(node: Rt, ctx: Ctx, done: (r: Reply) => void): void {
+    const req = ctx.req
+    const cache = pick(node, 'cache')
+    const fromDb = (fill: Out | undefined): void => {
+      const src = pickRead(node)
+      if (!src) return done(noData(node))
+      call(node, src, 'read', req, (r) => {
+        if (ctx.dead) return
+        if (r.ok && fill && fill.to.up) send(node, fill, req, () => put(fill.to, req.key))
+        done(r)
+      })
+    }
+    if (!cache) return fromDb(undefined)
+    call(node, cache, 'get', req, (r) => {
+      if (ctx.dead) return
+      if (r.ok && r.hit) return done(r)
+      fromDb(r.ok ? cache : undefined)
+    })
+  }
+
+  function writeData(node: Rt, req: ReqRec, done: (r: Reply) => void): void {
+    const primary = pickPrimary(node)
+    if (!primary) return done(noData(node))
+    call(node, primary, 'write', req, done)
+  }
+
+  // ───────────── banco e réplica ─────────────
+
+  function dbRecv(node: Rt, ctx: Ctx): void {
+    const write = ctx.msg === 'write'
+    if (node.kind === 'replica' && !node.promoted) {
+      if (write) return refuse(ctx, 'replica-readonly')
+      if (!node.linked) return refuse(ctx, 'replica-empty')
+    }
+    admit(node, ctx, () => {
+      ag.after(write ? node.spec.writeMs : node.spec.readMs, () => {
+        if (ctx.dead) return
+        if (write) {
+          for (const o of node.out) if (o.to.kind === 'replica' && o.to.up) send(node, o, ctx.req, noop)
+        }
+        finish(node, ctx, OK)
+      })
+    })
+  }
+
+  // ───────────── cache e CDN ─────────────
+
+  function put(node: Rt, key: number): void {
+    if (!node.up) return
+    node.store.delete(key)
+    node.store.set(key, true)
+    if (node.store.size > node.spec.cap) node.store.delete(node.store.keys().next().value!)
+  }
+
+  function lookup(node: Rt, key: number): boolean {
+    const hit = node.store.has(key)
+    if (hit) {
+      node.store.delete(key)
+      node.store.set(key, true)
+      node.stats.hits++
+    } else {
+      node.stats.misses++
+    }
+    const total = node.stats.hits + node.stats.misses
+    if (total >= 20 && node.stats.hits / total >= 0.5) once(`warm:${node.i}`, 'good', { code: 'cache-warm', node: node.i })
+    return hit
+  }
+
+  function cacheRun(node: Rt, ctx: Ctx): void {
+    ag.after(node.spec.work, () => {
+      if (ctx.dead) return
+      finish(node, ctx, { ok: true, hit: lookup(node, ctx.req.key) })
+    })
+  }
+
+  function cdnRecv(node: Rt, ctx: Ctx): void {
+    const req = ctx.req
+    node.active.add(ctx)
+    const done = (r: Reply): void => {
+      if (ctx.dead) return
+      node.active.delete(ctx)
+      node.stats.done++
+      reply(ctx, r)
+    }
+    const relay = (keep: boolean): void => {
+      const origin = node.out.find((o) => (o.to.kind === 'lb' || o.to.kind === 'server') && o.to.visibleUp)
+      if (!origin) return done(fail(node, 'cdn-no-origin'))
+      call(node, origin, 'req', req, (r) => {
+        if (ctx.dead) return
+        if (r.ok && keep) put(node, req.key)
+        done(r)
+      })
+    }
+    // Só arquivo estático fica guardado na CDN. O resto ela só repassa pra origem.
+    if (req.kind !== 'static') return relay(false)
+    ag.after(node.spec.work, () => {
+      if (ctx.dead) return
+      if (lookup(node, req.key)) done({ ok: true, hit: true })
+      else relay(true)
+    })
+  }
+
+  // ───────────── balanceador ─────────────
+
+  function lbRecv(node: Rt, ctx: Ctx): void {
+    const servers = node.out.filter((o) => o.to.kind === 'server')
+    const alive = servers.filter((o) => o.to.visibleUp)
+    if (!alive.length) return refuse(ctx, servers.length ? 'lb-no-healthy' : 'lb-empty')
+    node.active.add(ctx)
+    const order = rotation(alive)
+    const o = order[node.rr++ % order.length]
+    call(node, o, 'req', ctx.req, (r) => {
+      if (ctx.dead) return
+      node.active.delete(ctx)
+      node.stats.done++
+      reply(ctx, r)
+    })
+  }
+
+  // ───────────── fila e workers ─────────────
+
+  function queueRecv(node: Rt, ctx: Ctx): void {
+    if (node.msgs.length >= node.spec.cap) {
+      node.stats.rejected++
+      return refuse(ctx, 'queue-full')
+    }
+    node.msgs.push({ req: ctx.req, attempts: 0, queue: node })
+    ctx.req.jobAt = node.i
+    if (node.msgs.length > node.stats.peakQueue) node.stats.peakQueue = node.msgs.length
+    if (node.msgs.length >= 6) once(`backlog:${node.i}`, 'info', { code: 'backlog', node: node.i, depth: node.msgs.length })
+    node.stats.done++
+    reply(ctx, OK)
+    pump(node)
+  }
+
+  /** Entrega mensagens pros workers que têm vaga, revezando entre eles. */
+  function pump(q: Rt): void {
+    if (!q.up) return
+    const workers = q.out.filter((o) => o.to.kind === 'worker')
+    let moved = workers.length > 0
+    while (q.msgs.length && moved) {
+      moved = false
+      for (let k = 0; k < workers.length; k++) {
+        const o = workers[(q.rr + k) % workers.length]
+        if (o.to.up && o.to.busy < o.to.spec.slots) {
+          q.rr = (q.rr + k + 1) % workers.length
+          o.to.busy++
+          deliver(q, o, q.msgs.shift()!)
+          moved = true
+          break
+        }
+      }
+    }
+  }
+
+  function requeue(m: JobMsg): void {
+    m.req.jobAt = m.queue.i
+    m.queue.msgs.unshift(m)
+    pump(m.queue)
+  }
+
+  function deliver(q: Rt, o: Out, m: JobMsg): void {
+    const w = o.to
+    const epoch = w.epoch
+    const d = hopMs(q.kind, w.kind)
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: m.req.id, kind: m.req.kind, shape: 'req' })
+    ag.after(d, () => {
+      // Se o worker caiu no caminho, a vaga reservada já foi zerada: a tarefa volta pra fila.
+      if (w.epoch !== epoch) return requeue(m)
+      m.req.jobAt = w.i
+      w.jobs.add(m)
+      w.stats.received++
+      const settle = (r: Reply): void => {
+        if (w.epoch !== epoch || !w.jobs.has(m)) return
+        w.jobs.delete(m)
+        w.busy--
+        if (r.ok) {
+          m.req.jobDone = ag.now
+          w.stats.done++
+          hops.push({ wire: o.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: m.req.id, kind: m.req.kind, shape: 'ok' })
+          const idle = q.out.every((x) => x.to.kind !== 'worker' || x.to.busy === 0)
+          if (!q.msgs.length && idle && noted.has(`backlog:${q.i}`)) once(`drained:${q.i}`, 'good', { code: 'drained', node: q.i })
+        } else if (++m.attempts >= TIMING.attempts) {
+          m.req.jobFail = r.reason
+          m.req.jobAt = r.at
+          w.stats.rejected++
+        } else {
+          ag.after(TIMING.retry, () => requeue(m))
+        }
+        pump(q)
+      }
+      ag.after(w.spec.jobMs, () => {
+        if (w.epoch !== epoch || !w.jobs.has(m)) return
+        // A tarefa só termina quando o resultado é gravado no banco.
+        const primary = pickPrimary(w)
+        if (!primary) return settle(noData(w))
+        call(w, primary, 'write', m.req, settle)
+      })
+    })
+  }
+
+  // ───────────── quedas ─────────────
+
+  function crash(node: Rt): void {
+    if (!node.up) return
+    node.up = false
+    const epoch = ++node.epoch
+    fx.push({ t: ag.now, node: node.i, type: 'crash' })
+    emit('bad', { code: 'crash', node: node.i })
+    const dropped = [...node.active, ...node.waiting.map((w) => w.ctx)]
+    node.active.clear()
+    node.waiting = []
+    node.busy = 0
+    node.store.clear()
+    node.stats.lost += dropped.length
+    for (const ctx of dropped) {
+      ctx.dead = true
+      reply(ctx, { ok: false, reason: 'down', at: node.i })
+    }
+    const orphans = [...node.jobs]
+    node.jobs.clear()
+    for (const m of orphans) requeue(m)
+
+    ag.after(TIMING.detect, () => {
+      if (node.epoch !== epoch) return
+      node.visibleUp = false
+      const by = node.inn.filter((p) => p.kind !== 'client' && p.kind !== 'db').map((p) => p.i)
+      if (by.length) emit('info', { code: 'detected', node: node.i, by })
+    })
+    if (node.kind === 'db') {
+      const heir = node.out.map((o) => o.to).find((r) => r.kind === 'replica' && r.up)
+      if (heir) {
+        ag.after(TIMING.failover, () => {
+          if (node.up || !heir.up) return
+          heir.promoted = true
+          emit('good', { code: 'promoted', node: heir.i, from: node.i })
+        })
+      }
+    }
+  }
+
+  function recover(node: Rt): void {
+    if (node.up) return
+    node.up = true
+    const epoch = ++node.epoch
+    fx.push({ t: ag.now, node: node.i, type: 'recover' })
+    emit('good', { code: 'recover', node: node.i })
+    ag.after(TIMING.detect, () => {
+      if (node.epoch === epoch) node.visibleUp = true
+    })
+    if (node.kind === 'worker') for (const p of node.inn) if (p.kind === 'queue') pump(p)
+  }
+
+  function resolve(target: CrashTarget): Rt | undefined {
+    if ('id' in target) return byId.get(target.id)
+    const c = rts.filter((r) => r.kind === target.kind && r.up)
+    if (!c.length) return undefined
+    if (target.pick === 'first') return c[0]
+    return c.reduce((a, b) => (b.stats.received > a.stats.received ? b : a))
+  }
+
+  // ───────────── usuários ─────────────
+
+  function settle(req: ReqRec, r: Reply): void {
+    req.t1 = ag.now
+    if (r.ok) {
+      req.ok = true
+      once('first-ok', 'good', { code: 'first-ok' })
+    } else {
+      req.reason = r.reason
+      req.at = r.at
+    }
+  }
+
+  function fire(a: Arrival): void {
+    const client = byId.get(a.client)
+    if (!client) return
+    const req: ReqRec = { id: reqs.length, kind: a.kind, client: client.i, key: a.key, t0: ag.now, t1: -1, ok: false, where: client.i }
+    reqs.push(req)
+    client.stats.received++
+    const entry = client.out[0]
+    if (!entry) return settle(req, fail(client, 'no-entry'))
+    ag.after(TIMING.patience, () => {
+      if (req.t1 >= 0) return
+      fx.push({ t: ag.now, node: client.i, type: 'timeout' })
+      once(`fail:timeout:${req.where}`, 'bad', { code: 'fail', reason: 'timeout', node: req.where })
+      settle(req, { ok: false, reason: 'timeout', at: req.where })
+    })
+    call(client, entry, 'req', req, (r) => {
+      if (req.t1 < 0) settle(req, r)
+    })
+  }
+
+  // ───────────── amostragem ─────────────
+
+  const count = Math.floor(end / TIMING.sample) + 1
+  const frames: Frames = {
+    dt: TIMING.sample,
+    count,
+    n,
+    busy: new Uint16Array(count * n),
+    queue: new Uint16Array(count * n),
+    up: new Uint8Array(count * n),
+    aux: new Float32Array(count * n),
+  }
+
+  function sample(f: number): void {
+    for (const r of rts) {
+      const k = f * n + r.i
+      frames.busy[k] = r.busy
+      frames.queue[k] = r.kind === 'queue' ? r.msgs.length : r.waiting.length
+      frames.up[k] = r.up ? 1 : 0
+      const looked = r.stats.hits + r.stats.misses
+      frames.aux[k] = r.kind === 'replica' ? (r.promoted ? 1 : 0) : looked ? r.stats.hits / looked : -1
+    }
+  }
+
+  // ───────────── roteiro do ensaio ─────────────
+
+  level.phases.forEach((p, index) => {
+    ag.at(p.from * 1000, () => emit(p.tone === 'calm' ? 'info' : 'warn', { code: 'phase', index }))
+  })
+  for (const ev of level.events) {
+    ag.at(ev.at * 1000, () => {
+      const target = resolve(ev.target)
+      if (!target) return
+      crash(target)
+      if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1000, () => recover(target))
+    })
+  }
+  ag.at(trafficEnd, () => emit('info', { code: 'traffic-end' }))
+  for (const a of arrivals(level)) ag.at(a.t, () => fire(a))
+  // Amostra depois de processar o que acontece naquele mesmo instante.
+  for (let f = 0; f < count; f++) ag.at(f * TIMING.sample, () => ag.after(0, () => sample(f)))
+
+  ag.run(end)
+
+  for (const req of reqs) {
+    if (req.t1 < 0) settle(req, { ok: false, reason: 'timeout', at: req.where })
+    if (req.kind === 'job' && req.ok && req.jobDone == null && !req.jobFail) req.jobFail = 'job-stuck'
+  }
+
+  let maxHop = 0
+  let quiet = trafficEnd
+  for (const h of hops) {
+    if (h.t1 - h.t0 > maxHop) maxHop = h.t1 - h.t0
+    if (h.t1 > quiet) quiet = h.t1
+  }
+  for (const req of reqs) if (req.t1 > quiet) quiet = req.t1
+  quiet = Math.min(quiet, end)
+
+  return { end, trafficEnd, quiet, hops, maxHop, fx, events, reqs, stats: rts.map((r) => r.stats), frames }
+}

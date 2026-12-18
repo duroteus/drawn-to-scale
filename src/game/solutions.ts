@@ -1,0 +1,152 @@
+import { addPiece, addWire, canAdd, resizePiece } from '../engine/design.ts'
+import type { Design, Level, PieceKind, Size } from '../engine/types.ts'
+import { SHEETS } from './levels.ts'
+
+/**
+ * Soluções de referência, usadas só pelos testes: provam que toda prancha tem saída
+ * respeitando as peças disponíveis e o orçamento. Não entram no jogo.
+ */
+export class Draft {
+  design: Design
+  level: Level
+
+  constructor(level: Level) {
+    this.level = level
+    this.design = structuredClone(level.preset)
+  }
+
+  add(kind: PieceKind, x: number, y: number): string {
+    if (!canAdd(this.design, this.level, kind)) throw new Error(`prancha ${this.level.id}: não há mais ${kind} disponível`)
+    const { design, id } = addPiece(this.design, kind, x, y)
+    this.design = design
+    return id
+  }
+
+  wire(a: string, b: string): this {
+    if (this.design.wires.some((w) => (w.from === a && w.to === b) || (w.from === b && w.to === a))) return this
+    const { design, verdict } = addWire(this.design, a, b)
+    if (!verdict.ok) throw new Error(`prancha ${this.level.id}: ${a} × ${b}: ${verdict.why.code}`)
+    this.design = design
+    return this
+  }
+
+  resize(id: string, size: Size): this {
+    if (!this.level.resize) throw new Error(`prancha ${this.level.id}: não dá pra trocar o tamanho das máquinas`)
+    const next = resizePiece(this.design, id, size)
+    if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pro tamanho ${size}`)
+    this.design = next
+    return this
+  }
+
+  ids(kind: PieceKind): string[] {
+    return this.design.nodes.filter((n) => n.kind === kind).map((n) => n.id)
+  }
+}
+
+const USERS = 'client-1'
+
+export const SOLUTIONS: Record<string, (d: Draft) => void> = {
+  'no-ar': (d) => {
+    const server = d.add('server', 480, 300)
+    const db = d.add('db', 920, 300)
+    d.wire(USERS, server).wire(server, db)
+  },
+  'maquina-maior': (d) => {
+    d.resize('server-1', 2)
+  },
+  'saiu-no-jornal': (d) => {
+    const lb = d.add('lb', 260, 300)
+    for (const y of [60, 180, 420]) d.add('server', 480, y)
+    d.wire(USERS, lb)
+    for (const s of d.ids('server')) d.wire(lb, s).wire(s, 'db-1')
+    // Os servidores cresceram na horizontal; o banco, que guarda os dados, cresce na vertical.
+    d.resize('db-1', 2)
+  },
+  'pane-as-seis': (d) => {
+    const s = d.add('server', 480, 500)
+    d.wire('lb-1', s).wire(s, 'db-1')
+  },
+  cardapio: (d) => {
+    const cache = d.add('cache', 700, 20)
+    for (const s of d.ids('server')) d.wire(s, cache)
+  },
+  'nota-fiscal': (d) => {
+    const queue = d.add('queue', 700, 440)
+    const w1 = d.add('worker', 920, 380)
+    const w2 = d.add('worker', 920, 500)
+    for (const s of d.ids('server')) d.wire(s, queue)
+    d.wire(queue, w1).wire(queue, w2).wire(w1, 'db-1').wire(w2, 'db-1')
+  },
+  'foto-de-pao': (d) => {
+    const cdn = d.add('cdn', 180, 180)
+    d.wire(USERS, cdn).wire(cdn, 'lb-1')
+  },
+  'banco-tropecou': (d) => {
+    const replica = d.add('replica', 920, 400)
+    d.wire('db-1', replica)
+    for (const s of d.ids('server')) d.wire(s, replica)
+  },
+  'dia-das-maes': (d) => capstone(d, {}),
+  'encurtador-1': (d) => shortener(d, 1),
+  'encurtador-2': (d) => shortener(d, 2),
+  'encurtador-3': (d) => shortener(d, 3),
+}
+
+/**
+ * O encurtador de links até a etapa `step`, como alguém que respondeu cada pergunta na
+ * ordem: balanceador e servidores (1), cache (2), réplica (3).
+ */
+export function shortener(d: Draft, step: number, servers = 3): void {
+  const lb = d.add('lb', 260, 300)
+  for (let i = 0; i < servers; i++) d.add('server', 480, 140 + i * 140)
+  const db = d.add('db', 920, 300)
+  d.wire(USERS, lb)
+  for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
+  if (step >= 2) {
+    const cache = d.add('cache', 700, 40)
+    for (const s of d.ids('server')) d.wire(s, cache)
+  }
+  if (step >= 3) {
+    const replica = d.add('replica', 920, 440)
+    d.wire(db, replica)
+    for (const s of d.ids('server')) d.wire(s, replica)
+  }
+}
+
+export interface CapstoneOptions {
+  cdn?: boolean
+  cache?: boolean
+  queue?: boolean
+  /** Total de servidores, contando o que já vem na prancha. */
+  servers?: number
+  workers?: number
+}
+
+/** A última prancha, com cada peça podendo ser deixada de fora (os testes usam isso). */
+export function capstone(d: Draft, o: CapstoneOptions): void {
+  const lb = d.add('lb', 260, 300)
+  const cdn = o.cdn === false ? null : d.add('cdn', 40, 140)
+  const ys = [200, 400, 500, 100]
+  for (let i = 1; i < (o.servers ?? 4); i++) d.add('server', 480, ys[i - 1])
+  const cache = o.cache === false ? null : d.add('cache', 700, 40)
+  const queue = o.queue === false ? null : d.add('queue', 700, 500)
+  const workers = queue ? [360, 440, 520].slice(0, o.workers ?? 2).map((y) => d.add('worker', 920, y)) : []
+  if (cdn) d.wire(USERS, cdn).wire(cdn, lb)
+  else d.wire(USERS, lb)
+  for (const s of d.ids('server')) {
+    d.wire(lb, s).wire(s, 'db-1')
+    if (cache) d.wire(s, cache)
+    if (queue) d.wire(s, queue)
+  }
+  for (const wk of workers) d.wire(queue!, wk).wire(wk, 'db-1')
+}
+
+export function solve(level: Level): Design {
+  const draft = new Draft(level)
+  SOLUTIONS[level.id](draft)
+  return draft.design
+}
+
+export function solveById(id: string): Design {
+  return solve(SHEETS.find((l) => l.id === id)!)
+}

@@ -1,0 +1,356 @@
+import { describe, expect, it } from 'vitest'
+import { resolveWire } from '../engine/design.ts'
+import { runTest } from '../engine/evaluate.ts'
+import type { Design, Level, SimResult } from '../engine/types.ts'
+import { SHEETS, levelById } from './levels.ts'
+import { Draft, capstone, shortener, solve } from './solutions.ts'
+import type { CapstoneOptions } from './solutions.ts'
+
+/**
+ * Estes testes são a garantia de que o jogo é justo: toda prancha reprova como vem,
+ * tem uma saída dentro das peças e do orçamento, e os atalhos reprovam pelo motivo certo.
+ */
+
+const USERS = 'client-1'
+
+function attempt(id: string, build: (d: Draft) => void): { res: SimResult; design: Design; level: Level } {
+  const level = levelById(id)
+  const draft = new Draft(level)
+  build(draft)
+  return { res: runTest(draft.design, level), design: draft.design, level }
+}
+
+function success(res: SimResult): number {
+  return res.verdict.ok / res.verdict.total
+}
+
+/** Motivo de falha mais frequente e a peça onde aconteceu, como "overload@server A". */
+function topCause(res: SimResult, design: Design): string {
+  const c = res.verdict.causes[0]
+  if (!c) return 'nenhum'
+  const { kind, tag } = design.nodes[c.node]
+  return `${c.reason}@${tag ? `${kind} ${tag}` : kind}`
+}
+
+describe('toda prancha e toda etapa de entrevista', () => {
+  for (const level of SHEETS) {
+    describe(`${level.number}. ${level.id}`, () => {
+      it('reprova do jeito que vem', () => {
+        expect(runTest(level.preset, level).verdict.passed).toBe(false)
+      })
+
+      it('tem uma solução que passa com as peças e o orçamento disponíveis', () => {
+        const design = solve(level)
+        const res = runTest(design, level)
+        expect(res.verdict.checks.filter((c) => !c.pass).map((c) => c.req.type)).toEqual([])
+        expect(res.verdict.passed).toBe(true)
+      })
+
+      it('só liga peças que podem se ligar', () => {
+        const design = solve(level)
+        for (const wire of design.wires) {
+          const rest = { nodes: design.nodes, wires: design.wires.filter((x) => x.id !== wire.id) }
+          const verdict = resolveWire(rest, wire.from, wire.to)
+          expect(verdict.ok).toBe(true)
+          if (verdict.ok) expect([verdict.from, verdict.to]).toEqual([wire.from, wire.to])
+        }
+      })
+
+      it('a solução não depende de sorte no tráfego', () => {
+        const design = solve(level)
+        for (let seed = 1; seed <= 12; seed++) {
+          expect(runTest(design, { ...level, seed }).verdict.passed, `semente ${seed}`).toBe(true)
+        }
+      })
+    })
+  }
+})
+
+/** Só o que falhou no laudo, como "success" ou "budget". */
+function failed(res: SimResult): string[] {
+  return res.verdict.checks.filter((c) => !c.pass).map((c) => c.req.type)
+}
+
+describe('atalhos reprovam pelo motivo certo', () => {
+  it('1: servidor sem banco não tem de onde ler', () => {
+    const { res, design } = attempt('no-ar', (d) => d.wire(USERS, d.add('server', 500, 310)))
+    expect(success(res)).toBe(0)
+    expect(topCause(res, design)).toBe('no-db@server A')
+  })
+
+  it('2: a máquina maior resolve; a maior de todas também, mas não cabe no orçamento', () => {
+    expect(failed(attempt('maquina-maior', (d) => d.resize('server-1', 2)).res)).toEqual([])
+    expect(failed(attempt('maquina-maior', (d) => d.resize('server-1', 4)).res)).toEqual(['budget'])
+  })
+
+  it('2: as duas escalas passam, e nesse tamanho a vertical sai mais barata', () => {
+    const vertical = attempt('maquina-maior', (d) => d.resize('server-1', 2)).res
+    const horizontal = attempt('maquina-maior', (d) => {
+      d.design = { nodes: d.design.nodes, wires: d.design.wires.filter((w) => w.from !== USERS) }
+      const lb = d.add('lb', 260, 300)
+      d.add('server', 480, 140)
+      d.wire(USERS, lb)
+      for (const s of d.ids('server')) d.wire(lb, s).wire(s, 'db-1')
+    }).res
+    expect([vertical.verdict.passed, horizontal.verdict.passed]).toEqual([true, true])
+    expect(vertical.verdict.cost).toBeLessThan(horizontal.verdict.cost)
+  })
+
+  it('2: aumentar o banco não adianta: o gargalo é o servidor', () => {
+    const { res, design } = attempt('maquina-maior', (d) => d.resize('db-1', 2))
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toBe('overload@server A')
+  })
+
+  it('3: nem o maior servidor dá conta sozinho: o banco vira o gargalo', () => {
+    const { res, design } = attempt('saiu-no-jornal', (d) => d.resize('server-1', 4))
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toBe('overload@db')
+  })
+
+  it('3: tudo na vertical aguenta, mas estoura o orçamento', () => {
+    const { res } = attempt('saiu-no-jornal', (d) => d.resize('server-1', 4).resize('db-1', 2))
+    expect(failed(res)).toEqual(['budget'])
+  })
+
+  it('3: com os servidores na horizontal, o gargalo passa pro banco', () => {
+    const { res, design } = attempt('saiu-no-jornal', (d) => {
+      const lb = d.add('lb', 260, 300)
+      for (const y of [60, 180, 420]) d.add('server', 480, y)
+      d.wire(USERS, lb)
+      for (const s of d.ids('server')) d.wire(lb, s).wire(s, 'db-1')
+    })
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toBe('overload@db')
+  })
+
+  it('3: servidores médios em vez de pequenos custam mais pela mesma capacidade', () => {
+    const { res } = attempt('saiu-no-jornal', (d) => {
+      const lb = d.add('lb', 260, 300)
+      d.add('server', 480, 60)
+      d.wire(USERS, lb)
+      for (const s of d.ids('server')) d.wire(lb, s).wire(s, 'db-1').resize(s, 2)
+      d.resize('db-1', 2)
+    })
+    expect(failed(res)).toEqual(['budget'])
+  })
+
+  it('3: balanceador com só dois servidores não dá conta do pico', () => {
+    const { res, design } = attempt('saiu-no-jornal', (d) => {
+      const lb = d.add('lb', 270, 310)
+      d.add('server', 500, 190)
+      d.wire(USERS, lb)
+      for (const s of d.ids('server')) d.wire(lb, s).wire(s, 'db-1')
+    })
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toMatch(/^overload@server /)
+  })
+
+  it('3: servidor novo sem banco responde erro', () => {
+    const { res, design } = attempt('saiu-no-jornal', (d) => {
+      const lb = d.add('lb', 270, 310)
+      d.add('server', 500, 190)
+      d.add('server', 500, 430)
+      d.wire(USERS, lb)
+      for (const s of d.ids('server')) d.wire(lb, s)
+    })
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toMatch(/^no-db@server /)
+  })
+
+  it('4: sem servidor de folga, a queda derruba o que sobrou', () => {
+    const level = levelById('pane-as-seis')
+    const res = runTest(level.preset, level)
+    expect(topCause(res, level.preset)).toBe('overload@server B')
+  })
+
+  it('4: aumentar um servidor em vez de pôr outro não é folga: a máquina grande é a que cai', () => {
+    for (const big of ['server-1', 'server-2']) {
+      const { res, design } = attempt('pane-as-seis', (d) => d.resize(big, 2))
+      expect(failed(res), big).toEqual(['success'])
+      const crash = res.events.find((e) => e.code === 'crash')
+      expect(crash && 'node' in crash && design.nodes[crash.node].id, big).toBe(big)
+    }
+  })
+
+  it('5: o gargalo sem cache é o banco, e mais servidores não resolvem', () => {
+    const level = levelById('cardapio')
+    expect(topCause(runTest(level.preset, level), level.preset)).toBe('overload@db')
+    const more = new Draft({ ...level, requirements: level.requirements.filter((r) => r.type !== 'budget') })
+    for (const y of [10, 610]) {
+      const s = more.add('server', 500, y)
+      more.wire('lb-1', s).wire(s, 'db-1')
+    }
+    const res = runTest(more.design, more.level)
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, more.design)).toBe('overload@db')
+  })
+
+  it('5: um banco maior aguentaria, mas não cabe no orçamento', () => {
+    expect(failed(attempt('cardapio', (d) => d.resize('db-1', 2)).res)).toEqual(['budget'])
+  })
+
+  it('5: cache ligado em um servidor só não basta', () => {
+    const { res } = attempt('cardapio', (d) => d.wire('server-1', d.add('cache', 760, 60)))
+    expect(res.verdict.passed).toBe(false)
+  })
+
+  it('6: um servidor maior não segura a rajada de notas, e dois não cabem no orçamento', () => {
+    expect(failed(attempt('nota-fiscal', (d) => d.resize('server-1', 2)).res)).toEqual(['success'])
+    expect(failed(attempt('nota-fiscal', (d) => d.resize('server-1', 2).resize('server-2', 2)).res)).toEqual(['budget'])
+  })
+
+  it('6: um worker só não termina as notas a tempo', () => {
+    const { res, design } = attempt('nota-fiscal', (d) => {
+      const q = d.add('queue', 740, 480)
+      const wk = d.add('worker', 960, 420)
+      for (const s of d.ids('server')) d.wire(s, q)
+      d.wire(q, wk).wire(wk, 'db-1')
+    })
+    expect(success(res)).toBe(1)
+    expect(res.verdict.passed).toBe(false)
+    expect(res.verdict.causes[0].job).toBe(true)
+    expect(topCause(res, design)).toMatch(/^job-stuck@/)
+  })
+
+  it('6: worker sem banco não consegue gravar o resultado', () => {
+    const { res, design } = attempt('nota-fiscal', (d) => {
+      const q = d.add('queue', 740, 480)
+      for (const s of d.ids('server')) d.wire(s, q)
+      for (const y of [400, 480]) d.wire(q, d.add('worker', 960, y))
+    })
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toMatch(/^worker-no-db@worker /)
+  })
+
+  it('6: fila sem worker só acumula', () => {
+    const { res, design } = attempt('nota-fiscal', (d) => {
+      const q = d.add('queue', 740, 480)
+      for (const s of d.ids('server')) d.wire(s, q)
+    })
+    expect(topCause(res, design)).toBe('job-stuck@queue')
+  })
+
+  it('7: servidor maior no lugar da CDN não cabe no orçamento', () => {
+    expect(failed(attempt('foto-de-pao', (d) => d.resize('server-1', 2)).res)).toContain('budget')
+  })
+
+  it('7: CDN sem origem não tem de onde buscar', () => {
+    const { res, design } = attempt('foto-de-pao', (d) => d.wire(USERS, d.add('cdn', 190, 160)))
+    expect(success(res)).toBe(0)
+    expect(topCause(res, design)).toBe('cdn-no-origin@cdn')
+  })
+
+  it('8: réplica sem replicação não tem os dados', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => {
+      const r = d.add('replica', 960, 420)
+      for (const s of d.ids('server')) d.wire(s, r)
+    })
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toBe('replica-empty@replica')
+  })
+
+  it('8: servidor que não conhece a réplica fica sem banco', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => {
+      const r = d.add('replica', 960, 420)
+      d.wire('db-1', r).wire('server-1', r).wire('server-2', r)
+    })
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toBe('db-down@server C')
+  })
+
+  describe('9: cada peça do projeto completo faz falta', () => {
+    const cases: [string, CapstoneOptions, string[]][] = [
+      ['sem CDN', { cdn: false }, []],
+      ['sem cache', { cache: false }, []],
+      ['sem fila', { queue: false }, []],
+      ['sem servidor de folga', { servers: 3 }, []],
+      ['com um worker só', { workers: 1 }, []],
+      // Máquina maior no lugar de uma peça que falta também não serve.
+      ['sem fila, com um servidor médio', { queue: false }, ['server-1']],
+      ['sem fila, com outro servidor médio', { queue: false }, ['server-2']],
+      ['sem servidor de folga, com um servidor médio', { servers: 3 }, ['server-1']],
+    ]
+    for (const [name, options, bigger] of cases) {
+      it(name, () => {
+        const { res } = attempt('dia-das-maes', (d) => {
+          capstone(d, options)
+          for (const id of bigger) d.resize(id, 2)
+        })
+        expect(res.verdict.passed).toBe(false)
+      })
+    }
+  })
+})
+
+describe('entrevista: encurtador de links', () => {
+  it('1: um servidor só não aguenta', () => {
+    const { res, design } = attempt('encurtador-1', (d) => {
+      const s = d.add('server', 480, 300)
+      d.wire(USERS, s).wire(s, d.add('db', 920, 300))
+    })
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toBe('overload@server A')
+  })
+
+  it('2: sem cache, o link viral lota os servidores, e mais máquina não cabe no orçamento', () => {
+    expect(failed(attempt('encurtador-2', (d) => shortener(d, 1)).res)).toEqual(['success'])
+    expect(failed(attempt('encurtador-2', (d) => (shortener(d, 1, 5), d.resize('db-1', 2))).res)).toEqual(['budget'])
+  })
+
+  it('2: o cache não dispensa servidores: com dois, lota', () => {
+    expect(failed(attempt('encurtador-2', (d) => shortener(d, 2, 2)).res)).toEqual(['success'])
+  })
+
+  it('3: sem réplica, só o cache responde, e as gravações param', () => {
+    const { res } = attempt('encurtador-3', (d) => shortener(d, 2))
+    expect(failed(res)).toEqual(['success', 'success'])
+  })
+
+  it('3: réplica que não recebe cópia do banco não tem os dados', () => {
+    const { res, design } = attempt('encurtador-3', (d) => {
+      shortener(d, 2)
+      const r = d.add('replica', 920, 440)
+      for (const s of d.ids('server')) d.wire(s, r)
+    })
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toBe('replica-empty@replica')
+  })
+
+  it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
+    const one = solve(levelById('encurtador-1'))
+    const two = solve(levelById('encurtador-2'))
+    for (const node of one.nodes) expect(two.nodes.map((n) => n.id)).toContain(node.id)
+  })
+})
+
+describe('o que o ensaio narra', () => {
+  it('4: conta a queda e o momento em que o balanceador percebe', () => {
+    const level = levelById('pane-as-seis')
+    const res = runTest(solve(level), level)
+    const crash = res.events.find((e) => e.code === 'crash')
+    const detected = res.events.find((e) => e.code === 'detected')
+    expect(crash?.t).toBe(10_000)
+    expect(detected?.t).toBe(11_000)
+  })
+
+  it('5: avisa quando o cache esquenta', () => {
+    const level = levelById('cardapio')
+    const res = runTest(solve(level), level)
+    expect(res.events.some((e) => e.code === 'cache-warm')).toBe(true)
+  })
+
+  it('6: mostra a fila enchendo e depois zerando', () => {
+    const level = levelById('nota-fiscal')
+    const res = runTest(solve(level), level)
+    const codes = res.events.map((e) => e.code)
+    expect(codes.indexOf('backlog')).toBeGreaterThan(-1)
+    expect(codes.indexOf('drained')).toBeGreaterThan(codes.indexOf('backlog'))
+  })
+
+  it('8: a réplica assume depois da queda do principal', () => {
+    const level = levelById('banco-tropecou')
+    const res = runTest(solve(level), level)
+    expect(res.events.find((e) => e.code === 'promoted')?.t).toBe(14_500)
+  })
+})

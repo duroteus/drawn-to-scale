@@ -1,0 +1,176 @@
+# Drawn to Scale
+
+Um jogo de projeto de sistemas que roda inteiro no navegador. Cada fase (uma _prancha_) traz um pedido do cliente, um conjunto de peças e um ensaio de carga. Você monta a arquitetura ligando as peças, roda o ensaio, vê os pedidos percorrendo o desenho e recebe um laudo dizendo onde quebrou.
+
+![Um ensaio em andamento: o servidor único lotou e começou a recusar pedidos](docs/ensaio.jpg)
+
+Quando o projeto reprova, o revisor marca a lápis vermelho a peça onde os pedidos se perderam. As anotações ficam no desenho enquanto você conserta.
+
+![O laudo: carimbo de reprovado e a peça que recusou pedidos circulada em vermelho](docs/laudo.jpg)
+
+## Rodar
+
+```bash
+npm install
+npm run dev      # abre em http://localhost:5173
+npm test         # testes do motor e das pranchas
+npm run build    # gera o site estático em dist/
+```
+
+Não tem servidor nem banco: é um site estático. O progresso e os desenhos ficam no `localStorage` do navegador (chave `prancheta:v1`).
+
+## Placar (opcional)
+
+Quem entra com GitHub ou Google vai pro placar: cada prancha tem o seu (ganha quem passa gastando menos; no empate, quem responde mais rápido), e há um ranking geral (100 pontos por prancha resolvida, e até mais 100 por gastar o menos possível). Sem entrar, o jogo é o mesmo, só não aparece no placar. E num build sem as chaves do Supabase, o placar simplesmente não existe.
+
+**Como a nota é conferida.** O navegador nunca manda nota: manda só o desenho. A função `submit` (`supabase/functions/submit`) roda o ensaio de novo, com o mesmo motor do jogo, e grava a nota que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um placar inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. O banco não aceita escrita de ninguém além da função. O desenho de outra pessoa só abre pra quem já resolveu a mesma prancha.
+
+A nota (`src/game/score.ts`) é empacotada pra função com `npm run build:score`: rode de novo sempre que mudar o motor ou as pranchas.
+
+### Rodar localmente
+
+Precisa do Docker.
+
+```bash
+npm run db:start   # empacota a nota e sobe o Supabase local (portas 643xx)
+npm run dev        # o jogo lê .env.development.local e liga o placar
+npm run db:stop
+```
+
+O `.env.development.local` aponta pro Supabase local (só no `npm run dev`; o build de produção não lê esse arquivo), com as chaves públicas de demonstração (as mesmas em toda máquina). O painel local fica em http://127.0.0.1:64323. O login com GitHub e Google não funciona localmente sem credenciais próprias; pra testar a função, crie um usuário com e-mail e senha pelo painel.
+
+### Pôr no ar
+
+1. Crie um projeto em supabase.com e ligue este código a ele: `npx supabase login` e `npx supabase link --project-ref <ref>`.
+2. Mande as tabelas: `npx supabase db push --remote`.
+3. Mande a função: `npm run build:score && npx supabase functions deploy submit`.
+4. No painel do projeto, em Authentication:
+   - **Providers**: ligue GitHub e Google. Cada um pede um app OAuth criado no GitHub e no Google Cloud, com o endereço de retorno `https://<ref>.supabase.co/auth/v1/callback`.
+   - **URL Configuration**: o endereço do site no ar como Site URL, e o mesmo em Redirect URLs.
+5. No serviço que hospeda o site, configure `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` (a chave publishable do projeto, nunca a secret) e gere o build de novo.
+
+## Apoie o projeto
+
+No índice de pranchas e no fim do jogo aparece um convite discreto pra doar. Ele só existe se o build tiver as variáveis:
+
+- `VITE_DONATE_PIX`: o "Pix copia e cola" gerado no app do banco (de chave aleatória e sem valor fixo). O jogo desenha o QR code a partir dele; no celular, mostra o botão de copiar o código. Também aceita só a chave.
+- `VITE_DONATE_URL`: uma página de doação pra quem está fora do Brasil (Ko-fi, Buy Me a Coffee…).
+
+Configure as duas no serviço que hospeda o site. Localmente, o Pix já está no `.env.development.local`.
+
+## Idiomas
+
+O jogo existe em português e em inglês, e abre sozinho no idioma certo:
+
+1. `?lang=en` ou `?lang=pt` no endereço manda mais que tudo. Serve pra mandar um link já num idioma.
+2. Depois vale o que a pessoa escolheu na chave **PT / EN** do carimbo, que fica guardado no navegador (chave `prancheta:lang`).
+3. Sem nenhum dos dois, é automático: **português pra quem está no Brasil, inglês pro resto do mundo.**
+
+"Estar no Brasil" sai do fuso horário do aparelho (`America/Sao_Paulo`, `America/Manaus` e os outros fusos brasileiros). Como o jogo é só arquivo estático, não há servidor pra olhar o IP, e o fuso responde a mesma pergunta sem mandar dado nenhum pra fora. Duas consequências práticas:
+
+- Pra ver a versão em inglês daqui do Brasil, use `?lang=en` ou a chave PT / EN. VPN não muda o fuso do aparelho, então não muda o idioma.
+- Navegador que esconde o fuso (informa sempre UTC) cai no idioma do próprio navegador: `pt-BR` abre em português, o resto em inglês.
+
+Se um dia o site for servido por uma plataforma que informa o país do visitante (Vercel, Cloudflare), dá pra trocar o fuso por esse dado em `src/i18n/locale.ts` sem mexer em mais nada.
+
+Os textos ficam em `src/i18n/`, um arquivo por idioma (`pt.ts`, `en.ts`), os dois no formato de `Messages` (`types.ts`). O motor não tem texto nenhum: ele devolve códigos e números, e cada idioma monta a frase do jeito dele, com o gênero, o plural e o artigo certos. Pra acrescentar um idioma, crie o arquivo dele, registre em `src/i18n/index.ts` e em `LOCALES` (`detect.ts`). O compilador acusa o texto que faltar, e `npm test` confere o resto (lista com tamanho diferente, texto esquecido sem traduzir, frase quebrada com os dados de um ensaio de verdade).
+
+## Como se joga
+
+1. Leia o pedido e os requisitos na coluna da esquerda.
+2. Clique numa peça da lista pra acrescentar à folha, ou arraste até onde quiser.
+3. Ligue duas peças puxando da bolinha na borda de uma até a outra. O sentido certo do fio sai sozinho, e se as peças não se ligam o jogo explica por quê.
+4. A partir da prancha 2, servidor, banco e réplica têm tamanho de máquina (P, M, G). Selecione a peça e escolha o tamanho na coluna da esquerda: cada degrau dobra as vagas, mas o preço sobe mais rápido que isso.
+5. Rode o ensaio. Dá pra pausar, mudar a velocidade, pular de evento em evento e arrastar a linha do tempo.
+6. No fim sai o laudo. Aprovou, abre a próxima prancha. Fechou a última de um nível, sobe pro seguinte.
+
+Atalhos: `Ctrl/⌘+Z` desfaz, `Ctrl/⌘+Shift+Z` refaz, `Delete` tira a peça ou o fio selecionado, setas movem a peça em foco, `+` e `−` trocam o tamanho da máquina selecionada. No ensaio: espaço pausa, setas pulam entre eventos, `Esc` volta ao desenho.
+
+## As pranchas
+
+São nove, em quatro níveis. Cada nível traz peças novas, e só abre depois do anterior.
+
+| Nível | Nº | Prancha | O que ensina |
+| --- | --- | --- | --- |
+| Tutorial | 1 | No ar | As três camadas: quem pede, servidor, banco |
+| | 2 | Máquina maior | Escala vertical: trocar por uma máquina maior, e o preço disso |
+| Júnior | 3 | Saiu no jornal | Escala horizontal com balanceador; o banco cresce na vertical |
+| | 4 | Pane às seis | Folga pra perder um servidor (N+1); máquina grande não é redundância |
+| Pleno | 5 | Cardápio na ponta da língua | Cache na frente do banco (mais barato que um banco maior) |
+| | 6 | Nota fiscal | Fila e workers pra trabalho lento |
+| | 7 | Foto de pão em 4K | CDN pra arquivo estático |
+| Sênior | 8 | O banco tropeçou | Réplica e failover |
+| | 9 | Dia das Mães | Tudo junto, com orçamento justo |
+
+Os tamanhos de máquina custam: servidor R$ 100 / 220 / 500, banco R$ 200 / 440 / 1.000, réplica R$ 160 / 350 / 800 (`SIZE_COSTS` em `src/engine/pieces.ts`). O balanceador manda pra cada servidor na proporção do tamanho dele.
+
+![A última prancha resolvida, no meio do ensaio](docs/completo.jpg)
+
+## Entrevistas
+
+Casos clássicos de entrevista de projeto de sistemas, em etapas. Ficam no índice de pranchas, numa seção própria, e estão sempre abertos (o recomendado é jogar depois do nível pleno).
+
+Cada caso segue o roteiro de uma entrevista: o enunciado com os números, **as contas** (estimar pedidos por segundo e espaço antes de desenhar; o jogo confere se ficou na ordem de grandeza certa), o desenho e as **perguntas de seguimento**. As etapas dividem o mesmo desenho: a resposta de uma é o começo da próxima. Toda peça está liberada, como num quadro branco, e quem aperta é o orçamento. No ensaio, cada pedido vale 50 de verdade (`INTERVIEW_SCALE`).
+
+| Caso | Etapas |
+| --- | --- |
+| Encurtador de links | O básico (balanceador e servidores sem estado) · Um link viralizou (cache e chave quente) · O banco caiu (réplica e failover) |
+
+Pra criar um caso: as etapas em `CASES` e as contas em `ESTIMATES` (`src/game/levels.ts`), os textos em `levels` e `cases` dos dois idiomas, e a solução de referência de cada etapa em `src/game/solutions.ts`. Cada sistema dá o nome dele aos pedidos (no encurtador, "acesso" e "link novo"), e a narração e o laudo usam esse nome.
+
+## Como está organizado
+
+```
+src/
+  engine/     o motor, sem React nem navegador (roda em Node, é o que os testes usam)
+    pieces.ts     números de cada peça e quem pode chamar quem
+    simulate.ts   simulação por eventos discretos de um ensaio inteiro
+    evaluate.ts   mede os requisitos e agrupa as causas das falhas
+    design.ts     regras de edição do desenho (ligar, mover, marcar, validar)
+  game/       o conteúdo, sem texto
+    levels.ts     as pranchas, como dados
+    solutions.ts  soluções de referência (só os testes usam)
+    catalog.ts    onde cada peça pousa na folha e em que ordem aparece na lista
+  online/     login e placar (Supabase); desligado quando o build não tem as chaves
+  i18n/       tudo que o jogo diz, em cada idioma
+    detect.ts     a regra de qual idioma abrir
+    locale.ts     o idioma em uso e a troca pela chave PT / EN
+    types.ts      o formato que todo idioma tem que entregar
+    pt.ts, en.ts  os textos: interface, pranchas, narração do ensaio, laudo
+  state/      estado do jogo e relógio da reprodução, fora do React
+  ui/         os componentes e o desenho dos pedidos em canvas
+  styles/     o CSS
+```
+
+A ideia central: `simulate()` calcula o ensaio inteiro de uma vez e devolve um registro (cada trecho de viagem de cada pedido, o estado das peças a cada 100 ms, os eventos narrados). A interface só reproduz esse registro. Por isso dá pra voltar no tempo e acelerar sem recalcular nada, e por isso os testes conseguem provar que cada prancha tem solução sem abrir um navegador.
+
+## Protótipo de design
+
+Em `design/` há uma proposta de visual novo: miniaturas de maquete no lugar das caixas, movimento ao pegar e soltar peças, a folha pousada na mesa. Ela reaproveita o motor, o estado e os textos do jogo (nos dois idiomas) e troca só a camada visual, então dá pra jogar de verdade nela. O visual do jogo em `src/` continua o de antes até a proposta ser aprovada.
+
+- `design/prototype.html`: o protótipo pronto, num arquivo só. Abre com dois cliques.
+- `design/amostra.html`: uma página curta com a identidade, as miniaturas e os movimentos principais.
+- `npm run design:dev`: o protótipo com recarga automática, pra ajustar.
+- `npm run design`: reconstrói o `prototype.html`.
+- Com `?arte` no endereço, mostra a folha de contato com todas as miniaturas.
+
+![O design proposto, com a última prancha no meio do ensaio](design/novo-completo.jpg)
+
+## Criar uma prancha
+
+1. Acrescente o `id` em `LEVEL_IDS` e um item em `LEVELS` (`src/game/levels.ts`): o nível (`tier`), o desenho inicial, o tráfego, o que quebra no meio, os requisitos, as peças disponíveis e se dá pra trocar o tamanho das máquinas (`resize`).
+2. Escreva os textos dela em `src/i18n/pt.ts` e `src/i18n/en.ts`, dentro de `levels`: título, briefing, um rótulo pra cada fase do roteiro, três dicas e a lição. O compilador reclama enquanto faltar em algum idioma.
+3. Escreva a solução de referência em `src/game/solutions.ts`.
+4. Rode `npm test`. Os testes de `levels.test.ts` conferem, pra toda prancha, que o desenho inicial reprova, que a solução passa dentro do estoque e do orçamento e que ela não depende de sorte no tráfego.
+
+Os textos das pranchas citam os números das peças direto de `SPECS`, pra não ficarem diferentes do que o motor simula.
+
+## Criar uma peça
+
+1. Números em `SPECS` e ligações permitidas em `CAN_CALL` (`src/engine/pieces.ts`).
+2. O comportamento dela ao receber uma chamada, em `simulate.ts`.
+3. Nome, descrição e as frases de falha dela em `src/i18n/pt.ts` e `en.ts`; lugar na folha em `src/game/catalog.ts`; símbolo em `src/ui/Symbol.tsx`.
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).

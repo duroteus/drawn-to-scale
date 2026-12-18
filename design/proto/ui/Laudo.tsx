@@ -1,0 +1,83 @@
+import { useT, wordsOf } from '../../../src/i18n/index.ts'
+import { Support } from '../../../src/ui/Support.tsx'
+import { LevelStatus } from '../../../src/ui/Online.tsx'
+import { replay } from '../../../src/state/clock.ts'
+import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../../../src/state/game.ts'
+import { useStore } from '../../../src/state/store.ts'
+import { Hero } from './art.tsx'
+
+/**
+ * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
+ * `compact` é a versão que fica na coluna enquanto o jogador volta a desenhar.
+ */
+export function Laudo({ compact = false }: { compact?: boolean }) {
+  const result = useStore(game, (s) => s.result)
+  const design = useStore(game, (s) => s.resultDesign)
+  const level = useStore(game, levelOf)
+  const next = useStore(game, nextLevel)
+  const t = useT()
+  if (!result || !design) return null
+
+  const { verdict } = result
+  const causes = verdict.causes.slice(0, 4)
+  const lost = verdict.total - verdict.ok
+  // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
+  const idle = design.nodes.filter((n, i) => n.kind !== 'client' && result.stats[i].received === 0)
+
+  return (
+    <section className="laudo" aria-labelledby="laudo-title">
+      <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
+      {causes.length === 0 ? (
+        <p>{t.report.allServed(verdict.total)}</p>
+      ) : (
+        <p>{lost > 0 ? t.report.lost(lost, verdict.total) : t.report.unfinished}</p>
+      )}
+      {(causes.length > 0 || idle.length > 0) && (
+        <ul className="laudo__causes pencil">
+          {causes.map((c, i) => (
+            <li key={i}>{t.cause(c, design, wordsOf(t, level).requests)}</li>
+          ))}
+          {idle.length > 0 && <li>{t.idle(idle)}</li>}
+        </ul>
+      )}
+
+      {!compact && verdict.passed && (
+        <div className="lesson">
+          <h3>{t.levels[level.id].lesson.title}</h3>
+          <p>{t.levels[level.id].lesson.body}</p>
+        </div>
+      )}
+
+      {!compact && verdict.passed && level.kind === 'project' && next?.kind === 'project' && next.tier !== level.tier && (
+        <p className="laudo__promo">{t.report.promoted(level.tier, next.tier)}</p>
+      )}
+      {!compact && verdict.passed && level.kind === 'case' && !next && <p className="laudo__promo">{t.report.caseDone}</p>}
+
+      {!compact && verdict.passed && <LevelStatus levelId={level.id} />}
+      {/* No fim do jogo (última prancha ou entrevista concluída), o convite pra apoiar. */}
+      {!compact && verdict.passed && !next && <Support />}
+
+      {!compact && (
+        <div className="laudo__actions">
+          {verdict.passed && next && (
+            <button type="button" className="btn btn--main pressable" onClick={() => openSheet(next.id)}>
+              {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
+            </button>
+          )}
+          {verdict.passed && !next && level.kind === 'project' && (
+            <div className="laudo__end">
+              <Hero width={210} />
+              <p>{t.report.end}</p>
+            </div>
+          )}
+          <button type="button" className={`btn pressable ${verdict.passed ? 'btn--quiet' : 'btn--main'}`} onClick={backToDrawing}>
+            {t.bench.back}
+          </button>
+          <button type="button" className="btn btn--quiet pressable" onClick={replay}>
+            {t.bench.again}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}

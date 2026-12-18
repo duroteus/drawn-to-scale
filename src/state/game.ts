@@ -1,0 +1,509 @@
+import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, stepSize } from '../engine/design.ts'
+import { runTest } from '../engine/evaluate.ts'
+import { canResize, sizeOf } from '../engine/pieces.ts'
+import type { Design, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
+import { HOME } from '../game/catalog.ts'
+import { CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
+import type { GameLevel } from '../game/levels.ts'
+import type { Measure, Notice } from '../i18n/types.ts'
+import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
+import { onSignIn, submit } from '../online/online.ts'
+import { createStore } from './store.ts'
+
+export type Selection = { type: 'piece'; id: string } | { type: 'wire'; id: string }
+
+/**
+ * Uma tentativa de ensaio, pra tabela de revisões da prancha. Guarda o número medido,
+ * não a frase: quem escreve "96,9% atendidos" é o idioma em uso na hora de mostrar.
+ */
+export interface Revision {
+  n: number
+  passed: boolean
+  /** O requisito principal e quanto ele mediu. Falta nas revisões guardadas por versões antigas. */
+  main: Measure | null
+  cost: number
+}
+
+export interface Progress {
+  passed: boolean
+  bestCost?: number
+  /** O desenho da aprovação mais barata. É o que vai pro placar quando o jogador entra. */
+  best?: Design
+}
+
+/** A linha de voz embaixo do desenho: avisos de ligação, dicas de uso. */
+export interface Note {
+  id: number
+  /** O que dizer. A frase sai dos textos do idioma em uso (`notice`), na hora de mostrar. */
+  notice: Notice
+  tone: 'info' | 'bad'
+}
+
+export interface GameState {
+  // ── guardado no navegador ──
+  levelId: string
+  designs: Record<string, Design>
+  progress: Record<string, Progress>
+  revisions: Record<string, Revision[]>
+  hints: Record<string, number>
+  /** As contas do começo das entrevistas, pela chave `caso:conta` ("encurtador:reads"). */
+  estimates: Record<string, number>
+  unlockAll: boolean
+  speed: number
+  // ── só da sessão ──
+  mode: 'edit' | 'play'
+  selection: Selection | null
+  /** Último ensaio da prancha atual, e o desenho exato que foi ensaiado. */
+  result: SimResult | null
+  resultDesign: Design | null
+  /** O laudo desse ensaio já saiu: a reprodução chegou ao fim, ou o jogador saiu dela. */
+  revealed: boolean
+  note: Note | null
+  past: Design[]
+  future: Design[]
+  /** Peça da lista sob o cursor: a coluna de notas mostra a descrição dela. */
+  peek: PieceKind | null
+}
+
+const KEY = 'prancheta:v1'
+const SPEEDS = [0.5, 1, 2, 4]
+const MEASURES: Requirement['type'][] = ['success', 'p95', 'jobs', 'budget']
+
+/**
+ * As revisões guardadas no navegador, conferidas campo a campo. Versões antigas do jogo
+ * guardavam o resumo como frase pronta em português: essas ficam sem o resumo.
+ */
+function revisionsFrom(saved: unknown): Record<string, Revision[]> {
+  const out: Record<string, Revision[]> = {}
+  if (!saved || typeof saved !== 'object') return out
+  for (const [id, list] of Object.entries(saved)) {
+    if (!Array.isArray(list)) continue
+    out[id] = list.flatMap((r: Partial<Revision> | null): Revision[] => {
+      if (!r || typeof r.n !== 'number' || typeof r.passed !== 'boolean' || typeof r.cost !== 'number') return []
+      const m = r.main
+      const main = m && MEASURES.includes(m.type) && typeof m.value === 'number' ? { type: m.type, value: m.value } : null
+      return [{ n: r.n, passed: r.passed, main, cost: r.cost }]
+    })
+  }
+  return out
+}
+
+function load(): GameState {
+  let saved: Partial<GameState> = {}
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
+  } catch {
+    // Navegador sem armazenamento, ou dado corrompido: começa do zero.
+  }
+  const designs: Record<string, Design> = {}
+  for (const level of LEVELS) designs[level.id] = restore(saved.designs?.[level.id], level)
+  // As etapas de uma entrevista dividem o desenho, e todas aceitam as mesmas peças.
+  for (const id of CASE_IDS) designs[id] = restore(saved.designs?.[id], CASES[id][0])
+  const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' ? (v as Record<string, T>) : {})
+  const numbers = (v: unknown): Record<string, number> =>
+    Object.fromEntries(Object.entries(obj<unknown>(v)).filter((e): e is [string, number] => Number.isFinite(e[1])))
+  const levelId = SHEETS.some((l) => l.id === saved.levelId) ? saved.levelId! : LEVELS[0].id
+  return {
+    levelId,
+    designs,
+    progress: obj<Progress>(saved.progress),
+    revisions: revisionsFrom(saved.revisions),
+    hints: obj<number>(saved.hints),
+    estimates: numbers(saved.estimates),
+    unlockAll: saved.unlockAll === true,
+    speed: SPEEDS.includes(saved.speed as number) ? (saved.speed as number) : 1,
+    mode: 'edit',
+    selection: null,
+    result: null,
+    resultDesign: null,
+    revealed: false,
+    note: null,
+    past: [],
+    future: [],
+    peek: null,
+  }
+}
+
+export const game = createStore<GameState>(load())
+setClockSpeed(game.get().speed)
+setOnDone(reveal)
+
+// Quem entra depois de jogar leva pro placar o que já tinha aprovado como visitante.
+onSignIn(() => {
+  for (const [levelId, p] of Object.entries(game.get().progress)) {
+    if (p.passed && p.best) void submit(levelId, p.best, true)
+  }
+})
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+let lastSaved = ''
+game.subscribe(() => {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = game.get()
+    const json = JSON.stringify({ levelId, designs, progress, revisions, hints, estimates, unlockAll, speed })
+    if (json === lastSaved) return
+    lastSaved = json
+    try {
+      localStorage.setItem(KEY, json)
+    } catch {
+      // Sem armazenamento: o jogo segue, só não lembra na próxima visita.
+    }
+  }, 250)
+})
+
+// ───────────── leitura ─────────────
+
+export const levelOf = (s: GameState): GameLevel => levelById(s.levelId)
+export const designOf = (s: GameState): Design => s.designs[designKey(levelOf(s))]
+
+/** A primeira folha de cada trilha está sempre aberta; as outras, depois de aprovar a anterior. */
+export function isUnlocked(s: GameState, level: GameLevel): boolean {
+  if (level.number === 1 || s.unlockAll) return true
+  const previous = trackOf(level)[level.number - 2]
+  return previous ? s.progress[previous.id]?.passed === true : true
+}
+
+const signatures = new WeakMap<Design, string>()
+
+/** As peças (com o tamanho de cada uma) e as ligações de um desenho, sem as posições. */
+function signature(design: Design): string {
+  let sig = signatures.get(design)
+  if (sig === undefined) {
+    const nodes = design.nodes.map((n) => `${n.id}:${sizeOf(n)}`).sort().join(',')
+    const wires = design.wires.map((w) => w.id).sort().join(',')
+    sig = `${nodes}|${wires}`
+    signatures.set(design, sig)
+  }
+  return sig
+}
+
+/**
+ * O laudo ainda vale pro desenho que está na folha? Mover peças não muda o resultado
+ * do ensaio. Acrescentar, tirar, religar ou trocar o tamanho muda, e aí as anotações
+ * do revisor somem.
+ */
+export function resultIsCurrent(s: GameState): boolean {
+  if (!s.result || !s.resultDesign) return false
+  const design = designOf(s)
+  return design === s.resultDesign || signature(design) === signature(s.resultDesign)
+}
+
+// ───────────── avisos ─────────────
+
+let noteId = 0
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+
+export function say(notice: Notice, tone: Note['tone'] = 'info'): void {
+  const id = ++noteId
+  game.set((s) => ({ ...s, note: { id, notice, tone } }))
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => {
+    game.set((s) => (s.note?.id === id ? { ...s, note: null } : s))
+  }, 7000)
+}
+
+// ───────────── edição do desenho ─────────────
+
+/** Troca o desenho da prancha atual e guarda o anterior pra desfazer. */
+function commit(next: Design, selection?: Selection | null): void {
+  game.set((s) => {
+    const current = designOf(s)
+    if (next === current) return selection === undefined ? s : { ...s, selection }
+    return {
+      ...s,
+      designs: { ...s.designs, [designKey(levelOf(s))]: next },
+      past: [...s.past.slice(-60), current],
+      future: [],
+      selection: selection === undefined ? s.selection : selection,
+    }
+  })
+}
+
+/** Acrescenta uma peça. Sem posição, ela vai pro lugar de costume daquele tipo. */
+export function place(kind: PieceKind, at?: { x: number; y: number }): void {
+  const s = game.get()
+  if (s.mode !== 'edit') return
+  const level = levelOf(s)
+  if (!canAdd(designOf(s), level, kind)) {
+    say({ type: 'none-left', kind }, 'bad')
+    return
+  }
+  const spot = freeSpot(designOf(s), at?.x ?? HOME[kind].x, at?.y ?? HOME[kind].y)
+  const { design, id } = addPiece(designOf(s), kind, spot.x, spot.y)
+  commit(design, { type: 'piece', id })
+}
+
+let dragStart: Design | null = null
+
+/** Durante o arrasto a peça acompanha o cursor sem encher o histórico de desfazer. */
+export function dragTo(id: string, x: number, y: number): void {
+  game.set((s) => {
+    if (s.mode !== 'edit') return s
+    const current = designOf(s)
+    dragStart ??= current
+    const next = movePiece(current, id, x, y)
+    const node = next.nodes.find((n) => n.id === id)
+    const before = current.nodes.find((n) => n.id === id)
+    if (!node || !before || (node.x === before.x && node.y === before.y)) return s
+    return { ...s, designs: { ...s.designs, [designKey(levelOf(s))]: next } }
+  })
+}
+
+export function dragEnd(): void {
+  const start = dragStart
+  dragStart = null
+  if (!start) return
+  game.set((s) => {
+    const current = designOf(s)
+    const moved = start.nodes.some((n) => {
+      const now = current.nodes.find((m) => m.id === n.id)
+      return now && (now.x !== n.x || now.y !== n.y)
+    })
+    if (!moved) return { ...s, designs: { ...s.designs, [designKey(levelOf(s))]: start } }
+    return { ...s, past: [...s.past.slice(-60), start], future: [] }
+  })
+}
+
+/** Move com o teclado, um passo de grade por vez. */
+export function nudge(id: string, dx: number, dy: number): void {
+  const s = game.get()
+  if (s.mode !== 'edit') return
+  const node = designOf(s).nodes.find((n) => n.id === id)
+  if (node) commit(movePiece(designOf(s), id, node.x + dx, node.y + dy))
+}
+
+/** Liga duas peças. Devolve se deu certo; se não deu, o motivo vai pra linha de voz. */
+export function connect(a: string, b: string): boolean {
+  const s = game.get()
+  if (s.mode !== 'edit') return false
+  const before = designOf(s)
+  const { design, verdict } = addWire(before, a, b)
+  if (!verdict.ok) {
+    say({ type: 'wire-refused', why: verdict.why }, 'bad')
+    return false
+  }
+  commit(design)
+  if (verdict.replaces) {
+    // O fio dos usuários trocou de lugar: avisa de onde saiu e pra onde foi.
+    const piece = (id: string | undefined) => before.nodes.find((n) => n.id === id)
+    const to = piece(verdict.to)
+    if (to) say({ type: 'wire-moved', from: piece(verdict.movedFrom) ?? null, to })
+  }
+  return true
+}
+
+export function disconnect(wireId: string): void {
+  const s = game.get()
+  if (s.mode !== 'edit') return
+  commit(removeWire(designOf(s), wireId), s.selection?.type === 'wire' && s.selection.id === wireId ? null : undefined)
+}
+
+export function removeSelected(): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || !s.selection) return
+  const design = designOf(s)
+  if (s.selection.type === 'wire') {
+    commit(removeWire(design, s.selection.id), null)
+    return
+  }
+  const node = design.nodes.find((n) => n.id === s.selection!.id)
+  if (!node) return
+  if (node.fixed) {
+    say({ type: 'fixed', piece: node }, 'bad')
+    return
+  }
+  commit(removePiece(design, node.id), null)
+}
+
+/** Troca o tamanho de uma máquina, se a prancha deixa. Dá pra desfazer. */
+export function resize(id: string, size: Size): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || !levelOf(s).resize) return
+  const design = designOf(s)
+  const node = design.nodes.find((n) => n.id === id)
+  if (!node) return
+  if (!canResize(node.kind)) {
+    say({ type: 'no-size', kind: node.kind }, 'bad')
+    return
+  }
+  const next = resizePiece(design, id, size)
+  if (next === design) return
+  commit(next)
+  say({ type: 'resized', piece: { kind: node.kind, tag: node.tag }, size })
+}
+
+/** Sobe (1) ou desce (-1) um tamanho a peça selecionada. É o que fazem as teclas + e −. */
+export function resizeSelected(step: 1 | -1): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || !levelOf(s).resize || s.selection?.type !== 'piece') return
+  const id = s.selection.id
+  const node = designOf(s).nodes.find((n) => n.id === id)
+  if (!node) return
+  if (!canResize(node.kind)) {
+    say({ type: 'no-size', kind: node.kind }, 'bad')
+    return
+  }
+  const size = stepSize(sizeOf(node), step)
+  if (size) resize(id, size)
+  else say({ type: 'size-limit', piece: { kind: node.kind, tag: node.tag }, max: step > 0 }, 'bad')
+}
+
+export function select(selection: Selection | null): void {
+  game.set((s) => {
+    const same =
+      s.selection === selection ||
+      (s.selection && selection && s.selection.type === selection.type && s.selection.id === selection.id)
+    return same ? s : { ...s, selection }
+  })
+}
+
+export function peek(kind: PieceKind | null): void {
+  game.set((s) => (s.peek === kind ? s : { ...s, peek: kind }))
+}
+
+export function undo(): void {
+  game.set((s) => {
+    if (s.mode !== 'edit' || !s.past.length) return s
+    const previous = s.past[s.past.length - 1]
+    return {
+      ...s,
+      designs: { ...s.designs, [designKey(levelOf(s))]: previous },
+      past: s.past.slice(0, -1),
+      future: [designOf(s), ...s.future],
+      selection: null,
+    }
+  })
+}
+
+export function redo(): void {
+  game.set((s) => {
+    if (s.mode !== 'edit' || !s.future.length) return s
+    const [next, ...rest] = s.future
+    return {
+      ...s,
+      designs: { ...s.designs, [designKey(levelOf(s))]: next },
+      past: [...s.past, designOf(s)],
+      future: rest,
+      selection: null,
+    }
+  })
+}
+
+/** Volta a prancha ao que veio desenhado. Dá pra desfazer. */
+export function resetSheet(): void {
+  const s = game.get()
+  if (s.mode !== 'edit') return
+  commit(structuredClone(levelOf(s).preset), null)
+}
+
+// ───────────── ensaio ─────────────
+
+/**
+ * Simula o ensaio inteiro de uma vez e começa a reprodução. O resultado já existe,
+ * mas só conta (revisão, prancha aprovada) quando o laudo sai: ver `reveal`.
+ */
+export function runSheet(): void {
+  const s = game.get()
+  if (s.mode === 'play') return
+  const design = designOf(s)
+  const result = runTest(design, levelOf(s))
+  // O relógio começa antes: quem redesenha por causa do novo estado já lê a duração certa.
+  startClock(result)
+  game.set({ ...s, mode: 'play', result, resultDesign: design, revealed: false, selection: null, note: null, peek: null })
+}
+
+/** O laudo sai: registra a revisão e, se passou, libera a próxima prancha. */
+export function reveal(): void {
+  const s = game.get()
+  if (!s.result || s.revealed) return
+  const { verdict } = s.result
+  const list = s.revisions[s.levelId] ?? []
+  // O que resume a tentativa: quantos pedidos foram atendidos (ou, sem esse requisito, o primeiro).
+  const main = verdict.checks.find((c) => c.req.type === 'success') ?? verdict.checks[0]
+  const revision: Revision = {
+    n: (list[list.length - 1]?.n ?? 0) + 1,
+    passed: verdict.passed,
+    main: main ? { type: main.req.type, value: main.value } : null,
+    cost: verdict.cost,
+  }
+  const was = s.progress[s.levelId]
+  const cheaper = verdict.passed && verdict.cost < (was?.bestCost ?? Infinity)
+  const progress: Progress = verdict.passed
+    ? cheaper || !was?.best
+      ? { passed: true, bestCost: Math.min(was?.bestCost ?? Infinity, verdict.cost), best: s.resultDesign ?? undefined }
+      : { ...was, passed: true }
+    : (was ?? { passed: false })
+  // Aprovou: vai pro placar (se o jogador entrou; senão, fica guardado pra quando entrar).
+  if (verdict.passed && s.resultDesign) void submit(s.levelId, s.resultDesign)
+  game.set({
+    ...s,
+    revealed: true,
+    revisions: { ...s.revisions, [s.levelId]: [...list, revision].slice(-5) },
+    progress: { ...s.progress, [s.levelId]: progress },
+  })
+}
+
+/** Sai do ensaio e volta a desenhar. As anotações do revisor ficam até o desenho mudar. */
+export function backToDrawing(): void {
+  reveal()
+  stopClock()
+  game.set((s) => (s.mode === 'edit' ? s : { ...s, mode: 'edit', selection: null }))
+}
+
+// ───────────── navegação ─────────────
+
+export function openSheet(levelId: string): void {
+  const s = game.get()
+  const level = SHEETS.find((l) => l.id === levelId)
+  if (!level || !isUnlocked(s, level) || level.id === s.levelId) return
+  // Sair no meio de um ensaio ainda conta como uma revisão da prancha que ficou pra trás.
+  reveal()
+  stopClock()
+  game.set({
+    ...game.get(),
+    levelId,
+    mode: 'edit',
+    selection: null,
+    result: null,
+    resultDesign: null,
+    revealed: false,
+    note: null,
+    past: [],
+    future: [],
+    peek: null,
+  })
+}
+
+/** A folha seguinte na mesma trilha: a próxima prancha, ou a próxima etapa da entrevista. */
+export function nextLevel(s: GameState): GameLevel | undefined {
+  const level = levelOf(s)
+  return trackOf(level)[level.number]
+}
+
+/** Guarda uma das contas do começo da entrevista. */
+export function answerEstimate(key: string, value: number): void {
+  if (!Number.isFinite(value)) return
+  game.set((s) => (s.estimates[key] === value ? s : { ...s, estimates: { ...s.estimates, [key]: value } }))
+}
+
+/** Mostra a próxima dica da prancha. `total` é quantas dicas ela tem (as dicas são texto, ficam com o idioma). */
+export function showHint(total: number): void {
+  game.set((s) => {
+    const shown = s.hints[s.levelId] ?? 0
+    if (shown >= total) return s
+    return { ...s, hints: { ...s.hints, [s.levelId]: shown + 1 } }
+  })
+}
+
+export function unlockEverything(): void {
+  game.set((s) => ({ ...s, unlockAll: true }))
+}
+
+export function setSpeed(speed: number): void {
+  if (!SPEEDS.includes(speed)) return
+  game.set((s) => ({ ...s, speed }))
+  setClockSpeed(speed)
+}
+
+export { SPEEDS }

@@ -1,0 +1,559 @@
+import { describe, expect, it } from 'vitest'
+import { runTest } from '../engine/evaluate.ts'
+import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
+import type { Cause, Design, FailReason, PieceKind, PieceNode, Requirement, SimEvent } from '../engine/types.ts'
+import { KIND_ORDER } from '../game/catalog.ts'
+import { CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS } from '../game/levels.ts'
+import { solve } from '../game/solutions.ts'
+import { LOCALES } from './detect.ts'
+import type { Locale } from './detect.ts'
+import { en, whyNot as whyNotEn } from './en.ts'
+import { pt, whyNot as whyNotPt } from './pt.ts'
+import { wordsOf } from './index.ts'
+import { pairKey } from './shared.ts'
+import type { Messages, Notice } from './types.ts'
+
+/**
+ * O compilador já garante que os dois idiomas têm as mesmas chaves. Estes testes
+ * cuidam do que ele não vê: texto vazio, texto esquecido sem traduzir, lista com
+ * tamanho diferente, e frase que sai quebrada com os dados de um ensaio de verdade.
+ */
+
+const ALL: Record<Locale, Messages> = { pt, en }
+
+const piece = (kind: PieceKind, tag = ''): PieceNode => ({ id: `${kind}-${tag || 1}`, kind, tag, x: 0, y: 0 })
+
+/** Uma folha com uma peça de cada tipo, na ordem de KIND_ORDER, e a fila ligada num worker. */
+const everything: Design = {
+  nodes: KIND_ORDER.map((kind) => piece(kind, kind === 'server' || kind === 'worker' ? 'A' : '')),
+  wires: [{ id: 'queue-1>worker-A', from: 'queue-1', to: 'worker-A' }],
+}
+const at = (kind: PieceKind) => KIND_ORDER.indexOf(kind)
+
+/** Todos os textos soltos de um idioma, com o caminho de cada um. Funções ficam de fora. */
+function* strings(value: unknown, path = ''): Generator<[string, string]> {
+  if (typeof value === 'string') yield [path, value]
+  else if (Array.isArray(value)) for (const [i, item] of value.entries()) yield* strings(item, `${path}[${i}]`)
+  else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) yield* strings(item, path ? `${path}.${key}` : key)
+  }
+}
+
+/**
+ * O formato de um valor: tipos e tamanhos, sem o conteúdo. O gênero dos pedidos (`female`)
+ * só existe em português, então fica de fora da comparação.
+ */
+function shape(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(shape)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (k === 'female' ? [] : [[k, shape(v)]])))
+  }
+  return typeof value
+}
+
+/** Uma frase pronta pra aparecer na tela: tem conteúdo e nenhum dado faltando no meio. */
+function sound(text: string, where: string): void {
+  expect(text.trim(), where).not.toBe('')
+  expect(text, where).not.toMatch(/undefined|NaN|null|\[object/)
+  expect(text, where).not.toMatch(/\s{2,}|^\s|\s$/)
+}
+
+// Listas completas: se o motor ganhar um motivo de falha ou um evento novo, o compilador reclama aqui.
+const REASONS: Record<FailReason, true> = {
+  'no-entry': true,
+  down: true,
+  overload: true,
+  'no-db': true,
+  'db-down': true,
+  'lb-empty': true,
+  'lb-no-healthy': true,
+  'cdn-no-origin': true,
+  'replica-empty': true,
+  'replica-readonly': true,
+  'queue-full': true,
+  'no-handler': true,
+  timeout: true,
+  'worker-no-db': true,
+  'job-stuck': true,
+}
+const reasons = Object.keys(REASONS) as FailReason[]
+
+const EVENTS: Record<SimEvent['code'], SimEvent[]> = {
+  phase: [{ t: 0, tone: 'info', code: 'phase', index: 0 }],
+  'first-ok': [{ t: 600, tone: 'good', code: 'first-ok' }],
+  fail: reasons.flatMap((reason) => KIND_ORDER.map((_, node): SimEvent => ({ t: 1000, tone: 'bad', code: 'fail', reason, node }))),
+  crash: [{ t: 10_000, tone: 'bad', code: 'crash', node: at('server') }],
+  recover: [{ t: 12_000, tone: 'good', code: 'recover', node: at('server') }],
+  detected: [
+    { t: 11_000, tone: 'info', code: 'detected', node: at('server'), by: [at('lb')] },
+    { t: 11_000, tone: 'info', code: 'detected', node: at('db'), by: [at('server'), at('worker')] },
+  ],
+  promoted: [{ t: 14_500, tone: 'good', code: 'promoted', node: at('replica'), from: at('db') }],
+  'cache-warm': [
+    { t: 8000, tone: 'good', code: 'cache-warm', node: at('cache') },
+    { t: 8000, tone: 'good', code: 'cache-warm', node: at('cdn') },
+  ],
+  backlog: [{ t: 9000, tone: 'warn', code: 'backlog', node: at('queue'), depth: 12 }],
+  drained: [{ t: 20_000, tone: 'good', code: 'drained', node: at('queue') }],
+  'traffic-end': [{ t: 26_000, tone: 'info', code: 'traffic-end' }],
+}
+
+describe('os dois idiomas', () => {
+  it('têm a mesma forma: mesmas chaves, mesmos tipos, listas do mesmo tamanho', () => {
+    expect(shape(en)).toEqual(shape(pt))
+  })
+
+  it('não têm texto vazio', () => {
+    for (const code of LOCALES) for (const [path, text] of strings(ALL[code])) sound(text, `${code}: ${path}`)
+  })
+
+  it('descrevem toda peça em todo tamanho, com os números certos', () => {
+    for (const code of LOCALES) {
+      for (const kind of KIND_ORDER) {
+        const base = ALL[code].pieces[kind].facts(specOf({ kind }))
+        expect(base.length, `${code}: ${kind}`).toBe(pt.pieces[kind].facts(specOf({ kind })).length)
+        for (const size of SIZES) for (const fact of ALL[code].pieces[kind].facts(specOf({ kind, size }))) sound(fact, `${code}: ${kind}`)
+      }
+    }
+    expect(pt.pieces.server.facts(specOf({ kind: 'server', size: 4 }))[0]).toBe('Atende 12 pedidos por vez')
+    expect(en.pieces.db.facts(specOf({ kind: 'db', size: 2 }))[0]).toBe('Handles 6 operations at a time')
+  })
+
+  it('não têm texto esquecido sem traduzir', () => {
+    const english = new Map(strings(en))
+    const same = [...strings(pt)].filter(([path, text]) => english.get(path) === text).map(([path]) => path)
+    // O nome do jogo e as palavras que são iguais nas duas línguas.
+    expect(same.sort()).toEqual(
+      [
+        'meta.title',
+        'pieces.cdn.label',
+        'pieces.cdn.name',
+        'pieces.cache.label',
+        'pieces.cache.name',
+        'pieces.worker.label',
+        'pieces.worker.name',
+        'levels.cardapio.lesson.title',
+        'levels.foto-de-pao.lesson.title',
+        'sizes.2.letter',
+        'cases.encurtador.estimates.storage.unit',
+        'tiers.tutorial.name',
+      ].sort(),
+    )
+  })
+
+  it('se apresentam com o próprio código e o próprio nome', () => {
+    expect([pt.locale, pt.tag, pt.language]).toEqual(['pt', 'pt-BR', 'Português'])
+    expect([en.locale, en.tag, en.language]).toEqual(['en', 'en', 'English'])
+  })
+})
+
+describe('texto das pranchas', () => {
+  for (const level of SHEETS) {
+    it(`${level.id}: um rótulo por fase, e o mesmo tanto de dicas e parágrafos nos dois idiomas`, () => {
+      for (const code of LOCALES) {
+        const text = ALL[code].levels[level.id]
+        expect(text.phases.length, code).toBe(level.phases.length)
+        expect(text.hints.length, code).toBe(3)
+        expect(text.story.length, code).toBe(pt.levels[level.id].story.length)
+      }
+    })
+  }
+})
+
+describe('por que duas peças não se ligam', () => {
+  const pairs = KIND_ORDER.flatMap((a) => KIND_ORDER.map((b): [PieceKind, PieceKind] => [a, b]))
+  const blocked = pairs.filter(([a, b]) => !CAN_CALL[a].includes(b) && !CAN_CALL[b].includes(a))
+
+  it('os dois idiomas explicam os mesmos pares', () => {
+    expect(Object.keys(whyNotEn).sort()).toEqual(Object.keys(whyNotPt).sort())
+  })
+
+  it('só há explicação pra par que de fato não se liga', () => {
+    const real = new Set(blocked.map(([a, b]) => pairKey(a, b)))
+    for (const key of Object.keys(whyNotPt)) expect(real.has(key), key).toBe(true)
+  })
+
+  it('todo par recusado tem uma frase, explicada ou genérica', () => {
+    for (const code of LOCALES) {
+      for (const [a, b] of blocked) {
+        const text = ALL[code].notice({ type: 'wire-refused', why: { code: 'pair', a, b } })
+        sound(text, `${code}: ${a} × ${b}`)
+        // Onde há explicação, ela é a mesma não importa de qual peça o jogador arrasta.
+        if (pairKey(a, b) in whyNotPt) {
+          expect(ALL[code].notice({ type: 'wire-refused', why: { code: 'pair', a: b, b: a } })).toBe(text)
+        }
+      }
+    }
+    expect(pt.notice({ type: 'wire-refused', why: { code: 'pair', a: 'queue', b: 'cache' } })).toBe('Fila e Cache não se ligam.')
+    expect(en.notice({ type: 'wire-refused', why: { code: 'pair', a: 'queue', b: 'cache' } })).toBe("Queue and Cache don't connect.")
+  })
+})
+
+describe('avisos da linha de voz', () => {
+  const notices: Notice[] = [
+    { type: 'wire-refused', why: { code: 'self' } },
+    { type: 'wire-refused', why: { code: 'missing' } },
+    { type: 'wire-refused', why: { code: 'duplicate' } },
+    { type: 'wire-refused', why: { code: 'replica-fed' } },
+    { type: 'wire-refused', why: { code: 'worker-fed' } },
+    { type: 'wire-moved', from: piece('server', 'A'), to: piece('lb') },
+    { type: 'wire-moved', from: null, to: piece('cdn') },
+    ...KIND_ORDER.map((kind): Notice => ({ type: 'none-left', kind })),
+    ...KIND_ORDER.map((kind): Notice => ({ type: 'fixed', piece: piece(kind) })),
+  ]
+
+  it('todo aviso tem frase nos dois idiomas', () => {
+    for (const code of LOCALES) for (const n of notices) sound(ALL[code].notice(n), `${code}: ${JSON.stringify(n)}`)
+  })
+
+  it('dizem de onde o fio saiu e pra onde foi', () => {
+    const moved: Notice = { type: 'wire-moved', from: piece('server', 'A'), to: piece('lb') }
+    expect(pt.notice(moved)).toBe('Os usuários só conhecem um endereço: o fio saiu de Servidor A e foi pra Balanceador.')
+    expect(en.notice(moved)).toBe('Users only know one address: the wire left Server A and went to the Balancer.')
+  })
+
+  it('em inglês, os usuários são plural', () => {
+    expect(en.notice({ type: 'fixed', piece: piece('client') })).toBe(
+      'The Users were already part of the design: you can move and rewire them, but not remove them.',
+    )
+    expect(en.notice({ type: 'fixed', piece: piece('server', 'A') })).toBe(
+      'Server A was already part of the design: you can move and rewire it, but not remove it.',
+    )
+  })
+})
+
+describe('tamanho de máquina e níveis', () => {
+  it('toda troca de tamanho tem aviso, nos dois idiomas', () => {
+    for (const code of LOCALES) {
+      const t = ALL[code]
+      for (const kind of SIZABLE) {
+        for (const tag of ['', 'A']) {
+          for (const size of SIZES) sound(t.notice({ type: 'resized', piece: { kind, tag }, size }), `${code}: ${kind} ${size}`)
+          for (const max of [true, false]) sound(t.notice({ type: 'size-limit', piece: { kind, tag }, max }), `${code}: limite ${kind}`)
+        }
+      }
+      sound(t.notice({ type: 'no-size', kind: 'lb' }), `${code}: sem tamanho`)
+      for (const size of SIZES) {
+        sound(t.piece.describe(t.pieceName({ kind: 'server', tag: 'A' }), true, size), `${code}: descrição ${size}`)
+        sound(t.detail.sizeSlots(size * 3), `${code}: vagas ${size}`)
+      }
+    }
+  })
+
+  it('todo nível tem frase de cabeçalho e de promoção', () => {
+    for (const code of LOCALES) {
+      TIERS.forEach((tier, i) => {
+        sound(ALL[code].notes.sheet(1, 9, tier), `${code}: ${tier}`)
+        if (TIERS[i + 1]) sound(ALL[code].report.promoted(tier, TIERS[i + 1]), `${code}: promoção ${tier}`)
+      })
+    }
+  })
+
+  it('toda prancha pertence a um nível, e os níveis vêm em ordem', () => {
+    const order = LEVELS.map((l) => TIERS.indexOf(l.tier))
+    expect(order.every((t, i) => t >= 0 && (i === 0 || t >= order[i - 1]))).toBe(true)
+    // Todo nível tem pelo menos duas pranchas.
+    for (const tier of TIERS) expect(LEVELS.filter((l) => l.tier === tier).length, tier).toBeGreaterThanOrEqual(2)
+  })
+
+  it('em português', () => {
+    expect(pt.notice({ type: 'resized', piece: { kind: 'server', tag: 'A' }, size: 2 })).toBe('O Servidor A agora é uma máquina média: 6 vagas, R$ 220 por mês.')
+    expect(pt.notice({ type: 'resized', piece: { kind: 'db', tag: '' }, size: 4 })).toBe('O Banco agora é uma máquina grande: 12 vagas, R$ 1.000 por mês.')
+    expect(pt.notice({ type: 'size-limit', piece: { kind: 'server', tag: 'A' }, max: true })).toBe('O Servidor A já é do maior tamanho que existe.')
+    expect(pt.notice({ type: 'size-limit', piece: { kind: 'replica', tag: '' }, max: false })).toBe('A Réplica já é do menor tamanho.')
+    expect(pt.piece.describe('Servidor A', false, 2)).toBe('Servidor A, máquina média')
+    expect(pt.piece.describe('Servidor A', true, 1)).toBe('Servidor A, fora do ar')
+    expect(pt.notes.sheet(3, 9, 'junior')).toBe('Prancha 3 de 9, nível júnior')
+    expect(pt.report.promoted('junior', 'pleno')).toBe('Nível júnior concluído. Você subiu pro nível pleno.')
+    expect(pt.detail.sizes(['P R$ 100', 'M R$ 220', 'G R$ 500'])).toBe('Tamanhos: P R$ 100, M R$ 220 e G R$ 500.')
+  })
+
+  it('em inglês', () => {
+    expect(en.notice({ type: 'resized', piece: { kind: 'server', tag: 'A' }, size: 2 })).toBe('Server A is now a medium machine: 6 slots, $220 a month.')
+    expect(en.notice({ type: 'resized', piece: { kind: 'db', tag: '' }, size: 4 })).toBe('The Database is now a large machine: 12 slots, $1,000 a month.')
+    expect(en.piece.describe('Server A', true, 4)).toBe('Server A, large machine, down')
+    expect(en.notes.sheet(5, 9, 'pleno')).toBe('Sheet 5 of 9, mid level')
+    expect(en.report.promoted('tutorial', 'junior')).toBe("Tutorial complete. You've moved up to junior level.")
+    expect(en.report.promoted('junior', 'pleno')).toBe("Junior level complete. You've moved up to mid level.")
+  })
+
+  it('as lições de escala citam os preços que o jogo cobra', () => {
+    // Quatro servidores pequenos e um balanceador contra um servidor grande.
+    expect(pt.levels['saiu-no-jornal'].lesson.body).toContain('custam R$ 440 e têm as mesmas 12 vagas de um servidor G, que custa R$ 500')
+    expect(en.levels['saiu-no-jornal'].lesson.body).toContain('cost $440 and have the same 12 slots as an L server, which costs $500')
+    expect(pt.levels['maquina-maior'].lesson.body).toContain('o projeto fica em R$ 420')
+    expect(pt.levels['maquina-maior'].lesson.body).toContain('escala horizontal: R$ 440')
+  })
+})
+
+describe('entrevistas', () => {
+  it('toda conta tem pergunta, unidade e explicação nos dois idiomas', () => {
+    for (const code of LOCALES) {
+      for (const id of CASE_IDS) {
+        const text = ALL[code].cases[id]
+        expect(Object.keys(text.estimates).sort(), `${code}: ${id}`).toEqual(ESTIMATES[id].map((e) => e.id).sort())
+        for (const e of Object.values(text.estimates)) for (const part of Object.values(e)) sound(part, `${code}: ${id}`)
+      }
+    }
+  })
+
+  it('as contas do encurtador dão o que o texto explica', () => {
+    const [writes, reads, storage] = ESTIMATES.encurtador
+    expect(Math.round(writes.answer)).toBe(31)
+    expect(Math.round(reads.answer)).toBe(309)
+    expect(storage.answer).toBe(2400)
+  })
+
+  it('as etapas vêm numeradas em ordem e dividem o mesmo começo', () => {
+    for (const id of CASE_IDS) {
+      expect(CASES[id].map((s) => s.number)).toEqual(CASES[id].map((_, i) => i + 1))
+      for (const stage of CASES[id]) {
+        expect(stage.preset).toBe(CASES[id][0].preset)
+        expect(stage.inventory).toEqual(CASES[id][0].inventory)
+      }
+    }
+  })
+
+  it('os pedidos levam o nome do sistema, com a concordância certa', () => {
+    const stage = CASES.encurtador[2]
+    const ptWords = wordsOf(pt, stage).requests
+    const enWords = wordsOf(en, stage).requests
+    expect(pt.requirement.label({ type: 'success', min: 0.95, kinds: ['read'] }, ptWords)).toBe('95% dos acessos atendidos')
+    expect(pt.requirement.label({ type: 'success', min: 0.75, kinds: ['write'] }, ptWords)).toBe('75% dos links novos atendidos')
+    expect(en.requirement.label({ type: 'success', min: 0.95, kinds: ['read'] }, enWords)).toBe('95% of redirects served')
+    // Nas pranchas da padaria, continua tudo como antes.
+    expect(wordsOf(pt, LEVELS[0]).requests).toBe(pt.requests)
+  })
+})
+
+describe('narração e laudo', () => {
+  it('todo evento do motor tem frase, em qualquer peça', () => {
+    for (const code of LOCALES) {
+      for (const ev of Object.values(EVENTS).flat()) {
+        sound(ALL[code].event(ev, everything, { phases: ['Fase'], requests: ALL[code].requests }), `${code}: ${JSON.stringify(ev)}`)
+      }
+    }
+  })
+
+  it('todo motivo de falha tem linha no laudo e recado a lápis, no singular e no plural', () => {
+    for (const code of LOCALES) {
+      for (const reason of reasons) {
+        for (const node of KIND_ORDER.keys()) {
+          for (const count of [1, 2, 37]) {
+            const cause: Cause = { reason, node, count, job: reason === 'job-stuck' }
+            sound(ALL[code].cause(cause, everything, ALL[code].requests), `${code}: ${reason} em ${KIND_ORDER[node]} × ${count}`)
+            sound(ALL[code].mark(cause), `${code}: marca ${reason}`)
+          }
+        }
+      }
+    }
+  })
+
+  it('o recado a lápis é curto o bastante pra caber ao lado da peça', () => {
+    for (const code of LOCALES) {
+      for (const reason of reasons) {
+        expect(ALL[code].mark({ reason, node: 0, count: 128, job: false }).length, `${code}: ${reason}`).toBeLessThanOrEqual(22)
+      }
+    }
+  })
+
+  for (const level of SHEETS) {
+    it(`${level.id}: o ensaio de verdade é narrado inteiro nos dois idiomas`, () => {
+      for (const design of [level.preset, solve(level)]) {
+        const res = runTest(design, level)
+        const idle = design.nodes.filter((n, i) => n.kind !== 'client' && res.stats[i].received === 0)
+        for (const code of LOCALES) {
+          const t = ALL[code]
+          const words = wordsOf(t, level)
+          const { phases } = words
+          for (const ev of res.events) sound(t.event(ev, design, words), `${code}: ${ev.code}`)
+          for (const cause of res.verdict.causes) {
+            sound(t.cause(cause, design, words.requests), `${code}: ${cause.reason}`)
+            sound(t.mark(cause), `${code}: marca ${cause.reason}`)
+          }
+          if (idle.length) sound(t.idle(idle), `${code}: peças paradas`)
+          for (const check of res.verdict.checks) {
+            sound(t.requirement.label(check.req, words.requests), `${code}: requisito`)
+            sound(t.requirement.value(check.req.type, check.value), `${code}: valor`)
+          }
+          // A narração abre com o rótulo da primeira fase.
+          expect(t.event(res.events[0], design, words)).toBe(`${phases[0]}.`)
+        }
+      }
+    })
+  }
+})
+
+describe('português', () => {
+  const server = piece('server', 'A')
+  const queue = piece('queue')
+  const design: Design = { nodes: [piece('client'), server, queue], wires: [] }
+  const cause = (reason: FailReason, node: number, count: number, job = false): Cause => ({ reason, node, count, job })
+  const { money, seconds, clockTime, rate, number, list } = pt.format
+
+  it('usa vírgula decimal e unidade', () => {
+    expect(money(540)).toBe('R$ 540')
+    expect(seconds(2500)).toBe('2,5 s')
+    expect(seconds(450)).toBe('0,45 s')
+    expect(clockTime(18_090)).toBe('18,0 s')
+    expect(clockTime(0)).toBe('0,0 s')
+    expect(number(0.5)).toBe('0,5')
+    expect(number(4)).toBe('4')
+  })
+
+  it('nunca arredonda uma taxa pra cima do mínimo exigido', () => {
+    // 96,96% ao lado de um requisito de 97% reprovado não pode aparecer como "97%".
+    expect(rate(0.9696)).toBe('96,9%')
+    expect(rate(0.97)).toBe('97%')
+    expect(rate(1)).toBe('100%')
+    expect(rate(NaN)).toBe('—')
+  })
+
+  it('nunca arredonda um tempo pra baixo do máximo permitido', () => {
+    expect(pt.requirement.value('p95', 2501)).toBe('2,6 s')
+    expect(pt.requirement.value('p95', 2500)).toBe('2,5 s')
+    expect(pt.requirement.value('success', NaN)).toBe('—')
+  })
+
+  it('descreve cada requisito em linguagem de gente', () => {
+    const label = (req: Requirement) => pt.requirement.label(req, pt.requests)
+    expect(label({ type: 'success', min: 0.97 })).toBe('97% dos pedidos atendidos')
+    expect(label({ type: 'success', min: 0.9, kinds: ['read'] })).toBe('90% das consultas atendidas')
+    expect(label({ type: 'p95', max: 2500 })).toBe('95% das respostas em até 2,5 s')
+    expect(label({ type: 'jobs', min: 1 })).toBe('Todas as notas fiscais prontas até o fim')
+    expect(label({ type: 'jobs', min: 0.9 })).toBe('90% das notas fiscais prontas')
+    expect(label({ type: 'budget', max: 560 })).toBe('Custar até R$ 560 por mês')
+  })
+
+  it('explica o que é o custo, que sobe a cada peça posta na folha', () => {
+    expect(pt.requirement.note({ type: 'budget', max: 560 })).toBe('soma do custo das peças na folha')
+    expect(en.requirement.note({ type: 'budget', max: 560 })).toBe('cost of all parts on the sheet')
+    // Os outros requisitos já se explicam pelo rótulo.
+    expect(pt.requirement.note({ type: 'success', min: 0.97 })).toBe(null)
+    expect(en.requirement.note({ type: 'p95', max: 2500 })).toBe(null)
+  })
+
+  it('resume uma revisão', () => {
+    expect(pt.requirement.summary({ type: 'success', value: 0.9696 })).toBe('96,9% atendidos')
+    expect(pt.requirement.summary({ type: 'budget', value: 540 })).toBe('R$ 540')
+  })
+
+  it('monta o nome da peça com a marca', () => {
+    expect(pt.pieceName(server)).toBe('Servidor A')
+    expect(pt.pieceName(queue)).toBe('Fila')
+    expect(pt.pieceName({ kind: 'db', tag: '2' })).toBe('Banco 2')
+  })
+
+  it('concorda em gênero', () => {
+    const lb = piece('lb')
+    const all: Design = { nodes: [lb, server, queue, piece('replica')], wires: [] }
+    expect(pt.event({ t: 0, tone: 'bad', code: 'crash', node: 1 }, all, { phases: [], requests: pt.requests })).toBe('O Servidor A caiu.')
+    expect(pt.event({ t: 0, tone: 'bad', code: 'crash', node: 2 }, all, { phases: [], requests: pt.requests })).toBe('A Fila caiu.')
+    expect(pt.event({ t: 0, tone: 'info', code: 'detected', node: 1, by: [0] }, all, { phases: [], requests: pt.requests })).toBe(
+      'O Balanceador percebeu a queda do Servidor A e parou de mandar pedidos pra lá.',
+    )
+    expect(pt.event({ t: 0, tone: 'info', code: 'detected', node: 3, by: [1, 2] }, all, { phases: [], requests: pt.requests })).toBe(
+      'Os vizinhos perceberam a queda da Réplica e pararam de mandar pedidos pra lá.',
+    )
+    expect(pt.event({ t: 0, tone: 'bad', code: 'fail', reason: 'down', node: 2 }, all, { phases: [], requests: pt.requests })).toBe(
+      'Ainda chegam pedidos na Fila, que está fora do ar. Esses se perdem.',
+    )
+  })
+
+  it('lista com vírgulas e "e"', () => {
+    expect(list(['a'])).toBe('a')
+    expect(list(['a', 'b'])).toBe('a e b')
+    expect(list(['a', 'b', 'c'])).toBe('a, b e c')
+    expect(pt.idle([server])).toBe('O Servidor A não recebeu nenhum pedido.')
+    expect(pt.idle([server, queue])).toBe('O Servidor A e a Fila não receberam nenhum pedido.')
+  })
+
+  it('conta o que aconteceu, onde e quantas vezes', () => {
+    expect(pt.cause(cause('overload', 1, 76), design, pt.requests)).toBe('O Servidor A recusou 76 pedidos: vagas ocupadas e fila de espera cheia.')
+    expect(pt.cause(cause('down', 1, 1), design, pt.requests)).toBe('1 pedido foi mandado pro Servidor A depois da queda.')
+    expect(pt.cause(cause('down', 2, 4), design, pt.requests)).toBe('4 pedidos foram mandados pra Fila depois da queda.')
+    expect(pt.cause(cause('job-stuck', 2, 5, true), design, pt.requests)).toBe('5 notas fiscais ficaram na Fila sem ser processadas até o fim.')
+    expect(pt.cause(cause('job-stuck', 2, 1, true), design, pt.requests)).toBe('1 nota fiscal ficou na Fila sem ser processada até o fim.')
+    expect(pt.cause(cause('no-entry', 0, 29), design, pt.requests)).toBe('29 pedidos sem ter pra onde ir: os usuários não estão ligados a nenhuma peça.')
+  })
+
+  it('tem um recado curto pra cada motivo', () => {
+    expect(pt.mark(cause('overload', 1, 76))).toBe('recusou 76')
+    expect(pt.mark(cause('no-db', 1, 3))).toBe('sem banco')
+  })
+
+  it('narra o começo de cada fase com o rótulo dela', () => {
+    const phases = pt.levels['pane-as-seis'].phases
+    expect(pt.event({ t: 10_000, tone: 'warn', code: 'phase', index: 1 }, design, { phases, requests: pt.requests })).toBe('Um servidor a menos.')
+  })
+})
+
+describe('inglês', () => {
+  const server = piece('server', 'A')
+  const queue = piece('queue')
+  const design: Design = { nodes: [piece('client'), server, queue], wires: [] }
+  const cause = (reason: FailReason, node: number, count: number, job = false): Cause => ({ reason, node, count, job })
+  const { money, seconds, clockTime, rate, number, list } = en.format
+
+  it('usa ponto decimal e cifrão', () => {
+    expect(money(540)).toBe('$540')
+    expect(seconds(2500)).toBe('2.5 s')
+    expect(seconds(450)).toBe('0.45 s')
+    expect(clockTime(18_090)).toBe('18.0 s')
+    expect(number(0.5)).toBe('0.5')
+    expect(rate(0.9696)).toBe('96.9%')
+    expect(rate(1)).toBe('100%')
+    expect(en.requirement.value('p95', 2501)).toBe('2.6 s')
+  })
+
+  it('descreve cada requisito', () => {
+    const label = (req: Requirement) => en.requirement.label(req, en.requests)
+    expect(label({ type: 'success', min: 0.97 })).toBe('97% of requests served')
+    expect(label({ type: 'success', min: 0.9, kinds: ['read'] })).toBe('90% of lookups served')
+    expect(label({ type: 'p95', max: 2500 })).toBe('95% of replies within 2.5 s')
+    expect(label({ type: 'jobs', min: 1 })).toBe('Every invoice done by the end')
+    expect(label({ type: 'jobs', min: 0.9 })).toBe('90% of invoices done')
+    expect(label({ type: 'budget', max: 560 })).toBe('Cost at most $560 a month')
+    expect(en.requirement.summary({ type: 'success', value: 0.9696 })).toBe('96.9% served')
+  })
+
+  it('peça com marca dispensa artigo; sem marca, leva "the"', () => {
+    const lb = piece('lb')
+    const all: Design = { nodes: [lb, server, queue, piece('replica')], wires: [] }
+    expect(en.pieceName(server)).toBe('Server A')
+    expect(en.pieceName({ kind: 'db', tag: '2' })).toBe('Database 2')
+    expect(en.event({ t: 0, tone: 'bad', code: 'crash', node: 1 }, all, { phases: [], requests: en.requests })).toBe('Server A went down.')
+    expect(en.event({ t: 0, tone: 'bad', code: 'crash', node: 2 }, all, { phases: [], requests: en.requests })).toBe('The Queue went down.')
+    expect(en.event({ t: 0, tone: 'info', code: 'detected', node: 1, by: [0] }, all, { phases: [], requests: en.requests })).toBe(
+      'The Balancer noticed Server A was down and stopped sending requests there.',
+    )
+    expect(en.event({ t: 0, tone: 'bad', code: 'fail', reason: 'down', node: 2 }, all, { phases: [], requests: en.requests })).toBe(
+      'Requests are still arriving at the Queue, which is down. Those are lost.',
+    )
+  })
+
+  it('lista com vírgula antes do "and" a partir de três', () => {
+    expect(list(['a'])).toBe('a')
+    expect(list(['a', 'b'])).toBe('a and b')
+    expect(list(['a', 'b', 'c'])).toBe('a, b, and c')
+    expect(en.idle([server])).toBe("Server A didn't get a single request.")
+    expect(en.idle([queue, server])).toBe("The Queue and Server A didn't get a single request.")
+  })
+
+  it('concorda em número', () => {
+    expect(en.cause(cause('overload', 1, 76), design, en.requests)).toBe('Server A refused 76 requests: slots busy and the waiting line full.')
+    expect(en.cause(cause('down', 1, 1), design, en.requests)).toBe('1 request was sent to Server A after it went down.')
+    expect(en.cause(cause('down', 2, 4), design, en.requests)).toBe('4 requests were sent to the Queue after it went down.')
+    expect(en.cause(cause('job-stuck', 2, 5, true), design, en.requests)).toBe('5 invoices were left in the Queue, never processed by the end.')
+    expect(en.cause(cause('job-stuck', 2, 1, true), design, en.requests)).toBe('1 invoice was left in the Queue, never processed by the end.')
+    expect(en.cause(cause('timeout', 1, 1), design, en.requests)).toBe('1 user gave up after 6 s. The request was stuck at Server A.')
+    expect(en.cause(cause('timeout', 1, 3), design, en.requests)).toBe('3 users gave up after 6 s. The requests were stuck at Server A.')
+    expect(en.report.lost(1, 30)).toBe('1 of 30 requests was lost.')
+    expect(en.report.lost(5, 30)).toBe('5 of 30 requests were lost.')
+  })
+
+  it('narra o começo de cada fase com o rótulo dela', () => {
+    const phases = en.levels['pane-as-seis'].phases
+    expect(en.event({ t: 10_000, tone: 'warn', code: 'phase', index: 1 }, design, { phases, requests: en.requests })).toBe('One server short.')
+  })
+})

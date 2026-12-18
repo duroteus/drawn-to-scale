@@ -1,0 +1,2172 @@
+/*
+ * Drawn to Scale: a tela inteira é uma prancha de projeto em cópia heliográfica.
+ * Papel frio, traço azul-violeta, regiões separadas por linhas de quadro (sem cartões
+ * nem sombras). O único vermelho é o lápis do revisor: erros, recusas e o laudo.
+ */
+
+:root {
+  color-scheme: light;
+
+  --paper: #eceef6; /* papel da cópia: branco frio, puxado pro lilás */
+  --paper-deep: #e1e4f1; /* faixa recuada */
+  --ink: #272b8c; /* tinta azul-violeta */
+  --ink-2: #5357a6; /* a mesma tinta, mais fraca: texto de apoio */
+  --rule: rgba(39, 43, 140, 0.5); /* linha de quadro */
+  --rule-soft: rgba(39, 43, 140, 0.2); /* linha fina */
+  --grid: rgba(39, 43, 140, 0.06);
+  --grid-major: rgba(39, 43, 140, 0.12);
+  --pencil: #c4261f; /* lápis vermelho do revisor */
+  --stamp-ok: #17694b; /* tinta verde do carimbo */
+
+  /* Um tom por tipo de pedido. A forma também muda, então não depende só da cor. */
+  --read: #1668d8;
+  --write: #c46a00;
+  --static: #088474;
+  --job: #a435b8;
+
+  /* Eixos da Recursive. Cada elemento recalcula a partir destas variáveis. */
+  --mono: 0;
+  --casl: 0;
+  --slnt: 0;
+  --crsv: 0.5;
+
+  --font: 'Recursive Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  font-variation-settings:
+    'MONO' var(--mono),
+    'CASL' var(--casl),
+    'slnt' var(--slnt),
+    'CRSV' var(--crsv);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 420;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+h2,
+h3 {
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+/* A letra do revisor: solta, inclinada, a lápis vermelho. */
+.pencil {
+  --casl: 1;
+  --slnt: -11;
+  --crsv: 1;
+  color: var(--pencil);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ───────────── a folha ───────────── */
+
+.page {
+  height: 100dvh;
+  padding: 10px;
+}
+
+/* Granulado do papel, por cima de tudo, pra folha inteira ter a mesma textura. */
+.page::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .15 0 0 0 0 .17 0 0 0 0 .55 0 0 0 .1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.sheet {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(272px, 23vw, 330px) minmax(0, 1fr);
+  border: 1.5px solid var(--ink);
+}
+
+.work {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 214px;
+  border-top: 1px solid var(--rule);
+}
+
+/* ───────────── botões ───────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--ink);
+  background: transparent;
+  font-weight: 650;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.btn--main {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn--main:hover {
+  background: #1b1f6e;
+  border-color: #1b1f6e;
+}
+
+.btn--quiet {
+  border-color: var(--rule);
+  font-weight: 560;
+}
+
+.btn--quiet:hover,
+.tool:not(:disabled):hover {
+  background: var(--paper-deep);
+}
+
+/* Largura fixa: o rótulo muda (rodar, pausar, continuar) e o botão não sai do lugar. */
+.btn--run {
+  width: 152px;
+  height: 39px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.tool {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.tool--text {
+  display: inline-flex;
+  gap: 5px;
+  width: auto;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ───────────── coluna de notas ───────────── */
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--rule);
+}
+
+.notes__top {
+  flex: none;
+  padding: 18px 18px 0;
+}
+
+.notes__body {
+  /* Referência de posição pros textos de leitor de tela lá dentro: sem isso, os que
+     ficam abaixo da dobra esticam a página e criam uma barra de rolagem fantasma. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 18px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.notes__no {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.notes h1 {
+  margin-top: 2px;
+  font-size: 30px;
+  font-weight: 850;
+  line-height: 1.04;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.notes__ask {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 560;
+  line-height: 1.35;
+}
+
+/* A etapa da entrevista, embaixo do nome do caso. */
+.notes__step {
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* As contas do começo da entrevista: pergunta, campo com a unidade, e a resposta depois de conferir. */
+.estimates__lead {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.estimates__list {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.estimates__list label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.estimates__field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.estimates__field input {
+  width: 96px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  background: var(--paper-hi, #f6f7fc);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.estimates__field input:focus-visible {
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.estimates__verdict {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.estimates__verdict.is-ok strong {
+  color: var(--stamp-ok);
+}
+
+.estimates__verdict.is-off strong {
+  color: var(--pencil);
+}
+
+/* No índice, cada entrevista com as etapas embaixo do nome. */
+.index__case + .index__case {
+  margin-top: 8px;
+}
+
+.index__case h4 {
+  margin: 6px 0 2px;
+  font-size: 13px;
+  font-weight: 720;
+}
+
+/* Cada bloco da coluna é um campo da prancha, separado por uma linha fina. */
+.needs,
+.notes__body > section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.notes__body > section h2 {
+  margin-bottom: 5px;
+}
+
+.brief p + p {
+  margin-top: 8px;
+}
+
+.needs__list {
+  margin-top: 6px;
+}
+
+.need {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  gap: 0 9px;
+  align-items: start;
+  padding: 4px 0;
+}
+
+.need__box {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  border: 1.5px solid var(--ink);
+}
+
+.need__value {
+  font-weight: 700;
+}
+
+/* O que está sendo medido, quando só o rótulo do requisito não diz. Vai na linha de
+   baixo, embaixo do rótulo e do valor. */
+.need__note {
+  grid-column: 2 / -1;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.need--pass .need__box {
+  border-color: var(--stamp-ok);
+  color: var(--stamp-ok);
+}
+
+.need--fail .need__box,
+.need--fail .need__value,
+.need--bad .need__value {
+  border-color: var(--pencil);
+  color: var(--pencil);
+}
+
+/* O carimbo do revisor, batido meio torto embaixo dos requisitos. */
+.stamp {
+  width: 160px;
+  /* Embaixo, a folga do giro: o canto do carimbo não invade o texto que rola. */
+  margin: 4px 2px 14px auto;
+  color: var(--pencil);
+  opacity: 0.92;
+  transform: rotate(-6deg);
+  animation: thump 0.3s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+
+.stamp--ok {
+  color: var(--stamp-ok);
+}
+
+.stamp svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.stamp__word {
+  fill: currentColor;
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: 0.055em;
+}
+
+.stamp__rev {
+  fill: currentColor;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.03em;
+}
+
+@keyframes thump {
+  from {
+    opacity: 0;
+    transform: rotate(-6deg) scale(1.9);
+  }
+  to {
+    opacity: 0.92;
+    transform: rotate(-6deg) scale(1);
+  }
+}
+
+/* As dicas são parágrafos inteiros: a letra do revisor, só que mais assentada.
+   Menos inclinação, sem as formas cursivas (o L e o f viram rabisco) e peso de texto. */
+.hints__list {
+  --casl: 0.6;
+  --slnt: -5;
+  --crsv: 0;
+  margin-bottom: 10px;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  counter-reset: hint;
+}
+
+.hints__list li {
+  position: relative;
+  padding-left: 27px;
+  counter-increment: hint;
+  text-wrap: pretty;
+}
+
+/* O número da dica, circulado a lápis na margem: as dicas vêm em ordem. */
+.hints__list li::before {
+  content: counter(hint);
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 19px;
+  height: 19px;
+  border: 1.5px solid currentColor;
+  border-radius: 52% 48% 55% 45% / 50% 55% 45% 50%;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  --slnt: 0;
+}
+
+.hints__list li + li {
+  margin-top: 12px;
+}
+
+.revisions table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.revisions th,
+.revisions td {
+  padding: 3px 0;
+  border-top: 1px solid var(--rule-soft);
+  font-weight: 500;
+  text-align: left;
+}
+
+.revisions th {
+  width: 30px;
+  font-weight: 700;
+}
+
+.revisions td:nth-child(n + 3) {
+  text-align: right;
+}
+
+.revisions td .icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.revisions .is-fail td:nth-child(2) {
+  color: var(--pencil);
+}
+
+.revisions .is-pass td:nth-child(2) {
+  color: var(--stamp-ok);
+}
+
+.laudo__causes {
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 1.35;
+}
+
+.laudo__causes li + li {
+  margin-top: 7px;
+}
+
+.lesson {
+  margin-top: 14px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--rule);
+  background: var(--paper-deep);
+}
+
+.lesson h3 {
+  margin-bottom: 4px;
+  font-size: 15px;
+}
+
+.laudo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.laudo__end {
+  flex-basis: 100%;
+  font-weight: 650;
+}
+
+/* Fechou um nível: a promoção, em tinta de carimbo. */
+.laudo__promo {
+  margin-top: 12px;
+  color: var(--stamp-ok);
+  font-weight: 680;
+}
+
+.diary__item button {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 9px;
+  width: 100%;
+  padding: 4px 4px 4px 2px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.diary__item button:hover {
+  background: var(--paper-deep);
+}
+
+.diary__item[aria-current='true'] button {
+  border-left-color: var(--ink);
+  background: var(--paper-deep);
+}
+
+.diary__item.is-ahead {
+  opacity: 0.38;
+}
+
+.diary__time {
+  padding-top: 1px;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: right;
+}
+
+.diary__item--bad .diary__text {
+  color: var(--pencil);
+}
+
+.diary__item--good .diary__text {
+  color: var(--stamp-ok);
+}
+
+.detail__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+
+.detail > * + * {
+  margin-top: 9px;
+}
+
+.detail__facts li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.detail__facts li::before {
+  content: '';
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 6px;
+  height: 1.5px;
+  background: var(--ink);
+}
+
+.detail__meta {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.detail__wires li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.detail__wires h3 {
+  margin-bottom: 4px;
+}
+
+/* O tamanho da máquina: as três opções lado a lado, pra comparar vagas e preço. */
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 5px 0 6px;
+  border: 1px solid var(--rule);
+}
+
+.sizes button {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 6px 4px 7px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.sizes button + button {
+  border-left: 1px solid var(--rule-soft);
+}
+
+.sizes button:not(:disabled):hover {
+  background: var(--paper-deep);
+}
+
+.sizes button[aria-checked='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.sizes button:disabled {
+  cursor: default;
+}
+
+.sizes button:disabled:not([aria-checked='true']) {
+  opacity: 0.55;
+}
+
+.sizes__letter {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.sizes__slots,
+.sizes__cost {
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.detail__stats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.detail__stats dd {
+  font-weight: 700;
+}
+
+.detail__stats .is-bad {
+  color: var(--pencil);
+}
+
+/* ───────────── folha de desenho ───────────── */
+
+.board {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A janela por onde se vê a folha. Só rola quando a folha não cabe num tamanho legível. */
+.board__view {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  touch-action: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.board__stage {
+  position: relative;
+}
+
+.board__sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  /* Papel milimetrado: linha fina a cada 20, mais forte a cada 100. */
+  background-image:
+    linear-gradient(var(--grid-major) 1px, transparent 1px), linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size:
+    100px 100px,
+    100px 100px,
+    20px 20px,
+    20px 20px;
+  outline: 1px solid var(--rule-soft);
+}
+
+.board__wires,
+.markup {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.board__wires {
+  z-index: 1;
+}
+
+.markup {
+  z-index: 3;
+}
+
+.board__packets {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.board__tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+}
+
+.board__empty {
+  position: absolute;
+  top: 44%;
+  left: 250px;
+  right: 120px;
+  color: var(--ink-2);
+  font-size: 17px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* fios */
+
+.wire__line,
+.wire__arrow,
+.wire__pull {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wire__hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.wire__hit:focus-visible {
+  outline: none;
+  stroke: var(--rule-soft);
+}
+
+.wire__hit:hover + .wire__line {
+  stroke-width: 2.4;
+}
+
+.wire.is-selected .wire__line,
+.wire.is-selected .wire__arrow {
+  stroke-width: 2.8;
+}
+
+.wire__cut {
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.wire__cut circle {
+  fill: var(--paper);
+  stroke: var(--pencil);
+  stroke-width: 1.5;
+}
+
+.wire__cut path {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+.wire__pull {
+  stroke: var(--ink-2);
+  stroke-dasharray: 5 4;
+}
+
+.wire__pull.is-ok {
+  stroke: var(--ink);
+  stroke-width: 2.2;
+  stroke-dasharray: none;
+}
+
+.wire__pull.is-bad {
+  stroke: var(--pencil);
+}
+
+/* Durante o ensaio o traço recua, pra quem aparece ser o tráfego. */
+.board.is-playing .wire__line,
+.board.is-playing .wire__arrow {
+  stroke: var(--ink-2);
+  opacity: 0.55;
+}
+
+/* peças */
+
+.piece {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 136px;
+  height: 56px;
+  padding: 0 8px 0 9px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.piece:active {
+  cursor: grabbing;
+}
+
+.board.is-playing .piece {
+  cursor: pointer;
+}
+
+/* Convenção de desenho: o que já existia vai em traço fino, o que é novo em traço forte. */
+.piece.is-existing {
+  border-width: 1px;
+}
+
+.piece .symbol {
+  flex: none;
+}
+
+.piece__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.piece__name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.piece__meta,
+.piece__tag {
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Seleção tracejada em volta, como numa prancheta de CAD. */
+.piece.is-selected {
+  outline: 1.5px dashed var(--ink);
+  outline-offset: 4px;
+}
+
+.piece:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.piece.is-drop-ok {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.piece.is-drop-bad {
+  outline: 2px dashed var(--pencil);
+  outline-offset: 3px;
+}
+
+.piece__port {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  opacity: 0;
+  cursor: crosshair;
+}
+
+/* Área de toque maior que a bolinha. */
+.piece__port::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+
+.piece__port--left {
+  left: -7px;
+}
+
+.piece__port--right {
+  right: -7px;
+}
+
+.piece:hover .piece__port,
+.piece.is-selected .piece__port,
+.piece:focus-visible .piece__port {
+  opacity: 1;
+}
+
+.piece__port:hover {
+  background: var(--ink);
+}
+
+@media (hover: none) {
+  .piece__port {
+    opacity: 1;
+  }
+}
+
+.piece__load {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 14px;
+}
+
+.pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.pips i {
+  width: 9px;
+  height: 9px;
+  border: 1.3px solid var(--ink);
+}
+
+.pips i.is-on {
+  background: var(--ink);
+}
+
+.pips--wait i {
+  width: 4px;
+  border-color: var(--ink-2);
+}
+
+.pips--wait i.is-on {
+  border-color: var(--pencil);
+  background: var(--pencil);
+}
+
+/* Máquina maior: a mesma régua com mais divisões, pra peça não crescer. */
+.pips--m,
+.pips--l {
+  gap: 1px;
+}
+
+.pips--m i,
+.pips--l i {
+  border: 0;
+  background: var(--rule-soft);
+}
+
+.pips--m i.is-on,
+.pips--l i.is-on {
+  background: var(--ink);
+}
+
+.pips--wait.pips--m i.is-on,
+.pips--wait.pips--l i.is-on {
+  background: var(--pencil);
+}
+
+.pips--m i {
+  width: 4.5px;
+}
+
+.pips--l i {
+  width: 2.75px;
+}
+
+.pips--wait.pips--m i {
+  width: 2.5px;
+}
+
+.pips--wait.pips--l i {
+  width: 1.25px;
+}
+
+/* A letra do tamanho da máquina, ao lado do custo. */
+.piece__size {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 12px;
+  vertical-align: 1px;
+}
+
+.piece.is-full {
+  border-color: var(--pencil);
+}
+
+.piece.is-down {
+  border-color: var(--pencil);
+  border-style: dashed;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 6px, rgba(196, 38, 31, 0.2) 6px 7px),
+    var(--paper);
+}
+
+.piece.is-down .piece__meta {
+  color: var(--pencil);
+  font-weight: 700;
+}
+
+.piece--ghost {
+  position: fixed;
+  z-index: 60;
+  border-style: dashed;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.piece--ghost.is-over {
+  border-style: solid;
+  opacity: 1;
+}
+
+/* anotações do revisor */
+
+.mark__loop {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 0.5s ease-out forwards;
+  animation-delay: calc(var(--i) * 140ms + 120ms);
+}
+
+.mark__note {
+  fill: var(--pencil);
+  font-size: 15px;
+  font-weight: 720;
+  opacity: 0;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  animation: appear 0.25s ease-out forwards;
+  animation-delay: calc(var(--i) * 140ms + 480ms);
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
+
+/* ───────────── lista de peças ───────────── */
+
+.parts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.parts__list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.parts__none {
+  max-width: 52ch;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.part {
+  display: grid;
+  grid-template-columns: 22px auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 4px 10px 4px 8px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  text-align: left;
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+}
+
+.part .symbol {
+  grid-row: 1 / 3;
+}
+
+.part__name {
+  grid-column: 2 / 4;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.part__meta,
+.part__cost {
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.part__cost {
+  justify-self: end;
+}
+
+.part:not(:disabled):hover {
+  background: var(--paper-deep);
+}
+
+.part:disabled {
+  border-style: dashed;
+  opacity: 0.42;
+  cursor: default;
+}
+
+/* ───────────── bancada de ensaio ───────────── */
+
+/* As três faixas têm altura fixa: a bancada não muda de tamanho entre desenhar e ensaiar. */
+.bench {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'top top top'
+    'main timeline timeline'
+    'voice voice legend';
+  gap: 8px 14px;
+  align-items: center;
+  min-width: 0;
+  padding: 9px 14px 9px 12px;
+}
+
+.bench__top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 43px;
+}
+
+.bench__main {
+  grid-area: main;
+  align-self: start;
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.transport__time {
+  min-width: 52px;
+  margin: 0 4px 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.speed {
+  display: flex;
+  margin-right: 6px;
+  border: 1px solid var(--rule);
+}
+
+.speed button {
+  min-width: 34px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.speed button + button {
+  border-left: 1px solid var(--rule-soft);
+}
+
+.speed button[aria-checked='true'] {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+/* Duas linhas, na altura da linha de voz: os tipos de pedido em cima, como ler embaixo. */
+.legend {
+  grid-area: legend;
+  align-self: start;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 21px;
+  white-space: nowrap;
+}
+
+.legend ul {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend__key .glyph {
+  color: var(--ink-2);
+}
+
+.legend__err {
+  display: inline-grid;
+  color: var(--pencil);
+}
+
+.glyph {
+  flex: none;
+}
+
+.glyph--read {
+  color: var(--read);
+}
+
+.glyph--write {
+  color: var(--write);
+}
+
+.glyph--static {
+  color: var(--static);
+}
+
+.glyph--job {
+  color: var(--job);
+}
+
+.timeline {
+  grid-area: timeline;
+  position: relative;
+  min-width: 0;
+}
+
+.timeline__track {
+  position: relative;
+  height: 38px;
+  border-bottom: 1.5px solid var(--ink);
+  border-left: 1px solid var(--rule);
+}
+
+.timeline.is-live .timeline__track {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.timeline__load {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.load {
+  opacity: 0.42;
+}
+
+.load--read {
+  fill: var(--read);
+}
+
+.load--write {
+  fill: var(--write);
+}
+
+.load--static {
+  fill: var(--static);
+}
+
+.load--job {
+  fill: var(--job);
+}
+
+.timeline__crash {
+  position: absolute;
+  top: -5px;
+  bottom: 0;
+  border-left: 1.5px dashed var(--pencil);
+  pointer-events: none;
+}
+
+.timeline__crash span {
+  --casl: 1;
+  --slnt: -11;
+  position: absolute;
+  top: -4px;
+  left: 5px;
+  color: var(--pencil);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.timeline__event {
+  position: absolute;
+  bottom: -1.5px;
+  width: 2px;
+  height: 9px;
+  margin-left: -1px;
+  background: var(--ink-2);
+  pointer-events: none;
+}
+
+.timeline__event--bad {
+  height: 13px;
+  background: var(--pencil);
+}
+
+.timeline__event--good {
+  background: var(--stamp-ok);
+}
+
+.timeline__needle {
+  position: absolute;
+  top: -6px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.timeline__needle::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: -4px;
+  border: 5px solid transparent;
+  border-top-color: var(--ink);
+}
+
+.timeline__phases {
+  position: relative;
+  height: 18px;
+}
+
+.phase {
+  position: absolute;
+  top: 3px;
+  overflow: hidden;
+  padding-left: 5px;
+  border-left: 1px solid var(--rule);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phase--peak {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.phase--chaos {
+  color: var(--pencil);
+  font-weight: 700;
+}
+
+.timeline__ruler {
+  position: relative;
+  height: 13px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.timeline__ruler span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.timeline__ruler span:first-child {
+  transform: none;
+}
+
+/* A linha de voz: narra o ensaio e explica por que uma ligação não vale. */
+.voice {
+  --casl: 1;
+  --slnt: -8;
+  --crsv: 1;
+  grid-area: voice;
+  /* Sempre duas linhas de altura, pra bancada não crescer quando a frase é longa. */
+  display: -webkit-box;
+  height: 42px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 21px;
+}
+
+.voice--bad {
+  color: var(--pencil);
+}
+
+.voice--good {
+  color: var(--stamp-ok);
+}
+
+/* ───────────── carimbo da prancha ───────────── */
+
+.block {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--rule);
+}
+
+/* O nome do jogo e, no canto, a chave de idioma. */
+.block__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-right: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.block__brand {
+  /* O nome em três linhas, na letra de balão: é o único lugar onde ela aparece. */
+  display: grid;
+  justify-items: start;
+  padding: 9px 0 8px 12px;
+  font-family: 'Bagel Fat One', var(--font);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+.block__brand span:nth-child(2) {
+  font-size: 0.66em;
+  line-height: 1.1;
+}
+
+.lang {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--rule);
+}
+
+.lang button {
+  min-width: 27px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.lang button + button {
+  border-left: 1px solid var(--rule-soft);
+}
+
+.lang button:hover {
+  background: var(--paper-deep);
+}
+
+.lang button[aria-checked='true'] {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+.block__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 1;
+}
+
+.block__fields > div {
+  padding: 6px 12px 7px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.block__fields > div:last-child {
+  border-left: 1px solid var(--rule-soft);
+}
+
+.block__wide {
+  grid-column: 1 / 3;
+}
+
+.block__fields dt {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.block__fields dd {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.block__nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px 10px;
+}
+
+.block__nav .tool--text {
+  flex: 1;
+  justify-content: center;
+}
+
+/* ───────────── índice de pranchas ───────────── */
+
+.index {
+  width: 100%;
+  max-width: min(640px, 94vw);
+  max-height: 88dvh;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.index::backdrop {
+  background: rgba(39, 43, 140, 0.3);
+}
+
+.index__sheet {
+  padding: 18px 20px 16px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+}
+
+.index__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.index__head h2 {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+/* Um bloco por nível, com o nome e uma linha sobre o que ele ensina. */
+.index__tier + .index__tier {
+  margin-top: 14px;
+}
+
+.index__tier h3 {
+  font-size: 14px;
+  font-weight: 780;
+}
+
+.index__tier > p {
+  margin-bottom: 4px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.index__item {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-top: 1px solid var(--rule-soft);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.index__item:not(:disabled):hover,
+.index__item[aria-current='page'] {
+  background: var(--paper-deep);
+}
+
+.index__item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.index__no {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.index__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.index__text strong {
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.index__text span,
+.index__state {
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.index__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.index__state.is-pass {
+  color: var(--stamp-ok);
+  font-weight: 650;
+}
+
+.index__foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-soft);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+/* ───────────── placar e conta (só com Supabase) ───────────── */
+
+.board-list {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.board-list h3 {
+  margin-bottom: 6px;
+}
+
+.board-list__status {
+  margin-bottom: 8px;
+  color: var(--stamp-ok);
+  font-weight: 650;
+}
+
+.board-list__empty {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.board-list__rows {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: 30px 20px minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 13px;
+}
+
+.ranking .board-row {
+  grid-template-columns: 30px 20px minmax(0, 1fr) auto;
+}
+
+.board-row.is-mine {
+  font-weight: 700;
+}
+
+.board-row__place {
+  font-weight: 700;
+}
+
+.board-row__avatar {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--rule-soft);
+  object-fit: cover;
+}
+
+.board-row__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-row__you,
+.board-row__time,
+.board-row__points {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.account--out {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.account__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* No laudo: o troféu e a posição, numa linha que abre o placar. */
+.trophy-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--rule);
+  background: none;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trophy-line:hover {
+  background: var(--paper-deep);
+}
+
+.trophy-line .trophy {
+  color: var(--stamp-ok);
+}
+
+.trophy-line__more {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+/* O modal do placar usa a mesma folha do índice de pranchas. */
+.leaderboard__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.leaderboard__title .trophy {
+  color: var(--stamp-ok);
+}
+
+.leaderboard__sheet {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.leaderboard .board-list:first-of-type {
+  border-top: 0;
+  margin-top: 8px;
+  padding-top: 0;
+}
+
+/* "Apoie o projeto": discreto, a lápis, sem cara de cobrança. */
+.support {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-soft);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.support__ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.support__pix {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.support__pix code {
+  padding: 1px 5px;
+  border: 1px solid var(--rule-soft);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 12px;
+  font-variation-settings: 'MONO' 1;
+  overflow-wrap: anywhere;
+}
+
+/* O Pix com QR code: o código à esquerda, como ler e o botão de copiar ao lado. */
+.support__pix--code {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.support__qr {
+  display: block;
+  flex: none;
+  width: 116px;
+  height: 116px;
+}
+
+.support__qr-paper {
+  fill: #fff;
+}
+
+.support__qr-ink {
+  fill: var(--ink);
+}
+
+.support__pix-how {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  max-width: 32ch;
+}
+
+/* No toque ninguém escaneia a própria tela: fica só o botão de copiar. */
+@media (hover: none) {
+  .support__qr {
+    display: none;
+  }
+}
+
+/* ───────────── telas menores ───────────── */
+
+/* Tablet em pé e menores: as notas sobem pra cima do desenho e a página passa a rolar. */
+@media (max-width: 900px) {
+  .page {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .sheet {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+
+  .work {
+    grid-template-rows: auto auto;
+  }
+
+  .board {
+    height: clamp(320px, 56dvh, 560px);
+  }
+
+  /* Com a coluna em cima do desenho, título e requisitos ficam lado a lado com o resto. */
+  .notes {
+    flex-direction: row;
+    max-height: 32dvh;
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .notes__top {
+    flex: 0 0 42%;
+    padding-bottom: 14px;
+    overflow-y: auto;
+  }
+
+  .notes__body {
+    padding-top: 4px;
+    border-left: 1px solid var(--rule-soft);
+  }
+
+  .lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .block {
+    flex-direction: row;
+    align-items: stretch;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+
+  .block__top {
+    border-right: 1px solid var(--rule);
+    border-bottom: 0;
+  }
+
+  /* Com o carimbo deitado, o nome vai numa linha só. */
+  .block__brand {
+    display: flex;
+    gap: 0.3em;
+    align-items: baseline;
+    font-size: 15px;
+  }
+
+  /* No dedo, a chave de idioma precisa de um alvo maior. */
+  .lang button {
+    min-width: 32px;
+    height: 28px;
+  }
+
+  .block__fields {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
+
+  .block__fields > div {
+    border-bottom: 0;
+    border-left: 1px solid var(--rule-soft);
+  }
+
+  .block__fields > div:first-child {
+    border-left: 0;
+  }
+
+  .block__wide {
+    grid-column: auto;
+  }
+
+  .block__nav {
+    align-items: center;
+    border-left: 1px solid var(--rule);
+  }
+}
+
+@media (max-width: 700px) {
+  .page {
+    padding: 6px;
+  }
+
+  .notes {
+    flex-direction: column;
+    max-height: none;
+  }
+
+  .notes__top {
+    flex: none;
+    padding-bottom: 0;
+    overflow: visible;
+  }
+
+  .notes__body {
+    overflow: visible;
+    padding-top: 0;
+    border-left: 0;
+  }
+
+  .parts {
+    flex-wrap: wrap;
+  }
+
+  .parts__list {
+    flex-basis: 100%;
+  }
+
+  .bench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'main'
+      'timeline'
+      'voice'
+      'legend';
+  }
+
+  .btn--run {
+    width: 100%;
+  }
+
+  .transport {
+    flex-wrap: wrap;
+  }
+
+  .legend ul {
+    justify-content: flex-start;
+  }
+
+  .block {
+    flex-wrap: wrap;
+  }
+
+  /* Falta largura pro nome e a chave de idioma lado a lado: um em cima do outro. */
+  .block__top {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 10px 8px 12px;
+  }
+
+  .block__brand {
+    padding: 0;
+  }
+
+  .block__nav {
+    flex-basis: 100%;
+    border-top: 1px solid var(--rule-soft);
+    border-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp,
+  .mark__loop,
+  .mark__note {
+    animation: none;
+  }
+
+  .mark__loop {
+    stroke-dashoffset: 0;
+  }
+
+  .mark__note {
+    opacity: 1;
+  }
+}

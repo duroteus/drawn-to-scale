@@ -1,0 +1,34 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# protótipo de design: pasta de trabalho do build
+design/.build
+
+# Supabase: estado local e segredos, e o motor empacotado pra função (npm run build:score)
+supabase/.temp
+supabase/.branches
+supabase/functions/.env
+supabase/functions/_shared/score.js
+.env.development.local

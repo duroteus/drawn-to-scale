@@ -1,0 +1,270 @@
+/**
+ * Tipos do motor. Nada aqui depende de React nem do navegador:
+ * o motor inteiro roda em Node (é assim que os testes validam as pranchas).
+ *
+ * O motor também não tem nenhum texto pro jogador: ele produz códigos e números, e
+ * quem escreve as frases, em cada idioma, é a camada de `src/i18n`.
+ *
+ * Tempo: os dados das pranchas usam segundos; dentro do motor tudo é em ms.
+ */
+
+export type PieceKind =
+  | 'client'
+  | 'cdn'
+  | 'lb'
+  | 'server'
+  | 'cache'
+  | 'db'
+  | 'replica'
+  | 'queue'
+  | 'worker'
+
+/** O que os usuários pedem. */
+export type ReqKind = 'read' | 'write' | 'static' | 'job'
+
+/**
+ * Tamanho de máquina, pelo quanto multiplica as vagas: 1 é a pequena, 2 a média, 4 a
+ * grande (a maior que existe). Só servidor, banco e réplica têm tamanho.
+ */
+export type Size = 1 | 2 | 4
+
+export interface PieceNode {
+  id: string
+  kind: PieceKind
+  /**
+   * O que distingue esta peça das outras do mesmo tipo: "A", "B"… ou "2", "3"…
+   * Vazio quando é a primeira. O nome que o jogador lê ("Servidor A", "Server A")
+   * é montado com isso, no idioma dele.
+   */
+  tag: string
+  x: number
+  y: number
+  /** Tamanho da máquina. Ausente é a pequena (1): é assim que toda peça começa. */
+  size?: Size
+  /** Peça que já veio na prancha: pode mover, religar e trocar de tamanho, não pode remover. */
+  fixed?: boolean
+}
+
+/** Ligação dirigida: `from` chama `to`, e a resposta volta pelo mesmo fio. */
+export interface Wire {
+  id: string
+  from: string
+  to: string
+}
+
+export interface Design {
+  nodes: PieceNode[]
+  wires: Wire[]
+}
+
+// ───────────────────────────── Prancha (fase) ─────────────────────────────
+
+export interface Stream {
+  kind: ReqKind
+  /** Pontos [segundo, pedidos/s], interpolados linearmente. */
+  rate: [number, number][]
+  /** Quantos itens distintos existem e quão concentrado é o acesso (Zipf). */
+  keys?: { count: number; skew: number }
+}
+
+export type CrashTarget = { id: string } | { kind: PieceKind; pick: 'busiest' | 'first' }
+
+export interface ScenarioEvent {
+  /** Segundo em que acontece. */
+  at: number
+  type: 'crash'
+  target: CrashTarget
+  /** Volta ao ar depois de tantos segundos. Ausente: não volta durante o ensaio. */
+  recoverAfter?: number
+}
+
+/** Um trecho do roteiro do ensaio. O rótulo de cada fase fica com os textos da prancha. */
+export interface Phase {
+  from: number
+  to: number
+  tone: 'calm' | 'peak' | 'chaos'
+}
+
+export type Requirement =
+  | { type: 'success'; min: number; kinds?: ReqKind[] }
+  | { type: 'p95'; max: number; kinds?: ReqKind[] }
+  | { type: 'jobs'; min: number }
+  | { type: 'budget'; max: number }
+
+/**
+ * Os dados de uma prancha. Os textos (título, briefing, dicas, lição) ficam em
+ * `src/i18n`, um conjunto por idioma, com a mesma chave `id`.
+ */
+export interface Level {
+  id: string
+  number: number
+  seed: number
+  /** Segundos de tráfego. */
+  duration: number
+  /** Segundos extras pra esperar as últimas respostas e a fila esvaziar. */
+  drain: number
+  /** Tráfego por peça "Usuários" (id da peça). */
+  traffic: Record<string, Stream[]>
+  events: ScenarioEvent[]
+  phases: Phase[]
+  requirements: Requirement[]
+  /** Quantas peças de cada tipo o jogador pode acrescentar. */
+  inventory: Partial<Record<PieceKind, number>>
+  /** O jogador pode trocar o tamanho das máquinas (servidor, banco, réplica). */
+  resize?: boolean
+  /** O que já vem desenhado. */
+  preset: Design
+}
+
+// ───────────────────────────── Saída do ensaio ─────────────────────────────
+
+export type FailReason =
+  | 'no-entry' // usuários sem ligação
+  | 'down' // a peça estava fora do ar
+  | 'overload' // a peça estava lotada e recusou
+  | 'no-db' // servidor sem banco ligado
+  | 'db-down' // servidor tem banco, mas nenhum respondendo
+  | 'lb-empty' // balanceador sem servidores ligados
+  | 'lb-no-healthy' // balanceador sem servidores no ar
+  | 'cdn-no-origin' // CDN sem origem pra buscar
+  | 'replica-empty' // réplica sem replicação: não tem os dados
+  | 'replica-readonly' // escrita mandada pra réplica
+  | 'queue-full' // fila cheia
+  | 'no-handler' // a peça não sabe atender isso
+  | 'timeout' // o usuário desistiu de esperar
+  | 'worker-no-db' // worker sem banco pra gravar o resultado
+  | 'job-stuck' // tarefa aceita, mas não processada até o fim
+
+/** Um trecho de viagem de um pedido (ou resposta) por um fio. */
+export interface Hop {
+  wire: number
+  /** 1: no sentido do fio (ida). -1: voltando (resposta). */
+  dir: 1 | -1
+  t0: number
+  t1: number
+  req: number
+  kind: ReqKind
+  shape: HopShape
+}
+
+/**
+ * req: pedido do usuário indo · sub: chamada interna (banco, cache, fila)
+ * ok: resposta boa · err: erro · miss: cache não tinha · aux: aviso sem resposta
+ */
+export type HopShape = 'req' | 'sub' | 'ok' | 'err' | 'miss' | 'aux'
+
+export type FxType = 'reject' | 'lost' | 'timeout' | 'crash' | 'recover'
+
+/** Efeito pontual numa peça (um X vermelho quando ela recusa um pedido, etc.). */
+export interface Fx {
+  t: number
+  node: number
+  type: FxType
+}
+
+export type SimEvent = { t: number; tone: 'info' | 'good' | 'warn' | 'bad' } & SimEventBody
+
+export type SimEventBody =
+  /** Começou a fase de número `index` do roteiro da prancha. */
+  | { code: 'phase'; index: number }
+  | { code: 'first-ok' }
+  | { code: 'fail'; reason: FailReason; node: number }
+  | { code: 'crash'; node: number }
+  | { code: 'recover'; node: number }
+  | { code: 'detected'; node: number; by: number[] }
+  | { code: 'promoted'; node: number; from: number }
+  | { code: 'cache-warm'; node: number }
+  | { code: 'backlog'; node: number; depth: number }
+  | { code: 'drained'; node: number }
+  | { code: 'traffic-end' }
+
+export interface ReqRec {
+  id: number
+  kind: ReqKind
+  /** Índice da peça "Usuários" que mandou. */
+  client: number
+  key: number
+  t0: number
+  /** Quando o usuário recebeu a resposta final (ou desistiu). -1 enquanto pendente. */
+  t1: number
+  ok: boolean
+  reason?: FailReason
+  /** Índice da peça onde o pedido morreu. */
+  at?: number
+  /** Última peça em que o pedido chegou. */
+  where: number
+  /** Tarefas: quando terminou de ser processada. */
+  jobDone?: number
+  jobFail?: FailReason
+  jobAt?: number
+}
+
+export interface NodeStats {
+  received: number
+  done: number
+  rejected: number
+  lost: number
+  hits: number
+  misses: number
+  peakQueue: number
+}
+
+/** Estado das peças amostrado a cada `dt` ms, em arrays achatados [quadro * n + peça]. */
+export interface Frames {
+  dt: number
+  count: number
+  n: number
+  busy: Uint16Array
+  queue: Uint16Array
+  up: Uint8Array
+  /** Cache/CDN: taxa de acerto acumulada (0..1, ou -1 sem consultas). Réplica: 1 se promovida. */
+  aux: Float32Array
+}
+
+export interface SimRun {
+  /** Duração total simulada em ms (tráfego + espera final). */
+  end: number
+  /** Fim do tráfego em ms. */
+  trafficEnd: number
+  /** Momento do último movimento: depois disso não acontece mais nada. */
+  quiet: number
+  hops: Hop[]
+  /** Maior duração de um trecho, pra busca rápida dos trechos ativos. */
+  maxHop: number
+  fx: Fx[]
+  events: SimEvent[]
+  reqs: ReqRec[]
+  stats: NodeStats[]
+  frames: Frames
+}
+
+export interface Check {
+  req: Requirement
+  /** Valor medido: taxa 0..1, ms, ou R$. NaN se não deu pra medir. */
+  value: number
+  pass: boolean
+  /** Valor acumulado em cada quadro, pra mostrar ao vivo. */
+  series: Float32Array
+}
+
+/** Um motivo de falha agrupado, pro laudo. */
+export interface Cause {
+  reason: FailReason
+  node: number
+  count: number
+  /** true: são tarefas que não foram processadas (não pedidos recusados). */
+  job: boolean
+}
+
+export interface Verdict {
+  passed: boolean
+  checks: Check[]
+  causes: Cause[]
+  total: number
+  ok: number
+  cost: number
+}
+
+export interface SimResult extends SimRun {
+  verdict: Verdict
+}
