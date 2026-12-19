@@ -63,12 +63,16 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.resize('db-1', 2)
   },
   'pane-as-seis': (d) => {
+    // Três servidores iguais no lugar de um M e um P: custa menos, e cair um deixa dois.
+    d.resize('server-1', 1)
     const s = d.add('server', 480, 500)
     d.wire('lb-1', s).wire(s, 'db-1')
   },
   cardapio: (d) => {
+    // Com o cache respondendo o que se repete, o banco volta pro tamanho P.
     const cache = d.add('cache', 700, 20)
     for (const s of d.ids('server')) d.wire(s, cache)
+    d.resize('db-1', 1)
   },
   'nota-fiscal': (d) => {
     const queue = d.add('queue', 700, 440)

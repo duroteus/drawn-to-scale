@@ -10,6 +10,34 @@ export interface Saved {
   estimates: Record<string, number>
   unlockAll: boolean
   speed: number
+  /** A revisão em que isto foi guardado (`SAVE_REV`). Ausente é a primeira. */
+  rev?: number
+}
+
+/**
+ * A revisão do que fica guardado. Sobe quando uma prancha muda o que já vem desenhado:
+ * o jogo guarda o desenho de todas as pranchas, inclusive das que o jogador nem abriu,
+ * então sem isto quem já tinha jogado ficaria pra sempre com o desenho inicial antigo.
+ */
+export const SAVE_REV = 2
+
+/** As pranchas redesenhadas, e a revisão em que cada uma mudou. */
+const REDRAWN: Record<string, number> = {
+  'pane-as-seis': 2,
+  cardapio: 2,
+}
+
+/**
+ * O desenho guardado é o começo antigo de uma prancha que foi redesenhada depois? Vale
+ * pra quem guardou antes da mudança e não tinha acrescentado nem ligado nada: as mesmas
+ * peças e as mesmas ligações do começo. Desenho em que o jogador já trabalhou fica.
+ */
+export function staleStart(rev: number, levelId: string, design: Design, preset: Design): boolean {
+  if (rev >= (REDRAWN[levelId] ?? 0)) return false
+  if (design.nodes.length !== preset.nodes.length || design.wires.length !== preset.wires.length) return false
+  const ids = new Set(preset.nodes.map((n) => n.id))
+  const wires = new Set(preset.wires.map((w) => w.id))
+  return design.nodes.every((n) => ids.has(n.id)) && design.wires.every((w) => wires.has(w.id))
 }
 
 /** Um progresso que ainda não jogou nada: nenhuma aprovação e nenhum ensaio. */
@@ -62,5 +90,6 @@ export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, d
     estimates: { ...remote.estimates, ...local.estimates },
     unlockAll: local.unlockAll || remote.unlockAll,
     speed: local.speed,
+    rev: local.rev,
   }
 }

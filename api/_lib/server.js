@@ -5,14 +5,15 @@ import pg from "pg";
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
 var CASE_IDS = ["encurtador"];
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
-function p(kind, n, x, y, tag = "") {
+function p(kind, n, x, y, tag = "", size = 1) {
 	return {
 		id: `${kind}-${n}`,
 		kind,
 		tag,
 		x,
 		y,
-		fixed: true
+		fixed: true,
+		...size > 1 ? { size } : {}
 	};
 }
 function w(from, to) {
@@ -203,7 +204,7 @@ var LEVELS = [
 		preset: design([
 			p("client", 1, 40, 300),
 			p("lb", 1, 260, 300),
-			p("server", 1, 480, 220, "A"),
+			p("server", 1, 480, 220, "A", 2),
 			p("server", 2, 480, 380, "B"),
 			p("db", 1, 920, 300)
 		], [
@@ -268,7 +269,7 @@ var LEVELS = [
 			p("server", 2, 480, 240, "B"),
 			p("server", 3, 480, 360, "C"),
 			p("server", 4, 480, 480, "D"),
-			p("db", 1, 920, 300)
+			p("db", 1, 920, 300, "", 2)
 		], [
 			[USERS, "lb-1"],
 			["lb-1", "server-1"],

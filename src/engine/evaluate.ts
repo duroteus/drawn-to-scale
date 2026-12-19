@@ -8,6 +8,18 @@ export function costOf(design: Design): number {
   return total
 }
 
+/**
+ * O projeto foi reprovado só pelo custo? Nesse caso tudo o que se mede no ensaio foi
+ * cumprido, e o que há pra dizer é quanto custou e quanto podia custar.
+ */
+export function overBudgetOnly(verdict: Verdict): { cost: number; max: number } | null {
+  if (verdict.passed) return null
+  const failed = verdict.checks.filter((c) => !c.pass)
+  const budget = failed.find((c) => c.req.type === 'budget')
+  if (!budget || failed.length !== 1 || budget.req.type !== 'budget') return null
+  return { cost: verdict.cost, max: budget.req.max }
+}
+
 /** Um valor medido cumpre o requisito? (Sem medição, não cumpre.) */
 export function meets(req: Requirement, value: number): boolean {
   if (Number.isNaN(value)) return false

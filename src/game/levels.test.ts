@@ -158,25 +158,44 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(topCause(res, design)).toMatch(/^no-db@server /)
   })
 
-  it('4: sem servidor de folga, a queda derruba o que sobrou', () => {
+  it('4: do jeito que vem, a máquina grande é a que cai, e a pequena que sobra não dá conta', () => {
     const level = levelById('pane-as-seis')
     const res = runTest(level.preset, level)
+    expect(failed(res)).toEqual(['success'])
+    const crash = res.events.find((e) => e.code === 'crash')
+    expect(crash && 'node' in crash && level.preset.nodes[crash.node].id).toBe('server-1')
     expect(topCause(res, level.preset)).toBe('overload@server B')
   })
 
-  it('4: aumentar um servidor em vez de pôr outro não é folga: a máquina grande é a que cai', () => {
-    for (const big of ['server-1', 'server-2']) {
-      const { res, design } = attempt('pane-as-seis', (d) => d.resize(big, 2))
-      expect(failed(res), big).toEqual(['success'])
-      const crash = res.events.find((e) => e.code === 'crash')
-      expect(crash && 'node' in crash && design.nodes[crash.node].id, big).toBe(big)
-    }
+  it('4: pôr mais um servidor sem diminuir o grande aguenta a queda, mas não cabe no orçamento', () => {
+    const { res } = attempt('pane-as-seis', (d) => {
+      const s = d.add('server', 480, 500)
+      d.wire('lb-1', s).wire(s, 'db-1')
+    })
+    expect(failed(res)).toEqual(['budget'])
   })
 
-  it('5: o gargalo sem cache é o banco, e mais servidores não resolvem', () => {
+  it('4: dois servidores médios também aguentam, e também não cabem', () => {
+    expect(failed(attempt('pane-as-seis', (d) => d.resize('server-2', 2)).res)).toEqual(['budget'])
+  })
+
+  it('4: só diminuir o grande deixa dois pequenos, e cair um derruba o que sobrou', () => {
+    expect(failed(attempt('pane-as-seis', (d) => d.resize('server-1', 1)).res)).toEqual(['success'])
+  })
+
+  it('5: do jeito que vem, o banco maior aguenta o movimento, mas não cabe no orçamento', () => {
     const level = levelById('cardapio')
-    expect(topCause(runTest(level.preset, level), level.preset)).toBe('overload@db')
+    expect(failed(runTest(level.preset, level))).toEqual(['budget'])
+  })
+
+  it('5: só voltar o banco pro tamanho pequeno faz dele o gargalo, e mais servidores não resolvem', () => {
+    const small = attempt('cardapio', (d) => d.resize('db-1', 1))
+    expect(failed(small.res)).not.toContain('budget')
+    expect(topCause(small.res, small.design)).toBe('overload@db')
+
+    const level = levelById('cardapio')
     const more = new Draft({ ...level, requirements: level.requirements.filter((r) => r.type !== 'budget') })
+    more.resize('db-1', 1)
     for (const y of [10, 610]) {
       const s = more.add('server', 500, y)
       more.wire('lb-1', s).wire(s, 'db-1')
@@ -186,12 +205,20 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(topCause(res, more.design)).toBe('overload@db')
   })
 
-  it('5: um banco maior aguentaria, mas não cabe no orçamento', () => {
-    expect(failed(attempt('cardapio', (d) => d.resize('db-1', 2)).res)).toEqual(['budget'])
+  it('5: só pôr o cache, sem diminuir o banco, estoura mais ainda o orçamento', () => {
+    const { res } = attempt('cardapio', (d) => {
+      const cache = d.add('cache', 700, 20)
+      for (const s of d.ids('server')) d.wire(s, cache)
+    })
+    expect(failed(res)).toEqual(['budget'])
   })
 
   it('5: cache ligado em um servidor só não basta', () => {
-    const { res } = attempt('cardapio', (d) => d.wire('server-1', d.add('cache', 760, 60)))
+    const { res } = attempt('cardapio', (d) => {
+      d.wire('server-1', d.add('cache', 760, 60))
+      d.resize('db-1', 1)
+    })
+    expect(failed(res)).not.toContain('budget')
     expect(res.verdict.passed).toBe(false)
   })
 

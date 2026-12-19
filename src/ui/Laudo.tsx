@@ -1,3 +1,4 @@
+import { overBudgetOnly } from '../engine/evaluate.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine } from './Online.tsx'
@@ -23,6 +24,7 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
   const { verdict } = result
   const causes = verdict.causes.slice(0, 4)
   const lost = verdict.total - verdict.ok
+  const over = overBudgetOnly(verdict)
   // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
   const idle = design.nodes.filter((n, i) => n.kind !== 'client' && result.stats[i].received === 0)
 
@@ -30,7 +32,10 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
     <section className="laudo" aria-labelledby="laudo-title">
       <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
       {causes.length === 0 ? (
-        <p>{t.report.allServed(verdict.total)}</p>
+        <>
+          <p>{t.report.allServed(verdict.total)}</p>
+          {over && <p>{t.report.overBudget(t.format.money(over.cost), t.format.money(over.max))}</p>}
+        </>
       ) : (
         <p>{lost > 0 ? t.report.lost(lost, verdict.total) : t.report.unfinished}</p>
       )}

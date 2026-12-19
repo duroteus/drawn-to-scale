@@ -411,14 +411,15 @@ const levels: Record<LevelId, LevelText> = {
     ask: 'Continuar atendendo quando um servidor cair.',
     story: [
       'Semana passada um servidor travou às 6 da manhã, bem na hora do pão. Marta quer garantia de que isso não derruba o site de novo.',
+      'Hoje o site roda em dois servidores: um M, que faz a maior parte do trabalho, e um P. E a conta do mês já está no limite do orçamento.',
       `No ensaio, um servidor cai no meio do movimento e não volta. O balanceador confere a saúde dos servidores, mas leva ${secs(TIMING.detect)} pra perceber a queda.`,
     ],
     scenario: '6 consultas por segundo. Aos 10 s, o servidor mais ocupado cai.',
     phases: ['Manhã normal', 'Um servidor a menos'],
     hints: [
-      'Depois da queda, quantos servidores sobram? Eles dão conta de 6 consultas por segundo?',
-      'Neste cenário, cada servidor atende umas 3 consultas por segundo.',
-      'Tenha um servidor além do necessário: assim perder um não faz falta.',
+      'Qual servidor é o mais ocupado? É ele que cai. O que sobra dá conta de 6 consultas por segundo?',
+      'Um servidor P atende umas 3 consultas por segundo, e o M, o dobro. Pôr mais um P aguenta a queda, mas não cabe no orçamento.',
+      'Troque o servidor M por um P e acrescente mais um P. Três iguais custam menos, e perder qualquer um deixa dois de pé.',
     ],
     lesson: {
       title: 'Folga pra falhar',
@@ -427,21 +428,21 @@ const levels: Record<LevelId, LevelText> = {
   },
   cardapio: {
     title: 'Cardápio na ponta da língua',
-    ask: 'Parar de perguntar a mesma coisa pro banco.',
+    ask: 'Baixar a conta do mês sem deixar o cardápio lento.',
     story: [
       'A PãoJá cresceu, e quase todo mundo olha os mesmos itens: pão francês, pão de queijo, sonho.',
-      `O banco atende ${db.slots} consultas por vez e está no limite. Colocar mais servidores não muda isso, porque todos perguntam pro mesmo banco.`,
+      'Pra dar conta do movimento, o banco foi trocado por um M. Funcionou, mas a conta do mês passou do combinado. Marta quer o site rápido como está, gastando menos.',
     ],
     scenario: 'O movimento sobe até 14 consultas por segundo, quase todas nos mesmos itens.',
     phases: ['Padaria abrindo', 'Fila na porta'],
     hints: [
-      `Repare no Banco: as ${db.slots} vagas vivem cheias e ele recusa consultas.`,
-      'Mais servidores só mandam mais consultas pro mesmo banco. E um banco maior não cabe no orçamento.',
-      'Ligue cada servidor num Cache. O servidor pergunta primeiro pro cache e só vai ao banco quando o cache não tem.',
+      'A peça mais cara da folha é o banco M. Volte ele pro tamanho P e rode o ensaio pra ver o que acontece.',
+      `O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco.`,
+      'Quase todo mundo pede os mesmos itens. Ligue cada servidor num Cache: ele responde o que se repete, e aí o banco P dá conta do resto.',
     ],
     lesson: {
       title: 'Cache',
-      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Um banco M também aguentaria, mas custa ${money(costAt('db', 2))} por mês, contra ${money(db.cost)} do P. O cache faz o serviço por ${money(cache.cost)}.`,
+      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. O banco M dava conta sozinho, mas custa ${money(costAt('db', 2))} por mês, contra ${money(db.cost)} do P. O cache faz o mesmo serviço por ${money(cache.cost)}.`,
     },
   },
   'nota-fiscal': {
@@ -734,6 +735,7 @@ export const pt: Messages = {
   voice: {
     passed: 'Aprovado. O projeto cumpriu tudo que precisava.',
     failed: REJECTED,
+    failedCost: (cost, max) => `Reprovado. O site aguentou, mas o projeto custa ${cost} e o orçamento é de ${max}.`,
     started: 'O ensaio começou.',
     untouched: 'Monte o sistema com as peças e rode o ensaio pra ver se ele aguenta.',
     passedKeepGoing: 'Aprovado. Dá pra continuar mexendo pra gastar menos.',
@@ -809,6 +811,7 @@ export const pt: Messages = {
     title: 'O que aconteceu',
     last: 'No último ensaio',
     allServed: (total) => `Nenhum pedido se perdeu: os ${total} foram atendidos.`,
+    overBudget: (cost, max) => `Mas o projeto custa ${cost} por mês, e o orçamento é de ${max}. Falta achar o que dá pra tirar ou diminuir sem deixar de atender.`,
     lost: (lost, total) => `${count(lost, 'pedido se perdeu', 'pedidos se perderam')} de ${total}.`,
     unfinished: 'Todos os pedidos foram aceitos, mas nem tudo ficou pronto.',
     openSheet: (number) => `Abrir a prancha ${number}`,

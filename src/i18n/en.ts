@@ -387,14 +387,15 @@ const levels: Record<LevelId, LevelText> = {
     ask: 'Keep serving when a server goes down.',
     story: [
       "Last week a server froze at 6 a.m., right at bread time. Marta wants a guarantee that this won't take the site down again.",
+      'Today the site runs on two servers: an M, which does most of the work, and an S. And the monthly bill is already at the budget limit.',
       `In the test, a server goes down in the middle of the traffic and doesn't come back. The load balancer checks the health of its servers, but takes ${secs(TIMING.detect)} to notice the failure.`,
     ],
     scenario: '6 lookups per second. At 10 s, the busiest server goes down.',
     phases: ['A normal morning', 'One server short'],
     hints: [
-      'After the crash, how many servers are left? Can they handle 6 lookups per second?',
-      'In this scenario, each server handles about 3 lookups per second.',
-      "Keep one server more than you need: that way losing one doesn't hurt.",
+      'Which server is the busiest? That is the one that goes down. Can what is left handle 6 lookups per second?',
+      "An S server handles about 3 lookups per second, and the M twice that. Adding one more S survives the crash, but it doesn't fit the budget.",
+      'Swap the M server for an S and add one more S. Three equal ones cost less, and losing any of them leaves two standing.',
     ],
     lesson: {
       title: 'Room to fail',
@@ -403,21 +404,21 @@ const levels: Record<LevelId, LevelText> = {
   },
   cardapio: {
     title: 'The menu by heart',
-    ask: 'Stop asking the database the same thing.',
+    ask: 'Bring the monthly bill down without slowing the menu.',
     story: [
       'BreadNow grew, and almost everyone looks at the same items: French rolls, cheese bread, custard doughnuts.',
-      `The database handles ${db.slots} lookups at a time and it is at its limit. Adding servers doesn't change that, because they all ask the same database.`,
+      'To keep up with the traffic, the database was swapped for an M. It worked, but the monthly bill went over what was agreed. Marta wants the site as fast as it is now, for less.',
     ],
     scenario: 'Traffic climbs to 14 lookups per second, almost all for the same items.',
     phases: ['Bakery opening', 'A line out the door'],
     hints: [
-      `Look at the Database: its ${db.slots} slots are always full and it refuses lookups.`,
-      "More servers only send more lookups to the same database. And a bigger database doesn't fit the budget.",
-      "Connect every server to a Cache. The server asks the cache first and only goes to the database when the cache doesn't have it.",
+      'The most expensive part on the sheet is the M database. Set it back to size S and run the test to see what happens.',
+      `The S database handles ${db.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database.`,
+      'Almost everyone asks for the same items. Connect every server to a Cache: it answers what repeats, and then the S database can handle the rest.',
     ],
     lesson: {
       title: 'Cache',
-      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. An M database would hold up too, but it costs ${money(costAt('db', 2))} a month, against ${money(db.cost)} for the S. The cache does the job for ${money(cache.cost)}.`,
+      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. The M database kept up on its own, but it costs ${money(costAt('db', 2))} a month, against ${money(db.cost)} for the S. The cache does the same job for ${money(cache.cost)}.`,
     },
   },
   'nota-fiscal': {
@@ -705,6 +706,7 @@ export const en: Messages = {
   voice: {
     passed: 'Approved. The design met everything it needed to.',
     failed: REJECTED,
+    failedCost: (cost, max) => `Rejected. The site held up, but the design costs ${cost} and the budget is ${max}.`,
     started: 'The test has started.',
     untouched: 'Build the system from the parts and run the test to see if it holds up.',
     passedKeepGoing: 'Approved. You can keep tweaking it to spend less.',
@@ -779,6 +781,7 @@ export const en: Messages = {
     title: 'What happened',
     last: 'In the last test',
     allServed: (total) => `No requests were lost: all ${total} were served.`,
+    overBudget: (cost, max) => `But the design costs ${cost} a month, and the budget is ${max}. What is left is finding what can be removed or made smaller without losing requests.`,
     lost: (lost, total) => `${lost} of ${total} requests ${lost === 1 ? 'was' : 'were'} lost.`,
     unfinished: 'Every request was accepted, but not everything got done.',
     openSheet: (number) => `Open sheet ${number}`,

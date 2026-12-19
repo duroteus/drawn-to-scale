@@ -9,7 +9,7 @@ import type { Measure, Notice } from '../i18n/types.ts'
 import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
 import { online, onSignIn, pullSave, pushSave, submit } from '../online/online.ts'
 import { fingerprint } from '../game/score.ts'
-import { mergeSaves } from './merge.ts'
+import { SAVE_REV, mergeSaves, staleStart } from './merge.ts'
 import type { Saved } from './merge.ts'
 import { createStore } from './store.ts'
 
@@ -125,8 +125,13 @@ function arranged(s: GameState): GameState {
  */
 function fromSaved(raw: unknown): GameState {
   const saved = (raw && typeof raw === 'object' ? raw : {}) as Partial<GameState>
+  const rev = typeof (raw as Saved | null)?.rev === 'number' ? (raw as Saved).rev! : 1
   const designs: Record<string, Design> = {}
-  for (const level of LEVELS) designs[level.id] = restore(saved.designs?.[level.id], level)
+  for (const level of LEVELS) {
+    const design = restore(saved.designs?.[level.id], level)
+    // Prancha redesenhada depois que isto foi guardado: quem não tinha mexido nela recebe o começo novo.
+    designs[level.id] = staleStart(rev, level.id, design, level.preset) ? structuredClone(level.preset) : design
+  }
   // As etapas de uma entrevista dividem o desenho, e todas aceitam as mesmas peças.
   for (const id of CASE_IDS) designs[id] = restore(saved.designs?.[id], CASES[id][0])
   const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' ? (v as Record<string, T>) : {})
@@ -166,7 +171,7 @@ setOnDone(reveal)
 /** A parte do estado que fica guardada entre visitas. */
 function snapshot(s: GameState): Saved {
   const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = s
-  return { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed }
+  return { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed, rev: SAVE_REV }
 }
 
 /** O desenho de uma prancha (ou de um caso) ainda está como ela começa? */

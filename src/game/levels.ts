@@ -1,4 +1,4 @@
-import type { Design, Level, PieceKind, PieceNode, Wire } from '../engine/types.ts'
+import type { Design, Level, PieceKind, PieceNode, Size, Wire } from '../engine/types.ts'
 
 /**
  * As pranchas do jogo. Cada uma é só dado: o que já vem desenhado, o tráfego do
@@ -66,8 +66,8 @@ export interface CaseStage extends Level {
 export type GameLevel = ProjectLevel | CaseStage
 
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
-function p(kind: PieceKind, n: number, x: number, y: number, tag = ''): PieceNode {
-  return { id: `${kind}-${n}`, kind, tag, x, y, fixed: true }
+function p(kind: PieceKind, n: number, x: number, y: number, tag = '', size: Size = 1): PieceNode {
+  return { id: `${kind}-${n}`, kind, tag, x, y, fixed: true, ...(size > 1 ? { size } : {}) }
 }
 
 function w(from: string, to: string): Wire {
@@ -180,7 +180,8 @@ export const LEVELS: ProjectLevel[] = [
       [
         p('client', 1, 40, 300),
         p('lb', 1, 260, 300),
-        p('server', 1, 480, 220, 'A'),
+        // O servidor A é um M: faz a maior parte do trabalho, e é ele que cai.
+        p('server', 1, 480, 220, 'A', 2),
         p('server', 2, 480, 380, 'B'),
         p('db', 1, 920, 300),
       ],
@@ -217,7 +218,8 @@ export const LEVELS: ProjectLevel[] = [
         p('server', 2, 480, 240, 'B'),
         p('server', 3, 480, 360, 'C'),
         p('server', 4, 480, 480, 'D'),
-        p('db', 1, 920, 300),
+        // O banco já vem M: aguenta o movimento, mas estoura o orçamento.
+        p('db', 1, 920, 300, '', 2),
       ],
       [
         [USERS, 'lb-1'],

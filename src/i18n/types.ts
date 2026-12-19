@@ -184,6 +184,8 @@ export interface Messages {
     /** O ensaio acabou de terminar. */
     passed: string
     failed: string
+    /** Reprovou só pelo custo: nenhum pedido se perdeu. */
+    failedCost(cost: string, max: string): string
     started: string
     /** A folha ainda está como veio. */
     untouched: string
@@ -272,6 +274,8 @@ export interface Messages {
     /** O título da versão resumida, que fica na coluna enquanto o jogador desenha. */
     last: string
     allServed(total: number): string
+    /** Tudo foi atendido, mas o projeto custa mais que o orçamento. */
+    overBudget(cost: string, max: string): string
     lost(lost: number, total: number): string
     unfinished: string
     openSheet(number: number): string

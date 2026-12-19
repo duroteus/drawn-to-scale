@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
+import { overBudgetOnly } from '../engine/evaluate.ts'
 import { rateAt } from '../engine/simulate.ts'
-import type { Level, ReqKind } from '../engine/types.ts'
+import type { Level, ReqKind, Verdict } from '../engine/types.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clock, clockView, onTick, seek, skipToEnd, stepEvent, togglePlay } from '../state/clock.ts'
 import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runSheet, setSpeed } from '../state/game.ts'
@@ -196,11 +197,17 @@ function Voice() {
   const level = useStore(game, levelOf)
   const t = useT()
 
+  /** Reprovado: onde olhar. Se foi só o custo, não há pedido perdido pra procurar. */
+  const failedVoice = (verdict: Verdict): string => {
+    const over = overBudgetOnly(verdict)
+    return over ? t.voice.failedCost(t.format.money(over.cost), t.format.money(over.max)) : t.voice.failed
+  }
+
   let text: string
   let tone = 'info'
   if (playing && result && revealed && atEnd) {
     // Parado no fim: em vez do último evento, o desfecho.
-    text = result.verdict.passed ? t.voice.passed : t.voice.failed
+    text = result.verdict.passed ? t.voice.passed : failedVoice(result.verdict)
     tone = result.verdict.passed ? 'good' : 'bad'
   } else if (playing && result && tested) {
     const ev = result.events[event]
@@ -212,7 +219,7 @@ function Voice() {
   } else if (untouched) {
     text = t.voice.untouched
   } else if (current && result) {
-    text = result.verdict.passed ? t.voice.passedKeepGoing : t.voice.failed
+    text = result.verdict.passed ? t.voice.passedKeepGoing : failedVoice(result.verdict)
     tone = result.verdict.passed ? 'good' : 'bad'
   } else {
     text = t.voice.ready
