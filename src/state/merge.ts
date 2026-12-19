@@ -4,7 +4,7 @@ import type { Design } from '../engine/types.ts'
 export interface Saved {
   levelId: string
   designs: Record<string, Design>
-  progress: Record<string, { passed: boolean; bestCost?: number; best?: Design }>
+  progress: Record<string, { passed: boolean; bestCost?: number; bestPoints?: number; best?: Design }>
   revisions: Record<string, unknown[]>
   hints: Record<string, number>
   estimates: Record<string, number>
@@ -68,8 +68,12 @@ export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, d
     }
     const passed = mine.passed || theirs.passed
     const costs = [mine, theirs].filter((p) => p.passed && p.bestCost != null)
-    const best = costs.sort((a, b) => a.bestCost! - b.bestCost!)[0]
-    progress[id] = best ? { passed, bestCost: best.bestCost, best: best.best } : { passed }
+    // Modo avançado: fica a aprovação de maior nota. Nas outras pranchas, a mais barata.
+    const byPoints = costs.some((p) => p.bestPoints != null)
+    const best = costs.sort((a, b) => (byPoints ? (b.bestPoints ?? -1) - (a.bestPoints ?? -1) : a.bestCost! - b.bestCost!))[0]
+    progress[id] = best
+      ? { passed, bestCost: best.bestCost, ...(best.bestPoints != null ? { bestPoints: best.bestPoints } : {}), best: best.best }
+      : { passed }
   }
 
   const hints: Saved['hints'] = { ...remote.hints }

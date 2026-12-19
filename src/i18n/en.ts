@@ -1121,6 +1121,16 @@ export const en: Messages = {
     },
   },
 
+  score: {
+    name: 'Score',
+    value: (points) => `${format.number(points)} ${points === 1 ? 'point' : 'points'}`,
+    time: 'Time',
+    cost: 'Cost',
+    part: (value, limit, points, weight) => `${value} of ${limit}: ${format.number(points)} points, weighted ${format.number(weight * 100)}%`,
+    brief: (time, cost, timeLimit, costLimit) =>
+      `Here an approved design gets a score: response time weighs ${format.number(time * 100)}% and cost ${format.number(cost * 100)}%. Each part is worth 0 to 100 points, counted from the limit (${timeLimit} and ${costLimit}): at the limit it is worth 0, at half of it 50.`,
+  },
+
   medals: {
     name: { gold: 'Gold medal', silver: 'Silver medal', bronze: 'Bronze medal' },
     note: (medal, par) =>

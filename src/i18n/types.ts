@@ -415,6 +415,19 @@ export interface Messages {
     }
   }
 
+  /** Modo avançado: a nota de uma solução aprovada, com as duas partes que a formam. */
+  score: {
+    name: string
+    /** "40,7 pontos" */
+    value(points: number): string
+    time: string
+    cost: string
+    /** Uma parte da nota, por extenso: "1,5 s de 2 s: 23,6 pontos, com peso de 30%". */
+    part(value: string, limit: string, points: number, weight: number): string
+    /** No enunciado: quanto pesa cada parte e de onde cada uma conta. */
+    brief(time: number, cost: number, timeLimit: string, costLimit: string): string
+  }
+
   medals: {
     name: Record<Medal, string>
     note(medal: Medal, par: string): string

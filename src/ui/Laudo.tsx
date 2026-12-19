@@ -10,6 +10,7 @@ import { CauseTip } from './CauseTip.tsx'
 import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
 import { medalOf, parOf } from '../game/medals.ts'
+import { pointsOf } from '../game/points.ts'
 
 /**
  * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
@@ -34,6 +35,7 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   // No modo avançado ainda não há medalha por custo: ela vai sair das soluções enviadas.
   const medal = medalOf(level.id, verdict.cost)
   const par = parOf(level.id)
+  const points = level.kind === 'advanced' ? pointsOf(level, verdict) : null
   // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
   const idle = design.nodes.filter((n, i) => n.kind !== 'client' && result.stats[i].received === 0)
 
@@ -79,6 +81,25 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
             <strong>{t.medals.name[medal]}</strong>
             <span>{t.medals.note(medal, t.format.money(par))}</span>
           </p>
+        </div>
+      )}
+
+      {outcome && points && (
+        <div className="medal-line score-line">
+          <strong className="score-line__total num">{t.format.number(points.total)}</strong>
+          <div>
+            <strong>{t.score.name}</strong>
+            <dl>
+              <div>
+                <dt>{t.score.time}</dt>
+                <dd>{t.score.part(t.format.seconds(points.time.value), t.format.seconds(points.time.limit), points.time.points, points.time.weight)}</dd>
+              </div>
+              <div>
+                <dt>{t.score.cost}</dt>
+                <dd>{t.score.part(t.format.money(points.cost.value), t.format.money(points.cost.limit), points.cost.points, points.cost.weight)}</dd>
+              </div>
+            </dl>
+          </div>
         </div>
       )}
 

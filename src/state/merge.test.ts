@@ -58,6 +58,21 @@ describe('juntar o progresso do aparelho com o da conta', () => {
   })
 })
 
+describe('prancha do modo avançado', () => {
+  it('ao juntar, fica a aprovação de maior nota, e não a mais barata', () => {
+    const local = save({
+      progress: { laboratorio: { passed: true, bestCost: 520, bestPoints: 40.7, best: drawn('barata') } },
+      revisions: { laboratorio: [{}] },
+    })
+    const remote = save({
+      progress: { laboratorio: { passed: true, bestCost: 630, bestPoints: 46.2, best: drawn('rapida') } },
+      revisions: { laboratorio: [{}] },
+    })
+    const merged = mergeSaves(local, remote)
+    expect(merged.progress.laboratorio).toEqual({ passed: true, bestCost: 630, bestPoints: 46.2, best: drawn('rapida') })
+  })
+})
+
 describe('prancha redesenhada', () => {
   const level = levelById('pane-as-seis')
   /** O começo da prancha como era antes: os dois servidores no tamanho P. */

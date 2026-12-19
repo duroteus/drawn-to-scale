@@ -3398,3 +3398,33 @@
 .token__mem.is-full i {
   background: var(--pencil);
 }
+
+/* A nota de uma prancha avançada aprovada: o número grande, e ao lado as duas partes dela. */
+.score-line {
+  align-items: flex-start;
+}
+
+.score-line .score-line__total {
+  min-width: 56px;
+  font-size: 26px;
+  font-weight: 820;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.score-line dl {
+  display: grid;
+  gap: 3px;
+  margin-top: 3px;
+  font-size: 12.5px;
+}
+
+.score-line dl div {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.score-line dt {
+  color: var(--ink-2);
+}

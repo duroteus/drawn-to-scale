@@ -150,7 +150,7 @@ export function SheetIndex() {
                 ) : (
                   <Icon name="check" size={14} />
                 )}
-                {t.index.approved(done.bestCost != null ? t.format.money(done.bestCost) : null)}
+                {t.index.approved(done.bestPoints != null ? t.score.value(done.bestPoints) : done.bestCost != null ? t.format.money(done.bestCost) : null)}
               </>
             ) : (
               t.index.pending

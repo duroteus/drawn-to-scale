@@ -7,6 +7,7 @@ import type { Messages } from '../i18n/index.ts'
 import { answerEstimate, game, levelOf, showHint } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Icon } from './Symbol.tsx'
+import { limitsOf } from '../game/points.ts'
 import { DatasheetButton, PacketTable } from './Machines.tsx'
 
 /** A conta ficou na ordem de grandeza certa: entre a metade e o dobro (com tolerância 2). */
@@ -92,6 +93,7 @@ export function Brief() {
   const t = useT()
   const text = t.levels[level.id]
   const left = text.hints.length - shown
+  const limits = level.kind === 'advanced' ? limitsOf(level) : null
 
   return (
     <>
@@ -115,6 +117,13 @@ export function Brief() {
           <PacketTable level={level} />
           <p className="brief__note">{t.machines.packets.note}</p>
           <DatasheetButton />
+        </section>
+      )}
+
+      {limits && level.kind === 'advanced' && (
+        <section className="brief" aria-labelledby="score-title">
+          <h2 id="score-title">{t.score.name}</h2>
+          <p>{t.score.brief(level.weights.time, level.weights.cost, t.format.seconds(limits.time), t.format.money(limits.cost))}</p>
         </section>
       )}
 

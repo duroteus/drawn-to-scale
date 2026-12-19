@@ -1164,6 +1164,16 @@ export const pt: Messages = {
     },
   },
 
+  score: {
+    name: 'Nota',
+    value: (points) => `${format.number(points)} ${points === 1 ? 'ponto' : 'pontos'}`,
+    time: 'Tempo',
+    cost: 'Custo',
+    part: (value, limit, points, weight) => `${value} de ${limit}: ${format.number(points)} pontos, com peso de ${format.number(weight * 100)}%`,
+    brief: (time, cost, timeLimit, costLimit) =>
+      `Aqui o projeto aprovado ganha uma nota: o tempo de resposta pesa ${format.number(time * 100)}% e o custo, ${format.number(cost * 100)}%. Cada parte vale de 0 a 100 pontos, contados a partir do limite (${timeLimit} e ${costLimit}): no limite vale 0, na metade dele vale 50.`,
+  },
+
   medals: {
     name: { gold: 'Medalha de ouro', silver: 'Medalha de prata', bronze: 'Medalha de bronze' },
     note: (medal, par) =>
