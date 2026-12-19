@@ -258,9 +258,10 @@ export const LEVELS: ProjectLevel[] = [
     requirements: [
       { type: 'success', min: 0.97 },
       { type: 'jobs', min: 1 },
-      { type: 'budget', max: 640 },
+      { type: 'budget', max: 630 },
     ],
-    inventory: { queue: 1, worker: 3 },
+    // Servidores a mais também seguram a rajada, mas não cabem no orçamento: quem cabe é a fila.
+    inventory: { server: 2, queue: 1, worker: 3 },
     resize: true,
     preset: design(
       [
@@ -297,7 +298,8 @@ export const LEVELS: ProjectLevel[] = [
       { type: 'success', min: 0.97 },
       { type: 'budget', max: 500 },
     ],
-    inventory: { cdn: 1, server: 2 },
+    // O cache está na lista de propósito: guarda cópia como a CDN, mas não serve arquivo.
+    inventory: { cdn: 1, cache: 1, server: 2 },
     resize: true,
     preset: design(
       [
@@ -334,7 +336,8 @@ export const LEVELS: ProjectLevel[] = [
       { type: 'success', min: 0.9 },
       { type: 'budget', max: 700 },
     ],
-    inventory: { replica: 1 },
+    // Nada pra comprar: a réplica já está na folha, só que ligada errado.
+    inventory: {},
     resize: true,
     preset: design(
       [
@@ -344,7 +347,10 @@ export const LEVELS: ProjectLevel[] = [
         p('server', 2, 480, 300, 'B'),
         p('server', 3, 480, 440, 'C'),
         p('db', 1, 920, 200),
+        p('replica', 1, 920, 400),
       ],
+      // A réplica veio ligada errado, em dois pontos: o banco não replica pra ela (então
+      // ela não tem os dados), e o servidor C não está ligado nela.
       [
         [USERS, 'lb-1'],
         ['lb-1', 'server-1'],
@@ -353,6 +359,8 @@ export const LEVELS: ProjectLevel[] = [
         ['server-1', 'db-1'],
         ['server-2', 'db-1'],
         ['server-3', 'db-1'],
+        ['server-1', 'replica-1'],
+        ['server-2', 'replica-1'],
       ],
     ),
   },

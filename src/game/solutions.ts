@@ -86,9 +86,8 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.wire(USERS, cdn).wire(cdn, 'lb-1')
   },
   'banco-tropecou': (d) => {
-    const replica = d.add('replica', 920, 400)
-    d.wire('db-1', replica)
-    for (const s of d.ids('server')) d.wire(s, replica)
+    // Os dois consertos: o banco passa a replicar, e o servidor que faltava conhece a réplica.
+    d.wire('db-1', 'replica-1').wire('server-3', 'replica-1')
   },
   'dia-das-maes': (d) => capstone(d, {}),
   'encurtador-1': (d) => shortener(d, 1),

@@ -227,6 +227,30 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(failed(attempt('nota-fiscal', (d) => d.resize('server-1', 2).resize('server-2', 2)).res)).toEqual(['budget'])
   })
 
+  it('6: mais servidores seguram a rajada, mas não cabem no orçamento; um a mais nem segura', () => {
+    const more = (count: number) =>
+      attempt('nota-fiscal', (d) => {
+        for (let i = 0; i < count; i++) {
+          const s = d.add('server', 480, 400 + i * 120)
+          d.wire('lb-1', s).wire(s, 'db-1')
+        }
+      }).res
+    expect(failed(more(2))).toEqual(['budget'])
+    expect(failed(more(1))).toEqual(['success'])
+  })
+
+  it('6: três workers terminam as notas, mas não cabem no orçamento', () => {
+    const { res } = attempt('nota-fiscal', (d) => {
+      const q = d.add('queue', 740, 480)
+      for (const s of d.ids('server')) d.wire(s, q)
+      for (const y of [360, 440, 520]) {
+        const wk = d.add('worker', 960, y)
+        d.wire(q, wk).wire(wk, 'db-1')
+      }
+    })
+    expect(failed(res)).toEqual(['budget'])
+  })
+
   it('6: um worker só não termina as notas a tempo', () => {
     const { res, design } = attempt('nota-fiscal', (d) => {
       const q = d.add('queue', 740, 480)
@@ -262,28 +286,49 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(failed(attempt('foto-de-pao', (d) => d.resize('server-1', 2)).res)).toContain('budget')
   })
 
+  it('7: mais servidores dão conta das fotos, mas não cabem no orçamento', () => {
+    const { res } = attempt('foto-de-pao', (d) => {
+      const s = d.add('server', 540, 100)
+      d.wire('lb-1', s).wire(s, 'db-1')
+    })
+    expect(failed(res)).toEqual(['budget'])
+  })
+
+  it('7: o cache cabe no orçamento, mas não serve foto: os servidores continuam lotados', () => {
+    const { res, design } = attempt('foto-de-pao', (d) => {
+      const cache = d.add('cache', 700, 60)
+      for (const s of d.ids('server')) d.wire(s, cache)
+    })
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toMatch(/^overload@server /)
+  })
+
   it('7: CDN sem origem não tem de onde buscar', () => {
     const { res, design } = attempt('foto-de-pao', (d) => d.wire(USERS, d.add('cdn', 190, 160)))
     expect(success(res)).toBe(0)
     expect(topCause(res, design)).toBe('cdn-no-origin@cdn')
   })
 
-  it('8: réplica sem replicação não tem os dados', () => {
-    const { res, design } = attempt('banco-tropecou', (d) => {
-      const r = d.add('replica', 960, 420)
-      for (const s of d.ids('server')) d.wire(s, r)
-    })
-    expect(res.verdict.passed).toBe(false)
-    expect(topCause(res, design)).toBe('replica-empty@replica')
+  it('8: do jeito que vem, a réplica não tem os dados: o banco não replica pra ela', () => {
+    const level = levelById('banco-tropecou')
+    const res = runTest(level.preset, level)
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, level.preset)).toBe('replica-empty@replica')
+    // Não há o que comprar: a prancha já está no teto do orçamento, e a saída é religar.
+    expect(res.verdict.cost).toBe(700)
+    expect(level.inventory).toEqual({})
   })
 
-  it('8: servidor que não conhece a réplica fica sem banco', () => {
-    const { res, design } = attempt('banco-tropecou', (d) => {
-      const r = d.add('replica', 960, 420)
-      d.wire('db-1', r).wire('server-1', r).wire('server-2', r)
-    })
-    expect(res.verdict.passed).toBe(false)
+  it('8: consertar só a replicação deixa o servidor C sem banco depois da queda', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => d.wire('db-1', 'replica-1'))
+    expect(failed(res)).toEqual(['success'])
     expect(topCause(res, design)).toBe('db-down@server C')
+  })
+
+  it('8: ligar o servidor C na réplica sem consertar a replicação não adianta', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => d.wire('server-3', 'replica-1'))
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toBe('replica-empty@replica')
   })
 
   describe('9: cada peça do projeto completo faz falta', () => {

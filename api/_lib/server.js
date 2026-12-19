@@ -333,10 +333,11 @@ var LEVELS = [
 			},
 			{
 				type: "budget",
-				max: 640
+				max: 630
 			}
 		],
 		inventory: {
+			server: 2,
 			queue: 1,
 			worker: 3
 		},
@@ -396,6 +397,7 @@ var LEVELS = [
 		}],
 		inventory: {
 			cdn: 1,
+			cache: 1,
 			server: 2
 		},
 		resize: true,
@@ -450,7 +452,7 @@ var LEVELS = [
 			type: "budget",
 			max: 700
 		}],
-		inventory: { replica: 1 },
+		inventory: {},
 		resize: true,
 		preset: design([
 			p("client", 1, 40, 300),
@@ -458,7 +460,8 @@ var LEVELS = [
 			p("server", 1, 480, 160, "A"),
 			p("server", 2, 480, 300, "B"),
 			p("server", 3, 480, 440, "C"),
-			p("db", 1, 920, 200)
+			p("db", 1, 920, 200),
+			p("replica", 1, 920, 400)
 		], [
 			[USERS, "lb-1"],
 			["lb-1", "server-1"],
@@ -466,7 +469,9 @@ var LEVELS = [
 			["lb-1", "server-3"],
 			["server-1", "db-1"],
 			["server-2", "db-1"],
-			["server-3", "db-1"]
+			["server-3", "db-1"],
+			["server-1", "replica-1"],
+			["server-2", "replica-1"]
 		])
 	},
 	{
