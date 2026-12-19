@@ -512,6 +512,16 @@
   margin-top: 14px;
 }
 
+/* Os botões esticam até fechar a linha: nenhum fica sozinho com um vão do lado. */
+.laudo__actions > .btn {
+  flex: 1 1 auto;
+}
+
+/* Seguir pra próxima folha é o passo principal: ocupa a linha inteira, e os outros dois dividem a de baixo. */
+.laudo__actions > .laudo__next {
+  flex-basis: 100%;
+}
+
 .laudo__end {
   flex-basis: 100%;
   font-weight: 650;

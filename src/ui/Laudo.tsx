@@ -72,7 +72,7 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <div className="laudo__actions">
           {verdict.passed && next && (
-            <button type="button" className="btn btn--main pressable" onClick={() => openSheet(next.id)}>
+            <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(next.id)}>
               {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
             </button>
           )}
