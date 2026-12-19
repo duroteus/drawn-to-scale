@@ -1249,6 +1249,8 @@
   align-items: center;
   min-width: 0;
   min-height: 46px;
+  /* Os controles do ensaio se arrumam pela largura que têm aqui, não pela da janela. */
+  container-type: inline-size;
 }
 
 .bench__main {
@@ -1334,8 +1336,40 @@
 .transport {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px 6px;
+  width: 100%;
   min-width: 0;
+}
+
+.transport__nav,
+.transport__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Sem largura pros dois grupos lado a lado (uns 610 px), cada um ocupa uma linha de ponta
+   a ponta: a chave de velocidade estica, e os botões de sair dividem a linha de baixo.
+   Assim nada passa por cima do carimbo nem fica sozinho com um vão do lado. */
+@container (max-width: 660px) {
+  .transport {
+    flex-wrap: wrap;
+  }
+
+  .transport__nav,
+  .transport__actions {
+    flex: 1 1 100%;
+  }
+
+  .transport .speed {
+    flex: 1;
+    margin-right: 0;
+  }
+
+  .transport .speed button,
+  .transport__actions .btn {
+    flex: 1;
+  }
 }
 
 .transport__time {
@@ -2360,10 +2394,6 @@
 
   .btn--run {
     width: 100%;
-  }
-
-  .transport {
-    flex-wrap: wrap;
   }
 
   .legend ul {

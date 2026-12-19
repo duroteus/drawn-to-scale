@@ -154,31 +154,36 @@ function Transport() {
 
   return (
     <div className="transport" role="group" aria-label={t.bench.playback}>
-      <button type="button" className="tool pressable" onClick={() => stepEvent(-1)} title={t.bench.prevEventHint}>
-        <Icon name="prev" />
-        <span className="sr-only">{t.bench.prevEvent}</span>
-      </button>
-      <button type="button" className="tool pressable" onClick={() => stepEvent(1)} title={t.bench.nextEventHint}>
-        <Icon name="next" />
-        <span className="sr-only">{t.bench.nextEvent}</span>
-      </button>
-      <span className="transport__time num" ref={time} aria-hidden="true" />
-      <div className="speed" role="radiogroup" aria-label={t.bench.speed}>
-        {SPEEDS.map((s) => (
-          <button key={s} type="button" role="radio" aria-checked={speed === s} onClick={() => setSpeed(s)}>
-            {t.format.number(s)}×
-          </button>
-        ))}
-      </div>
-      {!done && (
-        <button type="button" className="btn btn--quiet pressable" onClick={skipToEnd}>
-          <Icon name="end" size={15} />
-          {t.bench.skip}
+      {/* Dois grupos: andar pelo ensaio, e sair dele. Sem largura pros dois, cada um ocupa uma linha inteira. */}
+      <div className="transport__nav">
+        <button type="button" className="tool pressable" onClick={() => stepEvent(-1)} title={t.bench.prevEventHint}>
+          <Icon name="prev" />
+          <span className="sr-only">{t.bench.prevEvent}</span>
         </button>
-      )}
-      <button type="button" className="btn btn--quiet pressable" onClick={backToDrawing}>
-        {t.bench.back}
-      </button>
+        <button type="button" className="tool pressable" onClick={() => stepEvent(1)} title={t.bench.nextEventHint}>
+          <Icon name="next" />
+          <span className="sr-only">{t.bench.nextEvent}</span>
+        </button>
+        <span className="transport__time num" ref={time} aria-hidden="true" />
+        <div className="speed" role="radiogroup" aria-label={t.bench.speed}>
+          {SPEEDS.map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={speed === s} onClick={() => setSpeed(s)}>
+              {t.format.number(s)}×
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="transport__actions">
+        {!done && (
+          <button type="button" className="btn btn--quiet pressable" onClick={skipToEnd}>
+            <Icon name="end" size={15} />
+            {t.bench.skip}
+          </button>
+        )}
+        <button type="button" className="btn btn--quiet pressable" onClick={backToDrawing}>
+          {t.bench.back}
+        </button>
+      </div>
     </div>
   )
 }
