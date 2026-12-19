@@ -44,7 +44,7 @@ Precisa do Docker. No desenvolvimento, o próprio `npm run dev` responde `/api/*
 
 ```bash
 npm run db:start     # sobe um Postgres no Docker (porta 64432)
-npm run db:migrate   # cria as tabelas (db/schema.sql)
+npm run db:migrate   # cria as tabelas (roda as migrations de db/migrations)
 DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # entra como "ana", sem Clerk
 npm run db:stop
 ```
@@ -54,10 +54,16 @@ O `.env.development.local` (fora do repositório) precisa de `DATABASE_URL=postg
 ### Pôr no ar
 
 1. Na Vercel, em **Storage**, crie um banco **Neon**. Ele já põe a `DATABASE_URL` no projeto.
-2. Crie as tabelas: cole o `db/schema.sql` no editor SQL do Neon, ou rode `DATABASE_URL=<a do Neon> npm run db:migrate`.
+2. Crie as tabelas: `DATABASE_URL=<a do Neon> npm run db:migrate`. O mesmo comando serve depois, a cada mudança no banco: ele roda só as migrations que o banco ainda não tem.
 3. Crie uma aplicação no **Clerk** (pelo Marketplace da Vercel ou em clerk.com), com login por **GitHub** e **Google**. A instância de desenvolvimento já funciona com as credenciais de teste do próprio Clerk. Na de produção, cada provedor pede um app OAuth seu, e o Clerk pede alguns registros de DNS no domínio.
 4. Na Vercel, em **Environment Variables**: `CLERK_SECRET_KEY` (a chave secreta) e `VITE_CLERK_PUBLISHABLE_KEY` (a pública, a mesma que o Clerk mostra como publishable key). Se o site tiver outro endereço além de `drawntoscale.dev`, ponha todos em `APP_ORIGINS`, separados por vírgula.
 5. Faça o deploy de novo.
+
+### Mudar o banco
+
+Toda mudança no banco é um arquivo SQL novo em `db/migrations`, com o número seguinte: `002_o_que_muda.sql`, `003_...`. O banco anota, na tabela `migrations`, quais já rodaram, e `npm run db:migrate` roda só as que faltam, cada uma numa transação (ou entra inteira, ou é desfeita).
+
+Migration que já rodou não se edita: o comando compara o arquivo com o que o banco guardou e recusa se mudou. Pra corrigir, crie outra.
 
 ## Apoie o projeto
 
@@ -154,7 +160,7 @@ src/
   styles/     o CSS
 server/       a API do site (galeria, progresso, envio de soluções), em TypeScript
 api/          as funções da Vercel; _lib/server.js é o server/ empacotado (npm run build:api)
-db/           o esquema do banco (schema.sql)
+db/           as migrations do banco, numeradas (001_inicial.sql, 002_...)
 ```
 
 A ideia central: `simulate()` calcula o ensaio inteiro de uma vez e devolve um registro (cada trecho de viagem de cada pedido, o estado das peças a cada 100 ms, os eventos narrados). A interface só reproduz esse registro. Por isso dá pra voltar no tempo e acelerar sem recalcular nada, e por isso os testes conseguem provar que cada prancha tem solução sem abrir um navegador.

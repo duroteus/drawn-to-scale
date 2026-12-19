@@ -44,7 +44,7 @@ Requires Docker. In development, `npm run dev` itself answers `/api/*` with the 
 
 ```bash
 npm run db:start     # starts Postgres in Docker (port 64432)
-npm run db:migrate   # creates the tables (db/schema.sql)
+npm run db:migrate   # creates the tables (runs the migrations in db/migrations)
 DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # signs in as "ana", without Clerk
 npm run db:stop
 ```
@@ -54,10 +54,16 @@ npm run db:stop
 ### Going live
 
 1. On Vercel, under **Storage**, create a **Neon** database. It adds `DATABASE_URL` to the project.
-2. Create the tables: paste `db/schema.sql` into Neon's SQL editor, or run `DATABASE_URL=<Neon's> npm run db:migrate`.
+2. Create the tables: `DATABASE_URL=<Neon's> npm run db:migrate`. The same command is used later, on every change to the database: it runs only the migrations the database does not have yet.
 3. Create a **Clerk** application (through the Vercel Marketplace or at clerk.com), with **GitHub** and **Google** sign-in. The development instance already works with Clerk's own test credentials. In production, each provider needs your own OAuth app, and Clerk asks for a few DNS records on the domain.
 4. On Vercel, under **Environment Variables**: `CLERK_SECRET_KEY` (the secret key) and `VITE_CLERK_PUBLISHABLE_KEY` (the public one, the same Clerk shows as the publishable key). If the site has addresses other than `drawntoscale.dev`, list them all in `APP_ORIGINS`, separated by commas.
 5. Deploy again.
+
+### Changing the database
+
+Every change to the database is a new SQL file in `db/migrations`, with the next number: `002_what_changes.sql`, `003_...`. The database records which ones have run in the `migrations` table, and `npm run db:migrate` runs only the missing ones, each in its own transaction (it either goes in whole or is rolled back).
+
+A migration that has run is never edited: the command compares the file with what the database stored and refuses if it changed. To fix something, add another one.
 
 ## Support the project
 
@@ -154,7 +160,7 @@ src/
   styles/     the CSS
 server/       the site's API (gallery, progress, solution submissions), in TypeScript
 api/          the Vercel Functions; _lib/server.js is server/ bundled (npm run build:api)
-db/           the database schema (schema.sql)
+db/           the database migrations, numbered (001_inicial.sql, 002_...)
 ```
 
 The core idea: `simulate()` computes the whole test at once and returns a record (every leg of every request's trip, the parts' state every 100 ms, the narrated events). The interface only plays that record back. That's why you can rewind and speed up without recalculating anything, and why the tests can prove every sheet has a solution without opening a browser.

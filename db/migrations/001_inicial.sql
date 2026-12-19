@@ -8,7 +8,9 @@
 -- que conferem quem é quem pelo token do Clerk. As soluções entram por `submit`, que
 -- roda o ensaio de novo (o simulador é determinístico) e grava o que ela mesma calculou.
 --
--- Pode rodar de novo sem estragar nada: `npm run db:migrate`.
+-- Esta é a primeira migration: o banco como ele nasceu. O que mudar depois entra num
+-- arquivo novo nesta pasta (002_..., 003_...), e este aqui não se edita mais.
+-- `npm run db:migrate` roda só as que o banco ainda não tem.
 
 -- ───────────── quem joga ─────────────
 
