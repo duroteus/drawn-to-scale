@@ -881,6 +881,7 @@ export const pt: Messages = {
     scan: 'Aponte a câmera do celular ou abra o app do banco e leia o QR code. No celular, copie o código e cole na área Pix do app.',
     copyCode: 'Copiar código Pix',
     codeCopied: 'Código copiado',
+    card: 'Prefere cartão? A página de pagamento abre em outra aba.',
     link: 'Apoiar pelo cartão',
   },
 

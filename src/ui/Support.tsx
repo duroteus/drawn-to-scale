@@ -80,10 +80,14 @@ export function Support() {
         </button>
       </span>
     ))
+  // O cartão tem o mesmo peso do Pix: uma linha dizendo o que acontece e um botão igual ao dele.
   const link = URL && (
-    <a className="link" href={URL} target="_blank" rel="noreferrer">
-      {t.support.link}
-    </a>
+    <span className="support__card">
+      <span>{t.support.card}</span>
+      <a className="btn btn--quiet pressable" href={URL} target="_blank" rel="noreferrer">
+        {t.support.link}
+      </a>
+    </span>
   )
 
   return (

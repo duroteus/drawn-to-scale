@@ -349,6 +349,8 @@ export interface Messages {
     scan: string
     copyCode: string
     codeCopied: string
+    /** O outro jeito, pelo cartão: o que acontece ao clicar e o rótulo do botão. */
+    card: string
     link: string
   }
 

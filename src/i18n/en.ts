@@ -849,7 +849,8 @@ export const en: Messages = {
     scan: 'In Brazil? Scan the QR code with your bank app, or copy the Pix code and paste it there.',
     copyCode: 'Copy Pix code',
     codeCopied: 'Code copied',
-    link: 'Support the project',
+    card: 'Prefer a card? The payment page opens in a new tab.',
+    link: 'Support by card',
   },
 
   welcome: {

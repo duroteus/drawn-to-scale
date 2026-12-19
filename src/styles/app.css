@@ -2189,14 +2189,57 @@
   border-top: 1px solid var(--rule-soft);
   color: var(--ink-2);
   font-size: 13px;
+  container: support / inline-size;
 }
 
+/* Os dois jeitos de apoiar ficam lado a lado, com um fio entre eles. */
 .support__ways {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  align-items: center;
-  margin-top: 4px;
+  gap: 16px;
+  align-items: stretch;
+  margin-top: 8px;
+}
+
+.support__ways > * {
+  min-width: 0;
+}
+
+.support__ways > * + * {
+  padding-left: 16px;
+  border-left: 1px solid var(--rule-soft);
+}
+
+.support__card {
+  display: grid;
+  flex: 0 1 26ch;
+  gap: 6px;
+  /* O texto começa na altura do texto do Pix e o botão cai na linha do botão dele. */
+  align-content: space-between;
+  justify-items: start;
+}
+
+.support__card .btn {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Sem largura pros dois, um vai embaixo do outro e o fio deita. */
+@container support (max-width: 480px) {
+  .support__ways {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .support__ways > * + * {
+    padding-top: 10px;
+    padding-left: 0;
+    border-top: 1px solid var(--rule-soft);
+    border-left: 0;
+  }
+
+  .support__card {
+    flex-basis: auto;
+  }
 }
 
 .support__pix {
@@ -2221,7 +2264,7 @@
   display: flex;
   flex-wrap: nowrap;
   gap: 12px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .support__qr {
@@ -2242,6 +2285,7 @@
 .support__pix-how {
   display: grid;
   gap: 6px;
+  align-content: space-between;
   justify-items: start;
   max-width: 32ch;
 }
