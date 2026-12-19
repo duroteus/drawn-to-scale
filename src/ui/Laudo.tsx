@@ -12,8 +12,12 @@ import { PAR, medalOf } from '../game/medals.ts'
 /**
  * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
  * `compact` é a versão que fica na coluna enquanto o jogador volta a desenhar.
+ *
+ * No fim do ensaio ele vem em duas partes, com o diário no meio: primeiro o que
+ * aconteceu (`summary`), depois o diário, que é o detalhe disso, e por último o desfecho
+ * (`outcome`): medalha, lição e os botões do que fazer agora, que fecham a leitura.
  */
-export function Laudo({ compact = false }: { compact?: boolean }) {
+export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'summary' | 'outcome' }) {
   const result = useStore(game, (s) => s.result)
   const design = useStore(game, (s) => s.resultDesign)
   const level = useStore(game, levelOf)
@@ -28,8 +32,14 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
   // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
   const idle = design.nodes.filter((n, i) => n.kind !== 'client' && result.stats[i].received === 0)
 
+  const summary = part !== 'outcome'
+  const outcome = part !== 'summary' && !compact
+
+  const Wrap = summary ? 'section' : 'div'
   return (
-    <section className="laudo" aria-labelledby="laudo-title">
+    <Wrap className={summary ? 'laudo' : 'laudo laudo--outcome'} aria-labelledby={summary ? 'laudo-title' : undefined}>
+      {summary && (
+        <>
       <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
       {causes.length === 0 ? (
         <>
@@ -47,8 +57,10 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
           {idle.length > 0 && <li>{t.idle(idle)}</li>}
         </ul>
       )}
+        </>
+      )}
 
-      {!compact && verdict.passed && (
+      {outcome && verdict.passed && (
         <div className="medal-line">
           <Medal medal={medalOf(level.id, verdict.cost)} size={40} />
           <p>
@@ -58,23 +70,23 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
         </div>
       )}
 
-      {!compact && verdict.passed && (
+      {outcome && verdict.passed && (
         <div className="lesson">
           <h3>{t.levels[level.id].lesson.title}</h3>
           <p>{t.levels[level.id].lesson.body}</p>
         </div>
       )}
 
-      {!compact && verdict.passed && level.kind === 'project' && next?.kind === 'project' && next.tier !== level.tier && (
+      {outcome && verdict.passed && level.kind === 'project' && next?.kind === 'project' && next.tier !== level.tier && (
         <p className="laudo__promo">{t.report.promoted(level.tier, next.tier)}</p>
       )}
-      {!compact && verdict.passed && level.kind === 'case' && !next && <p className="laudo__promo">{t.report.caseDone}</p>}
+      {outcome && verdict.passed && level.kind === 'case' && !next && <p className="laudo__promo">{t.report.caseDone}</p>}
 
-      {!compact && verdict.passed && <GalleryLine levelId={level.id} />}
+      {outcome && verdict.passed && <GalleryLine levelId={level.id} />}
       {/* No fim do jogo (última prancha ou entrevista concluída), o convite pra apoiar. */}
-      {!compact && verdict.passed && !next && <Support />}
+      {outcome && verdict.passed && !next && <Support />}
 
-      {!compact && (
+      {outcome && (
         <div className="laudo__actions">
           {verdict.passed && next && (
             <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(next.id)}>
@@ -95,6 +107,6 @@ export function Laudo({ compact = false }: { compact?: boolean }) {
           </button>
         </div>
       )}
-    </section>
+    </Wrap>
   )
 }

@@ -148,8 +148,10 @@ export function Notes() {
     view = revealed ? 'laudo' : 'diary'
     body = (
       <>
-        {revealed && <Laudo />}
+        {/* O que aconteceu, o diário (o detalhe disso) e só então o desfecho, com os botões no fim. */}
+        {revealed && <Laudo part="summary" />}
         <Diary follow={!revealed} />
+        {revealed && <Laudo part="outcome" />}
       </>
     )
   } else if (peeked) {

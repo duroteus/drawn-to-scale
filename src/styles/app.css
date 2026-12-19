@@ -512,6 +512,12 @@
   margin-top: 14px;
 }
 
+/* O desfecho vem depois do diário: a mesma linha fina que separa as outras partes da coluna. */
+.laudo--outcome {
+  margin-top: 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+
 /* Os botões esticam até fechar a linha: nenhum fica sozinho com um vão do lado. */
 .laudo__actions > .btn {
   flex: 1 1 auto;
@@ -1236,7 +1242,7 @@
   grid-template-areas:
     'top top top'
     'main timeline timeline'
-    'voice voice legend';
+    'foot foot foot';
   gap: 8px 14px;
   align-items: center;
   min-width: 0;
@@ -1408,10 +1414,24 @@
   font-weight: 720;
 }
 
-/* Duas linhas, na altura da linha de voz: os tipos de pedido em cima, como ler embaixo. */
+/* A faixa de baixo: a linha de voz à esquerda e a legenda à direita. */
+.bench__foot {
+  grid-area: foot;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 14px;
+  min-width: 0;
+}
+
+/* A legenda numa linha só: os tipos de pedido e como ler. Sem largura ao lado da voz,
+   ela desce inteira pra linha de baixo; e só quebra em duas se nem assim couber. */
 .legend {
-  grid-area: legend;
-  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 12px;
+  margin-left: auto;
   color: var(--ink-2);
   font-size: 12px;
   line-height: 21px;
@@ -1614,7 +1634,9 @@
   --casl: 1;
   --slnt: -8;
   --crsv: 1;
-  grid-area: voice;
+  /* Precisa de largura pra frase ser lida: abaixo disso é a legenda que sai do lado. */
+  flex: 1 1 320px;
+  min-width: 0;
   /* Sempre duas linhas de altura, pra bancada não crescer quando a frase é longa. */
   height: 42px;
   overflow: hidden;
@@ -2388,39 +2410,71 @@
       'top'
       'main'
       'timeline'
-      'voice'
-      'legend';
+      'foot';
   }
 
   .btn--run {
     width: 100%;
   }
 
-  .legend ul {
+  /* Em coluna única a legenda fica embaixo da voz, encostada na esquerda. */
+  .legend {
     justify-content: flex-start;
+    margin-left: 0;
   }
 
   .block {
     flex-wrap: wrap;
   }
 
-  /* Falta largura pro nome e a chave de idioma lado a lado: um em cima do outro. */
+  /* Falta largura pro nome e a chave de idioma lado a lado: o nome em cima, e embaixo a
+     chave à esquerda e os dois endereços à direita, fechando na mesma largura do nome. */
   .block__top {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: center;
+    align-items: center;
+    gap: 5px 6px;
     padding: 7px 10px 8px 12px;
   }
 
+  .block__side {
+    display: contents;
+  }
+
   .block__brand {
+    grid-column: 1 / -1;
     padding: 0;
+  }
+
+  .social {
+    justify-self: end;
+    gap: 2px;
+  }
+
+  .social__link {
+    width: 24px;
   }
 
   .block__nav {
     flex-basis: 100%;
     border-top: 1px solid var(--rule-soft);
     border-left: 0;
+  }
+}
+
+/* Celular: os campos do carimbo já desceram pra linha de baixo, então o do nome ocupa a
+   largura toda. O nome fica à esquerda, e a chave de idioma e os dois endereços à direita. */
+@media (max-width: 520px) {
+  .block__top {
+    flex-basis: 100%;
+    grid-template-columns: 1fr auto auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+
+  .block__brand {
+    grid-column: 1;
   }
 }
 

@@ -288,8 +288,11 @@ export function Bench() {
         <MainButton />
       </div>
       <Timeline />
-      <Voice />
-      <Legend />
+      {/* A linha de voz e a legenda dividem a faixa de baixo; sem largura, a legenda desce inteira. */}
+      <div className="bench__foot">
+        <Voice />
+        <Legend />
+      </div>
     </section>
   )
 }
