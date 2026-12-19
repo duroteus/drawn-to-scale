@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
+import { SPECS, SPEED, TIMING, costAt, memoryOf, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -1091,6 +1091,77 @@ export const pt: Messages = {
     linkedin: 'Gustavo Aragão no LinkedIn',
     interview: 'Entrevista',
     stage: 'Etapa',
+  },
+
+  machines: {
+    family: { general: 'Geral', compute: 'Computação', memory: 'Memória' },
+    spec: (vcpu, gb) => `${count(vcpu, 'núcleo', 'núcleos')} e ${gb} GB de memória`,
+    short: (vcpu, gb) => `${vcpu} · ${gb} GB`,
+    pick: 'Máquina',
+    pickKey: 'núcleos · memória',
+    pickNote: 'Mais núcleos processam mais pacotes ao mesmo tempo. Mais memória segura mais pacotes dentro da máquina.',
+    from: (cost) => `desde ${cost}`,
+    stock: (cost, left) =>
+      `A partir de ${cost} por mês, conforme a máquina. ${left > 0 ? `${count(left, 'disponível', 'disponíveis')} nesta prancha.` : 'Não há mais nesta prancha.'}`,
+    facts(kind, m, packets) {
+      const cores = count(m.vcpu, 'núcleo', 'núcleos')
+      const mbps = (speed: number) => `${format.number(speed * m.vcpu)} MB por segundo`
+      const memory = `Tem ${m.gb} GB de memória.`
+      switch (kind) {
+        case 'server':
+          return [
+            `Trata ${mbps(SPEED.handle)}: ${SPEED.handle} por núcleo, com ${cores}.`,
+            `${memory} Cada pedido ocupa a dele enquanto está aqui dentro, inclusive esperando o banco.`,
+          ]
+        case 'db':
+        case 'replica':
+          return [`Lê ${mbps(SPEED.read)} e grava ${format.number(SPEED.write * m.vcpu)}: ${SPEED.read} e ${SPEED.write} por núcleo, com ${cores}.`, memory]
+        case 'worker':
+          return [
+            `Processa ${mbps(SPEED.job)} de tarefas: ${SPEED.job} por núcleo, com ${cores}.`,
+            `${memory} Cada tarefa ocupa a dela até o resultado ser gravado no banco.`,
+          ]
+        case 'cache':
+          return packets.read
+            ? [`Guarda até ${format.number(Math.floor(memoryOf(m) / packets.read.mb))} respostas: ${m.gb} GB de memória, ${format.number(packets.read.mb)} MB por resposta.`]
+            : [memory]
+        default:
+          return []
+      }
+    },
+    load: (busy, cores, memory) => `${busy} de ${count(cores, 'núcleo ocupado', 'núcleos ocupados')}, memória em ${memory}%`,
+    peakMemory: 'Pico de memória',
+    memoryOf: (used, total) => `${format.number(used / 1000)} GB de ${format.number(total / 1000)} GB`,
+    mb: (value) => `${format.number(value)} MB`,
+    sheet: {
+      open: 'Ficha técnica',
+      title: 'Ficha técnica',
+      lead: 'No modo avançado dá pra fazer a conta antes de testar. São duas contas, uma de núcleos e uma de memória.',
+      rules: [
+        'Núcleos: cada núcleo atende um pacote por vez. Some os MB por segundo que chegam e divida pela velocidade de um núcleo: o resultado é quantos núcleos a peça precisa.',
+        'Memória: todo pacote dentro da máquina ocupa memória, esteja sendo processado, esperando um núcleo ou esperando o banco responder. Sem memória livre, a máquina recusa.',
+        'Esperar o banco não gasta núcleo, só memória. Por isso banco lento enche a memória do servidor.',
+        'A conta dá o mínimo. No pico, quem está no limite acumula espera: deixe folga.',
+      ],
+      catalog: 'Máquinas',
+      columns: { machine: 'Máquina', cores: 'Núcleos', memory: 'Memória', cost: 'Por mês' },
+      managed: 'Banco e réplica custam o dobro na mesma máquina. CDN, balanceador e fila têm preço fixo. Nas contas, 1 GB são 1.000 MB.',
+      speeds: 'Quanto um núcleo dá conta',
+      speed: {
+        handle: 'Servidor, tratando um pedido',
+        read: 'Banco ou réplica, numa leitura',
+        write: 'Banco, numa escrita',
+        job: 'Worker, numa tarefa pesada',
+        lookup: 'Cache, numa consulta',
+      },
+      perSecond: (mb) => `${format.number(mb)} MB/s`,
+      close: 'Fechar',
+    },
+    packets: {
+      title: 'Os pacotes',
+      columns: { kind: 'Pedido', size: 'Tamanho', memory: 'Memória' },
+      note: 'O tamanho é o que gasta núcleo. A memória é o que o pacote ocupa enquanto está dentro de uma máquina.',
+    },
   },
 
   medals: {

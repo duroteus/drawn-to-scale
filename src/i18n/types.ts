@@ -1,6 +1,6 @@
 import type { WireRefusal } from '../engine/design.ts'
-import type { PieceSpec } from '../engine/pieces.ts'
-import type { Cause, Design, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
+import type { Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
+import type { Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Medal } from '../game/medals.ts'
 import type { Scope } from '../game/scope.ts'
@@ -48,6 +48,9 @@ export interface SheetWords {
   phases: string[]
   requests: Vocab
 }
+
+/** O peso de cada tipo de pedido numa prancha do modo avançado. */
+export type Packets = NonNullable<Level['packets']>
 
 /** O que uma prancha do modo avançado tem a mais: o nome dos pedidos no sistema daquele cliente. */
 export interface AdvancedText {
@@ -364,6 +367,54 @@ export interface Messages {
   }
 
   /** As medalhas de cada folha aprovada: o nome e a frase do laudo (com o menor custo já formatado). */
+  /** Modo avançado: o catálogo de máquinas, a ficha técnica e o peso dos pacotes. */
+  machines: {
+    family: Record<Machine['family'], string>
+    /** "4 núcleos e 8 GB de memória" */
+    spec(vcpu: number, gb: number): string
+    /** A mesma coisa no botão do seletor, sem as palavras: "4 · 8 GB" */
+    short(vcpu: number, gb: number): string
+    /** O título do seletor de máquina. */
+    pick: string
+    /** O que os dois números de cada botão querem dizer. */
+    pickKey: string
+    pickNote: string
+    /** O preço na lista de peças, de uma peça que depende da máquina: "desde R$ 50" */
+    from(cost: string): string
+    /** Na descrição de um tipo de peça: quanto custa e quantas há. */
+    stock(cost: string, left: number): string
+    /** Os números de uma peça na máquina em que ela está, em frases curtas. */
+    facts(kind: PieceKind, machine: Machine, packets: Packets): string[]
+    /** Pro leitor de tela, o estado de uma máquina durante o ensaio. */
+    load(busy: number, cores: number, memory: number): string
+    peakMemory: string
+    /** "1,8 GB de 4 GB" */
+    memoryOf(used: number, total: number): string
+    /** Um tamanho em MB: "0,5 MB". */
+    mb(value: number): string
+    sheet: {
+      /** O botão que abre a ficha, e o título dela. */
+      open: string
+      title: string
+      lead: string
+      /** As regras da conta, uma por linha. */
+      rules: string[]
+      catalog: string
+      columns: { machine: string; cores: string; memory: string; cost: string }
+      managed: string
+      speeds: string
+      speed: Record<keyof typeof SPEED, string>
+      /** "10 MB/s" */
+      perSecond(mb: number): string
+      close: string
+    }
+    packets: {
+      title: string
+      columns: { kind: string; size: string; memory: string }
+      note: string
+    }
+  }
+
   medals: {
     name: Record<Medal, string>
     note(medal: Medal, par: string): string

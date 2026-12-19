@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { PIECE, SHEET } from '../engine/design.ts'
-import { sizeOf, specOf } from '../engine/pieces.ts'
-import type { PieceNode } from '../engine/types.ts'
+import { machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
+import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
-import { dragEnd, dragTo, game, nudge, select } from '../state/game.ts'
+import { dragEnd, dragTo, game, levelOf, nudge, select } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
@@ -16,6 +16,8 @@ interface Live {
   waiting: number
   up: boolean
   aux: number
+  /** Modo avançado: memória ocupada, em MB. */
+  mem: number
 }
 
 /** O estado desta peça no instante atual do ensaio (ou null fora do ensaio). */
@@ -25,7 +27,7 @@ function useLive(index: number): Live | null {
   if (!result || frame < 0) return null
   const { frames } = result
   const k = frame * frames.n + index
-  return { busy: frames.busy[k], waiting: frames.queue[k], up: frames.up[k] === 1, aux: frames.aux[k] }
+  return { busy: frames.busy[k], waiting: frames.queue[k], up: frames.up[k] === 1, aux: frames.aux[k], mem: frames.mem[k] }
 }
 
 /**
@@ -44,10 +46,23 @@ function Pips({ on, total, kind }: { on: number; total: number; kind: 'slot' | '
 }
 
 /** A linha embaixo do nome durante o ensaio: vagas ocupadas, fila, acerto do cache. */
-function Status({ node, live }: { node: PieceNode; live: Live }) {
-  const spec = specOf(node)
+function Status({ node, live, packets }: { node: PieceNode; live: Live; packets: Level['packets'] }) {
+  const spec = specOf(node, packets)
   const t = useT()
   if (!live.up) return <span className="token__meta">{t.piece.down}</span>
+  // Modo avançado: os núcleos ocupados e, ao lado, quanto da memória está tomada.
+  if (packets && usesMachine(node.kind) && node.kind !== 'cache') {
+    const memory = Math.min(100, Math.round((100 * live.mem) / memoryOf(machineOf(node))))
+    return (
+      <span className="token__load" aria-label={t.machines.load(live.busy, spec.slots, memory)}>
+        <Pips on={live.busy} total={spec.slots} kind="slot" />
+        <span className={`token__mem${memory >= 95 ? ' is-full' : ''}`}>
+          <i style={{ width: `${memory}%` }} />
+        </span>
+        {node.kind === 'replica' && live.aux === 1 && <span className="token__tag">{t.piece.primary}</span>}
+      </span>
+    )
+  }
   switch (node.kind) {
     case 'server':
     case 'db':
@@ -91,12 +106,21 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   const [held, setHeld] = useState(false)
   const [settling, setSettling] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const spec = specOf(node)
+  const packets = useStore(game, (s) => levelOf(s).packets)
+  const spec = specOf(node, packets)
   const size = sizeOf(node)
+  // Modo avançado: a máquina em que a peça roda vai escrita ao lado do custo.
+  const machine = packets && usesMachine(node.kind) ? machineOf(node) : null
 
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  const full = live !== null && live.up && Number.isFinite(spec.slots) && spec.queue > 0 && live.busy >= spec.slots && live.waiting >= spec.queue
+  // Lotada: sem vaga e sem lugar na espera. No modo avançado, com a memória toda tomada.
+  const full =
+    live !== null &&
+    live.up &&
+    (machine && node.kind !== 'cache'
+      ? live.mem >= memoryOf(machine) * 0.95
+      : Number.isFinite(spec.slots) && spec.queue > 0 && live.busy >= spec.slots && live.waiting >= spec.queue)
   const down = live !== null && !live.up
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
@@ -179,11 +203,12 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
       <Model kind={node.kind} size={68} />
       <span className="token__name">{t.pieceName(node)}</span>
       {live ? (
-        <Status node={node} live={live} />
+        <Status node={node} live={live} packets={packets} />
       ) : (
         <span className="token__meta token__meta--static">
           {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
           {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
+          {machine && <span className="token__size">{machine.id}</span>}
         </span>
       )}
       {/* No "só desenho", o nome e o preço saem de baixo da peça e aparecem aqui, numa etiqueta. */}

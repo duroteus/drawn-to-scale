@@ -9,6 +9,9 @@ export const solutionsOpen = createStore(false)
 /** O diálogo do apoio pelo cartão está aberto? */
 export const donateOpen = createStore(false)
 
+/** A ficha técnica do modo avançado está aberta? */
+export const datasheetOpen = createStore(false)
+
 /** A abertura animada está na tela? As boas-vindas esperam ela sair. */
 export const introPlaying = createStore(false)
 

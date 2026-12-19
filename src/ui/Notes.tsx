@@ -73,7 +73,7 @@ function Requirements() {
   const t = useT()
   const show = t.requirement.value
 
-  const cost = costOf(design)
+  const cost = costOf(design, level)
   // O laudo aparece no fim da reprodução, e continua valendo enquanto o desenho for o mesmo.
   const revealed = result !== null && (playing ? out : current)
 

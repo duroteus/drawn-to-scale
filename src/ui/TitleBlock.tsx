@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { CASES, CASE_IDS, LEVELS, SHEETS, TIERS, trackOf } from '../game/levels.ts'
+import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, TIERS, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import { useT } from '../i18n/index.ts'
-import { game, isUnlocked, levelOf, openSheet, relock, unlockEverything } from '../state/game.ts'
+import { advancedOpen, game, isUnlocked, levelOf, openSheet, relock, unlockEverything } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { indexOpen, welcomeOpen } from '../state/ui.ts'
 import { LangSwitch } from './LangSwitch.tsx'
@@ -48,8 +48,8 @@ export function TitleBlock() {
       </div>
       <dl className="block__fields">
         <div className="block__wide">
-          <dt>{interview ? t.block.interview : t.block.project}</dt>
-          <dd>{interview ? t.cases[interview].title : t.block.projectName}</dd>
+          <dt>{interview ? t.block.interview : level.kind === 'advanced' ? t.index.advanced : t.block.project}</dt>
+          <dd>{interview ? t.cases[interview].title : level.kind === 'advanced' ? t.levels[level.id].title : t.block.projectName}</dd>
         </div>
         <div>
           <dt>{interview ? t.block.stage : t.block.sheet}</dt>
@@ -137,7 +137,8 @@ export function SheetIndex() {
             {!unlocked ? (
               <>
                 <Icon name="lock" size={14} />
-                {t.index.lockedUntil(two(l.number - 1))}
+                {/* A primeira do modo avançado não depende da anterior: o que falta está dito no título da seção. */}
+                {l.kind === 'advanced' && l.number === 1 ? <span className="sr-only">{t.index.advancedLocked}</span> : t.index.lockedUntil(two(l.number - 1))}
               </>
             ) : done?.passed ? (
               <>
@@ -210,6 +211,14 @@ export function SheetIndex() {
               <ol className="index__list">{CASES[id].map(item)}</ol>
             </div>
           ))}
+        </section>
+        <section className="index__tier index__advanced" aria-labelledby="tier-advanced">
+          <h3 id="tier-advanced">{t.index.advanced}</h3>
+          <p>
+            {t.index.advancedAbout}
+            {!advancedOpen(state) && ` ${t.index.advancedLocked}`}
+          </p>
+          <ol className="index__list">{ADVANCED.map(item)}</ol>
         </section>
         <p className="index__foot index__about">
           <button

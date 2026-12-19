@@ -1,16 +1,21 @@
 import { addedCount, resolveWire } from '../engine/design.ts'
-import { SIZES, SPECS, canResize, costAt, sizeOf, specOf } from '../engine/pieces.ts'
+import { DEFAULT_MACHINE, SIZES, SPECS, canResize, costAt, machineCost, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { PieceSpec } from '../engine/pieces.ts'
-import type { PieceKind, PieceNode } from '../engine/types.ts'
+import type { Level, PieceKind, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { connect, designOf, disconnect, game, levelOf, removeSelected, resize } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Model } from './art.tsx'
+import { MachinePicker } from './Machines.tsx'
 
-/** O que a peça faz e o que vale saber dela, com os números do tamanho em que ela está. */
-function About({ kind, spec }: { kind: PieceKind; spec: PieceSpec }) {
-  const info = useT().pieces[kind]
-  const facts = info.facts(spec)
+/**
+ * O que a peça faz e o que vale saber dela, com os números do tamanho em que ela está.
+ * No modo avançado, a peça que roda numa máquina mostra os números da máquina (`on`).
+ */
+function About({ kind, spec, on }: { kind: PieceKind; spec: PieceSpec; on?: { node: Pick<PieceNode, 'machine'>; packets: NonNullable<Level['packets']> } }) {
+  const t = useT()
+  const info = t.pieces[kind]
+  const facts = on ? t.machines.facts(kind, machineOf(on.node), on.packets) : info.facts(spec)
   return (
     <>
       <p>{info.does}</p>
@@ -66,6 +71,8 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
   const level = useStore(game, levelOf)
   const design = useStore(game, designOf)
   const left = (level.inventory[kind] ?? 0) - addedCount(design, kind)
+  // Modo avançado: o preço e os números dependem da máquina; aqui vão os da menor.
+  const onMachine = level.packets !== undefined && usesMachine(kind)
   const t = useT()
   return (
     <section className="detail">
@@ -73,9 +80,11 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
         <Model kind={kind} size={52} />
         {t.pieces[kind].name}
       </h2>
-      <About kind={kind} spec={SPECS[kind]} />
+      <About kind={kind} spec={SPECS[kind]} on={onMachine ? { node: {}, packets: level.packets! } : undefined} />
       <p className="detail__meta">
-        {t.detail.stock(t.format.money(SPECS[kind].cost), left)}
+        {onMachine
+          ? t.machines.stock(t.format.money(machineCost(kind, DEFAULT_MACHINE)), left)
+          : t.detail.stock(t.format.money(SPECS[kind].cost), left)}
       </p>
       {level.resize && canResize(kind) && (
         <p className="detail__meta">{t.detail.sizes(SIZES.map((size) => `${t.sizes[size].letter} ${t.format.money(costAt(kind, size))}`))}</p>
@@ -90,6 +99,7 @@ export function PieceDetail({ id }: { id: string }) {
   const editing = useStore(game, (s) => s.mode === 'edit')
   const result = useStore(game, (s) => (s.mode === 'play' && s.revealed ? s.result : null))
   const resizable = useStore(game, (s) => levelOf(s).resize === true)
+  const packets = useStore(game, (s) => levelOf(s).packets)
   const t = useT()
   const index = design.nodes.findIndex((n) => n.id === id)
   const node = design.nodes[index]
@@ -105,6 +115,7 @@ export function PieceDetail({ id }: { id: string }) {
     ? design.nodes.filter((n) => n.id !== id && !linked.has(n.id) && resolveWire(design, id, n.id).ok)
     : []
   const stats = result ? result.stats[index] : null
+  const onMachine = packets !== undefined && usesMachine(node.kind)
   const looked = stats ? stats.hits + stats.misses : 0
 
   return (
@@ -113,8 +124,9 @@ export function PieceDetail({ id }: { id: string }) {
         <Model kind={node.kind} size={52} />
         {t.pieceName(node)}
       </h2>
-      <About kind={node.kind} spec={specOf(node)} />
+      <About kind={node.kind} spec={specOf(node, packets)} on={onMachine ? { node, packets: packets! } : undefined} />
       {resizable && canResize(node.kind) && <SizePicker node={node} editing={editing} />}
+      {onMachine && <MachinePicker node={node} editing={editing} />}
 
       {stats && (
         <dl className="detail__stats">
@@ -144,6 +156,12 @@ export function PieceDetail({ id }: { id: string }) {
             <div>
               <dt>{t.detail.longestLine}</dt>
               <dd className="num">{stats.peakQueue}</dd>
+            </div>
+          )}
+          {onMachine && stats.peakMem > 0 && (
+            <div className={stats.peakMem >= memoryOf(machineOf(node)) * 0.95 ? 'is-bad' : undefined}>
+              <dt>{t.machines.peakMemory}</dt>
+              <dd className="num">{t.machines.memoryOf(stats.peakMem, memoryOf(machineOf(node)))}</dd>
             </div>
           )}
         </dl>

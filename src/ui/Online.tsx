@@ -174,7 +174,7 @@ function Costs({ levelId, data }: { levelId: LevelId; data: LevelOnline }) {
             {bars.map((b, i) => (
               <div key={i} className={`costs__col${b.mine ? ' is-mine' : ''}`}>
                 {b.mine && <span className="costs__you">{t.online.you}</span>}
-                <span className={`costs__bar medal--${medalOf(levelId, b.from)}`} style={{ height: `${Math.max(6, (100 * b.players) / tallest)}%` }} />
+                <span className={`costs__bar medal--${medalOf(levelId, b.from) ?? 'bronze'}`} style={{ height: `${Math.max(6, (100 * b.players) / tallest)}%` }} />
               </div>
             ))}
           </div>

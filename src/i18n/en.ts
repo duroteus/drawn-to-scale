@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
+import { SPECS, SPEED, TIMING, costAt, memoryOf, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -1049,6 +1049,76 @@ export const en: Messages = {
     linkedin: 'Gustavo Aragão on LinkedIn',
     interview: 'Interview',
     stage: 'Step',
+  },
+
+  machines: {
+    family: { general: 'General', compute: 'Compute', memory: 'Memory' },
+    spec: (vcpu, gb) => `${count(vcpu, 'core', 'cores')} and ${gb} GB of memory`,
+    short: (vcpu, gb) => `${vcpu} · ${gb} GB`,
+    pick: 'Machine',
+    pickKey: 'cores · memory',
+    pickNote: 'More cores process more packets at the same time. More memory holds more packets inside the machine.',
+    from: (cost) => `from ${cost}`,
+    stock: (cost, left) => `From ${cost} a month, depending on the machine. ${left > 0 ? `${left} available on this sheet.` : 'None left on this sheet.'}`,
+    facts(kind, m, packets) {
+      const cores = count(m.vcpu, 'core', 'cores')
+      const mbps = (speed: number) => `${format.number(speed * m.vcpu)} MB per second`
+      const memory = `It has ${m.gb} GB of memory.`
+      switch (kind) {
+        case 'server':
+          return [
+            `Handles ${mbps(SPEED.handle)}: ${SPEED.handle} per core, with ${cores}.`,
+            `${memory} Each request takes up its share while it is in here, including while waiting for the database.`,
+          ]
+        case 'db':
+        case 'replica':
+          return [`Reads ${mbps(SPEED.read)} and writes ${format.number(SPEED.write * m.vcpu)}: ${SPEED.read} and ${SPEED.write} per core, with ${cores}.`, memory]
+        case 'worker':
+          return [
+            `Processes ${mbps(SPEED.job)} of tasks: ${SPEED.job} per core, with ${cores}.`,
+            `${memory} Each task takes up its share until the result is saved to the database.`,
+          ]
+        case 'cache':
+          return packets.read
+            ? [`Keeps up to ${format.number(Math.floor(memoryOf(m) / packets.read.mb))} answers: ${m.gb} GB of memory, ${format.number(packets.read.mb)} MB per answer.`]
+            : [memory]
+        default:
+          return []
+      }
+    },
+    load: (busy, cores, memory) => `${busy} of ${count(cores, 'core', 'cores')} busy, memory at ${memory}%`,
+    peakMemory: 'Peak memory',
+    memoryOf: (used, total) => `${format.number(used / 1000)} GB of ${format.number(total / 1000)} GB`,
+    mb: (value) => `${format.number(value)} MB`,
+    sheet: {
+      open: 'Spec sheet',
+      title: 'Spec sheet',
+      lead: 'In advanced mode you can do the math before testing. There are two sums, one for cores and one for memory.',
+      rules: [
+        'Cores: each core handles one packet at a time. Add up the MB per second coming in and divide by the speed of one core: the result is how many cores the part needs.',
+        'Memory: every packet inside the machine takes up memory, whether it is being processed, waiting for a core or waiting for the database to answer. With no free memory, the machine refuses.',
+        'Waiting for the database takes no core, only memory. That is why a slow database fills up the server memory.',
+        'The math gives the minimum. At the peak, whatever is at its limit builds up a wait: leave headroom.',
+      ],
+      catalog: 'Machines',
+      columns: { machine: 'Machine', cores: 'Cores', memory: 'Memory', cost: 'Per month' },
+      managed: 'A database or a replica costs double on the same machine. The CDN, the load balancer and the queue have a fixed price. In the sums, 1 GB is 1,000 MB.',
+      speeds: 'What one core can handle',
+      speed: {
+        handle: 'Server, handling a request',
+        read: 'Database or replica, on a read',
+        write: 'Database, on a write',
+        job: 'Worker, on a heavy task',
+        lookup: 'Cache, on a lookup',
+      },
+      perSecond: (mb) => `${format.number(mb)} MB/s`,
+      close: 'Close',
+    },
+    packets: {
+      title: 'The packets',
+      columns: { kind: 'Request', size: 'Size', memory: 'Memory' },
+      note: 'Size is what takes up a core. Memory is what the packet takes up while it is inside a machine.',
+    },
   },
 
   medals: {

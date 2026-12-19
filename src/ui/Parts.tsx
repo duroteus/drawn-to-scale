@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { PIECE, addedCount } from '../engine/design.ts'
-import { SPECS } from '../engine/pieces.ts'
+import { DEFAULT_MACHINE, SPECS, machineCost, usesMachine } from '../engine/pieces.ts'
 import type { PieceKind } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { useT } from '../i18n/index.ts'
@@ -73,6 +73,9 @@ export function Parts() {
           const total = level.inventory[kind] ?? 0
           const left = total - addedCount(design, kind)
           const disabled = !editing || left <= 0
+          // Modo avançado: o preço depende da máquina. Na lista vai o da menor, com um "+".
+          const onMachine = level.packets !== undefined && usesMachine(kind)
+          const price = t.format.money(onMachine ? machineCost(kind, DEFAULT_MACHINE) : SPECS[kind].cost)
           return (
             <li key={kind}>
               <button
@@ -89,12 +92,12 @@ export function Parts() {
                 onPointerLeave={() => peek(null)}
                 onFocus={() => peek(kind)}
                 onBlur={() => peek(null)}
-                aria-label={t.parts.describe(t.pieces[kind].name, left, total, t.format.money(SPECS[kind].cost))}
+                aria-label={t.parts.describe(t.pieces[kind].name, left, total, onMachine ? t.machines.from(price) : price)}
               >
                 <Model kind={kind} size={40} />
                 <span className="part__name">{t.pieces[kind].name}</span>
                 <span className="part__meta num">{t.parts.left(left, total)}</span>
-                <span className="part__cost num">{t.format.money(SPECS[kind].cost)}</span>
+                <span className="part__cost num">{onMachine ? `${price}+` : price}</span>
               </button>
             </li>
           )

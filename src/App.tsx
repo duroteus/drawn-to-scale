@@ -8,6 +8,7 @@ import { Board } from './ui/Board.tsx'
 import { DonateDialog } from './ui/Donate.tsx'
 import { Notes } from './ui/Notes.tsx'
 import { Intro } from './ui/Intro.tsx'
+import { Datasheet } from './ui/Machines.tsx'
 import { SolutionsDialog } from './ui/Online.tsx'
 import { WelcomeDialog } from './ui/Welcome.tsx'
 import { SheetIndex, TitleBlock } from './ui/TitleBlock.tsx'
@@ -89,6 +90,7 @@ export default function App() {
       </div>
       <SheetIndex />
       <SolutionsDialog />
+      <Datasheet />
       <Intro />
       <WelcomeDialog />
       <DonateDialog />

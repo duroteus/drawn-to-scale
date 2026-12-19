@@ -7,6 +7,7 @@ import type { Messages } from '../i18n/index.ts'
 import { answerEstimate, game, levelOf, showHint } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Icon } from './Symbol.tsx'
+import { DatasheetButton, PacketTable } from './Machines.tsx'
 
 /** A conta ficou na ordem de grandeza certa: entre a metade e o dobro (com tolerância 2). */
 function close(value: number, e: Estimate): boolean {
@@ -106,6 +107,16 @@ export function Brief() {
         <h2 id="scenario-title">{t.brief.scenario}</h2>
         <p>{text.scenario}</p>
       </section>
+
+      {/* Modo avançado: o peso de cada pedido, que é o dado da conta, e a ficha com o resto. */}
+      {level.packets && (
+        <section className="brief" aria-labelledby="packets-title">
+          <h2 id="packets-title">{t.machines.packets.title}</h2>
+          <PacketTable level={level} />
+          <p className="brief__note">{t.machines.packets.note}</p>
+          <DatasheetButton />
+        </section>
+      )}
 
       <section className="hints" aria-labelledby="hints-title">
         <h2 id="hints-title" className="sr-only">
