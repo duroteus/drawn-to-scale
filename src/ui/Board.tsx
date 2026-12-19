@@ -183,7 +183,9 @@ export function Board() {
   }
 
   const puller = pull ? byId.get(pull.from) : undefined
-  const empty = design.nodes.length === 1 && design.wires.length === 0
+  // Os fantasmas e o recado de arrastar são do tutorial. Nas folhas em branco de depois eles
+  // entregariam o desenho: lá a pessoa já sabe montar.
+  const empty = design.nodes.length === 1 && design.wires.length === 0 && level.kind === 'project' && level.tier === 'tutorial'
   const ghosts = KIND_ORDER.filter((k) => (level.inventory[k] ?? 0) > 0)
   const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (pull.ok ? ' is-ok' : ' is-bad') : ''
 

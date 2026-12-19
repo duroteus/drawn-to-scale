@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SHEETS, levelById } from '../game/levels.ts'
-import { Draft, solve } from '../game/solutions.ts'
+import { Draft, skeleton, solve } from '../game/solutions.ts'
 import { addPiece, addWire, canAdd, nextTag, removePiece, resizePiece, resolveWire, restore, stepSize } from './design.ts'
 import { costOf, runTest } from './evaluate.ts'
 import { SIZES, SIZE_COSTS, SPECS, costAt, specOf } from './pieces.ts'
@@ -84,8 +84,11 @@ describe('simulação', () => {
   })
 
   it('usuário que espera demais desiste, e isso conta como falha', () => {
+    // Dois servidores sem fila, na rajada de notas: quem espera uma vaga cansa de esperar.
     const level = levelById('nota-fiscal')
-    const res = runTest(level.preset, level)
+    const draft = new Draft(level)
+    skeleton(draft, 2)
+    const res = runTest(draft.design, level)
     const timeouts = res.reqs.filter((r) => r.reason === 'timeout')
     expect(timeouts.length).toBeGreaterThan(0)
     for (const r of timeouts) expect(r.t1 - r.t0).toBe(6000)

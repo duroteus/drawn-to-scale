@@ -428,21 +428,21 @@ const levels: Record<LevelId, LevelText> = {
   },
   cardapio: {
     title: 'Cardápio na ponta da língua',
-    ask: 'Baixar a conta do mês sem deixar o cardápio lento.',
+    ask: 'Aguentar a fila na porta sem estourar a conta.',
     story: [
       'A PãoJá cresceu, e quase todo mundo olha os mesmos itens: pão francês, pão de queijo, sonho.',
-      'Pra dar conta do movimento, o banco foi trocado por um M. Funcionou, mas a conta do mês passou do combinado. Marta quer o site rápido como está, gastando menos.',
+      'O sistema vai ser montado de novo, do zero, e desta vez você decide tudo: a folha começa só com os usuários, e a lista tem todas as peças que você já conhece e uma nova.',
     ],
     scenario: 'O movimento sobe até 14 consultas por segundo, quase todas nos mesmos itens.',
     phases: ['Padaria abrindo', 'Fila na porta'],
     hints: [
-      'A peça mais cara da folha é o banco M. Volte ele pro tamanho P e rode o ensaio pra ver o que acontece.',
-      `O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco.`,
+      'Comece pelo que você já sabe montar: balanceador, servidores e banco. Rode o ensaio e veja onde aperta.',
+      `O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco, e um banco maior não cabe no orçamento.`,
       'Quase todo mundo pede os mesmos itens. Ligue cada servidor num Cache: ele responde o que se repete, e aí o banco P dá conta do resto.',
     ],
     lesson: {
       title: 'Cache',
-      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. O banco M dava conta sozinho, mas custa ${money(costAt('db', 2))} por mês, contra ${money(db.cost)} do P. O cache faz o mesmo serviço por ${money(cache.cost)}.`,
+      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Um banco M também aguentaria, mas custa ${money(costAt('db', 2))} por mês, contra ${money(db.cost)} do P. O cache faz o mesmo serviço por ${money(cache.cost)}.`,
     },
   },
   'nota-fiscal': {
@@ -450,34 +450,34 @@ const levels: Record<LevelId, LevelText> = {
     ask: 'Emitir nota fiscal sem travar o site.',
     story: [
       `Agora cada compra emite nota fiscal, e isso é lento: ${secs(worker.jobMs)} de processamento por nota. Às 7 da manhã as notas chegam em rajada.`,
-      'Na rajada, até quem só quer ver o cardápio fica sem resposta. No resto do dia o site aguenta bem.',
-      'O cliente não precisa esperar a nota ficar pronta, só saber que o pedido foi recebido. Mas toda nota tem que ser emitida.',
+      'Na rajada, o cardápio não pode ficar lento pra quem só quer olhar. E o cliente não precisa esperar a nota ficar pronta, só saber que o pedido foi recebido. Mas toda nota tem que ser emitida.',
+      'A folha começa só com os usuários: monte o sistema inteiro com as peças da lista.',
     ],
     scenario: '4 consultas por segundo o tempo todo. Dos 6 aos 14 s, mais 2,5 notas fiscais por segundo.',
     phases: ['Só consultas', 'Rajada de notas fiscais', 'Depois da rajada'],
     hints: [
-      'Rode o ensaio e olhe os servidores durante a rajada: cada nota prende uma vaga por mais de 3 segundos.',
-      'Mais servidores, ou servidores maiores, seguram a rajada, mas não cabem no orçamento. Com uma Fila ligada, o servidor só anota a tarefa e libera o cliente na hora.',
+      'Monte o que você já sabe e olhe os servidores durante a rajada: cada nota prende uma vaga por mais de 3 segundos.',
+      'Mais servidores até atendem todo mundo, mas o cardápio fica lento. Com uma Fila ligada, o servidor só anota a tarefa e libera o cliente na hora.',
       'A fila precisa de Workers pra puxar as tarefas, e cada worker precisa do banco pra gravar o resultado. Um worker só não termina as notas a tempo, e três não cabem no orçamento.',
     ],
     lesson: {
       title: 'Fila e trabalho assíncrono',
-      body: 'Trabalho lento não precisa acontecer enquanto o cliente espera. O servidor deixa um recado na fila e responde na hora. Os workers processam no ritmo deles. A fila absorve a rajada: enche rápido, esvazia devagar, e ninguém é recusado. Mais servidores também segurariam a rajada, mas custam mais e ficariam parados o resto do dia.',
+      body: 'Trabalho lento não precisa acontecer enquanto o cliente espera. O servidor deixa um recado na fila e responde na hora. Os workers processam no ritmo deles. A fila absorve a rajada: enche rápido, esvazia devagar, e ninguém é recusado. Mais servidores até atenderiam todo mundo, mas o cardápio ficaria lento na rajada e eles ficariam parados o resto do dia.',
     },
   },
   'foto-de-pao': {
     title: 'Foto de pão em 4K',
-    ask: 'Fazer o cardápio com fotos abrir rápido de novo.',
+    ask: 'Pôr no ar o cardápio com fotos sem estourar a conta.',
     story: [
       'O cardápio novo tem foto grande de cada pão. Cada visita carrega várias imagens, e são sempre as mesmas dez fotos.',
-      'Desde que ele entrou no ar, o site vive recusando visita. E o orçamento tem pouca folga.',
+      'A folha começa só com os usuários, e o orçamento é curto: monte o sistema inteiro com as peças da lista.',
     ],
     scenario: '4 consultas por segundo, e as fotos sobem de 4 pra 12 por segundo.',
     phases: ['Cardápio novo no ar', 'Todo mundo vendo as fotos'],
     hints: [
-      'Rode o ensaio e veja o que ocupa os servidores: a maior parte é pedido de foto, que nem passa pelo banco.',
+      'Monte o que você já sabe e veja o que ocupa os servidores: a maior parte é pedido de foto, que nem passa pelo banco.',
       'O Cache guarda respostas do banco. Foto é arquivo: quem guarda cópia de arquivo é a CDN, e ela responde sem incomodar os servidores.',
-      'Os usuários só conhecem um endereço: ligue-os na CDN, e a CDN no balanceador.',
+      'Os usuários só conhecem um endereço: ligue-os na CDN, e a CDN no balanceador (ou direto num servidor).',
     ],
     lesson: {
       title: 'CDN',
@@ -664,8 +664,10 @@ export const pt: Messages = {
           const what = w ? `${ofThePlural(w)} ${agree(w, 'atendid')}` : 'dos pedidos atendidos'
           return `${rate(req.min)} ${what}`
         }
-        case 'p95':
-          return `95% das respostas em até ${seconds(req.max)}`
+        case 'p95': {
+          const w = req.kinds?.length === 1 ? requests[req.kinds[0]] : null
+          return w ? `95% ${ofThePlural(w)} ${agree(w, 'respondid')} em até ${seconds(req.max)}` : `95% das respostas em até ${seconds(req.max)}`
+        }
         case 'jobs':
           return req.min >= 1
             ? `${cap(agree(requests.job, 'tod'))} ${thePlural(requests.job)} ${agree(requests.job, 'pront')} até o fim`

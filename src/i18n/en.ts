@@ -404,21 +404,21 @@ const levels: Record<LevelId, LevelText> = {
   },
   cardapio: {
     title: 'The menu by heart',
-    ask: 'Bring the monthly bill down without slowing the menu.',
+    ask: 'Handle the line out the door without blowing the bill.',
     story: [
       'BreadNow grew, and almost everyone looks at the same items: French rolls, cheese bread, custard doughnuts.',
-      'To keep up with the traffic, the database was swapped for an M. It worked, but the monthly bill went over what was agreed. Marta wants the site as fast as it is now, for less.',
+      'The system is being built again, from scratch, and this time you decide everything: the sheet starts with only the users, and the list has every part you already know plus a new one.',
     ],
     scenario: 'Traffic climbs to 14 lookups per second, almost all for the same items.',
     phases: ['Bakery opening', 'A line out the door'],
     hints: [
-      'The most expensive part on the sheet is the M database. Set it back to size S and run the test to see what happens.',
-      `The S database handles ${db.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database.`,
+      'Start with what you already know how to build: load balancer, servers and database. Run the test and see where it gets tight.',
+      `The S database handles ${db.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database, and a bigger database doesn't fit the budget.`,
       'Almost everyone asks for the same items. Connect every server to a Cache: it answers what repeats, and then the S database can handle the rest.',
     ],
     lesson: {
       title: 'Cache',
-      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. The M database kept up on its own, but it costs ${money(costAt('db', 2))} a month, against ${money(db.cost)} for the S. The cache does the same job for ${money(cache.cost)}.`,
+      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. An M database would hold up too, but it costs ${money(costAt('db', 2))} a month, against ${money(db.cost)} for the S. The cache does the same job for ${money(cache.cost)}.`,
     },
   },
   'nota-fiscal': {
@@ -426,34 +426,34 @@ const levels: Record<LevelId, LevelText> = {
     ask: 'Issue invoices without freezing the site.',
     story: [
       `Every order now issues an invoice, and that is slow: ${secs(worker.jobMs)} of processing per invoice. At 7 a.m. the invoices arrive in a burst.`,
-      'During the burst, even people who just want to see the menu get no answer. The rest of the day the site holds up fine.',
-      "The customer doesn't need to wait for the invoice to be ready, only to know the order was received. But every invoice has to be issued.",
+      "During the burst, the menu can't get slow for people who just want to look. And the customer doesn't need to wait for the invoice to be ready, only to know the order was received. But every invoice has to be issued.",
+      'The sheet starts with only the users: build the whole system with the parts in the list.',
     ],
     scenario: '4 lookups per second the whole time. From 6 to 14 s, 2.5 invoices per second on top.',
     phases: ['Lookups only', 'Invoice burst', 'After the burst'],
     hints: [
-      'Run the test and watch the servers during the burst: each invoice holds a slot for more than 3 seconds.',
-      "More servers, or bigger ones, survive the burst, but they don't fit the budget. With a Queue connected, the server just writes the task down and lets the customer go right away.",
+      'Build what you already know and watch the servers during the burst: each invoice holds a slot for more than 3 seconds.',
+      'More servers do serve everyone, but the menu gets slow. With a Queue connected, the server just writes the task down and lets the customer go right away.',
       "The queue needs Workers to pull the tasks, and each worker needs the database to save the result. One worker alone doesn't finish the invoices in time, and three don't fit the budget.",
     ],
     lesson: {
       title: 'Queues and asynchronous work',
-      body: "Slow work doesn't have to happen while the customer waits. The server leaves a note in the queue and answers right away. The workers process at their own pace. The queue absorbs the burst: it fills up fast, drains slowly, and nobody gets refused. More servers would survive the burst too, but they cost more and would sit idle the rest of the day.",
+      body: "Slow work doesn't have to happen while the customer waits. The server leaves a note in the queue and answers right away. The workers process at their own pace. The queue absorbs the burst: it fills up fast, drains slowly, and nobody gets refused. More servers would serve everyone too, but the menu would get slow during the burst and they would sit idle the rest of the day.",
     },
   },
   'foto-de-pao': {
     title: 'Bread photos in 4K',
-    ask: 'Make the menu with photos open fast again.',
+    ask: 'Launch the menu with photos without blowing the bill.',
     story: [
       'The new menu has a big photo of every bread. Each visit loads several images, and they are always the same ten photos.',
-      'Since it went live, the site keeps turning visits away. And the budget has little room.',
+      'The sheet starts with only the users, and the budget is tight: build the whole system with the parts in the list.',
     ],
     scenario: '4 lookups per second, and photos climb from 4 to 12 per second.',
     phases: ['New menu goes live', 'Everyone looking at photos'],
     hints: [
-      "Run the test and see what keeps the servers busy: most of it is photo requests, which don't even go through the database.",
+      "Build what you already know and see what keeps the servers busy: most of it is photo requests, which don't even go through the database.",
       'The Cache keeps answers from the database. A photo is a file: what keeps copies of files is the CDN, and it answers without bothering the servers.',
-      'Users only know one address: connect them to the CDN, and the CDN to the load balancer.',
+      'Users only know one address: connect them to the CDN, and the CDN to the load balancer (or straight to a server).',
     ],
     lesson: {
       title: 'CDN',
@@ -640,7 +640,7 @@ export const en: Messages = {
         case 'success':
           return `${rate(req.min)} of ${req.kinds?.length === 1 ? requests[req.kinds[0]].many : 'requests'} served`
         case 'p95':
-          return `95% of replies within ${seconds(req.max)}`
+          return req.kinds?.length === 1 ? `95% of ${requests[req.kinds[0]].many} answered within ${seconds(req.max)}` : `95% of replies within ${seconds(req.max)}`
         case 'jobs':
           return req.min >= 1 ? `Every ${requests.job.one} done by the end` : `${rate(req.min)} of ${requests.job.many} done`
         case 'budget':

@@ -3,7 +3,7 @@ import { resolveWire } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import type { Design, Level, SimResult } from '../engine/types.ts'
 import { SHEETS, levelById } from './levels.ts'
-import { Draft, capstone, shortener, solve } from './solutions.ts'
+import { Draft, capstone, shortener, skeleton, solve } from './solutions.ts'
 import type { CapstoneOptions } from './solutions.ts'
 
 /**
@@ -183,124 +183,132 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(failed(attempt('pane-as-seis', (d) => d.resize('server-1', 1)).res)).toEqual(['success'])
   })
 
-  it('5: do jeito que vem, o banco maior aguenta o movimento, mas não cabe no orçamento', () => {
-    const level = levelById('cardapio')
-    expect(failed(runTest(level.preset, level))).toEqual(['budget'])
-  })
+  // As pranchas 5, 6 e 7 começam só com os usuários: cada atalho abaixo é um sistema
+  // inteiro montado sem a peça da vez, ou com ela posta pela metade.
 
-  it('5: só voltar o banco pro tamanho pequeno faz dele o gargalo, e mais servidores não resolvem', () => {
-    const small = attempt('cardapio', (d) => d.resize('db-1', 1))
-    expect(failed(small.res)).not.toContain('budget')
-    expect(topCause(small.res, small.design)).toBe('overload@db')
-
-    const level = levelById('cardapio')
-    const more = new Draft({ ...level, requirements: level.requirements.filter((r) => r.type !== 'budget') })
-    more.resize('db-1', 1)
-    for (const y of [10, 610]) {
-      const s = more.add('server', 500, y)
-      more.wire('lb-1', s).wire(s, 'db-1')
+  it('5: sem cache o gargalo é o banco, e mais servidores não resolvem', () => {
+    // Com três, quem lota primeiro são os próprios servidores, presos esperando o banco.
+    expect(failed(attempt('cardapio', (d) => void skeleton(d, 3)).res)).toContain('success')
+    for (const servers of [4, 5]) {
+      const { res, design } = attempt('cardapio', (d) => void skeleton(d, servers))
+      expect(failed(res), `${servers} servidores`).toContain('success')
+      expect(topCause(res, design), `${servers} servidores`).toBe('overload@db')
     }
-    const res = runTest(more.design, more.level)
-    expect(res.verdict.passed).toBe(false)
-    expect(topCause(res, more.design)).toBe('overload@db')
   })
 
-  it('5: só pôr o cache, sem diminuir o banco, estoura mais ainda o orçamento', () => {
+  it('5: sem cache, só um banco maior aguenta, e ele não cabe no orçamento', () => {
     const { res } = attempt('cardapio', (d) => {
-      const cache = d.add('cache', 700, 20)
-      for (const s of d.ids('server')) d.wire(s, cache)
+      skeleton(d, 4)
+      d.resize('db-1', 2)
     })
     expect(failed(res)).toEqual(['budget'])
   })
 
   it('5: cache ligado em um servidor só não basta', () => {
     const { res } = attempt('cardapio', (d) => {
-      d.wire('server-1', d.add('cache', 760, 60))
-      d.resize('db-1', 1)
+      const { servers } = skeleton(d, 3)
+      d.wire(servers[0], d.add('cache', 760, 60))
     })
     expect(failed(res)).not.toContain('budget')
     expect(res.verdict.passed).toBe(false)
   })
 
-  it('6: um servidor maior não segura a rajada de notas, e dois não cabem no orçamento', () => {
-    expect(failed(attempt('nota-fiscal', (d) => d.resize('server-1', 2)).res)).toEqual(['success'])
-    expect(failed(attempt('nota-fiscal', (d) => d.resize('server-1', 2).resize('server-2', 2)).res)).toEqual(['budget'])
+  it('5: com cache, dois servidores ainda ficam devendo', () => {
+    const { res } = attempt('cardapio', (d) => {
+      const { servers } = skeleton(d, 2)
+      const cache = d.add('cache', 700, 20)
+      for (const s of servers) d.wire(s, cache)
+    })
+    expect(failed(res)).toEqual(['success'])
   })
 
-  it('6: mais servidores seguram a rajada, mas não cabem no orçamento; um a mais nem segura', () => {
-    const more = (count: number) =>
-      attempt('nota-fiscal', (d) => {
-        for (let i = 0; i < count; i++) {
-          const s = d.add('server', 480, 400 + i * 120)
-          d.wire('lb-1', s).wire(s, 'db-1')
-        }
-      }).res
-    expect(failed(more(2))).toEqual(['budget'])
-    expect(failed(more(1))).toEqual(['success'])
+  it('6: sem fila, mais servidores atendem os pedidos, mas o cardápio fica lento na rajada', () => {
+    const { res } = attempt('nota-fiscal', (d) => void skeleton(d, 4))
+    expect(failed(res)).toEqual(['p95'])
   })
 
-  it('6: três workers terminam as notas, mas não cabem no orçamento', () => {
-    const { res } = attempt('nota-fiscal', (d) => {
+  it('6: sem fila, dois servidores nem atendem os pedidos', () => {
+    const { res } = attempt('nota-fiscal', (d) => void skeleton(d, 2))
+    expect(failed(res)).toContain('success')
+  })
+
+  /** Dois servidores com a fila ligada, e tantos workers, ligados ou não no banco. */
+  const withQueue = (workers: number, toDb = true) =>
+    attempt('nota-fiscal', (d) => {
+      const { servers, db } = skeleton(d, 2)
       const q = d.add('queue', 740, 480)
-      for (const s of d.ids('server')) d.wire(s, q)
-      for (const y of [360, 440, 520]) {
-        const wk = d.add('worker', 960, y)
-        d.wire(q, wk).wire(wk, 'db-1')
+      for (const s of servers) d.wire(s, q)
+      for (let i = 0; i < workers; i++) {
+        const wk = d.add('worker', 960, 360 + i * 80)
+        d.wire(q, wk)
+        if (toDb) d.wire(wk, db)
       }
     })
-    expect(failed(res)).toEqual(['budget'])
-  })
 
   it('6: um worker só não termina as notas a tempo', () => {
-    const { res, design } = attempt('nota-fiscal', (d) => {
-      const q = d.add('queue', 740, 480)
-      const wk = d.add('worker', 960, 420)
-      for (const s of d.ids('server')) d.wire(s, q)
-      d.wire(q, wk).wire(wk, 'db-1')
-    })
+    const { res, design } = withQueue(1)
     expect(success(res)).toBe(1)
     expect(res.verdict.passed).toBe(false)
     expect(res.verdict.causes[0].job).toBe(true)
     expect(topCause(res, design)).toMatch(/^job-stuck@/)
   })
 
+  it('6: três workers terminam as notas, mas não cabem no orçamento', () => {
+    expect(failed(withQueue(3).res)).toEqual(['budget'])
+  })
+
   it('6: worker sem banco não consegue gravar o resultado', () => {
-    const { res, design } = attempt('nota-fiscal', (d) => {
-      const q = d.add('queue', 740, 480)
-      for (const s of d.ids('server')) d.wire(s, q)
-      for (const y of [400, 480]) d.wire(q, d.add('worker', 960, y))
-    })
+    const { res, design } = withQueue(2, false)
     expect(res.verdict.passed).toBe(false)
     expect(topCause(res, design)).toMatch(/^worker-no-db@worker /)
   })
 
   it('6: fila sem worker só acumula', () => {
-    const { res, design } = attempt('nota-fiscal', (d) => {
-      const q = d.add('queue', 740, 480)
-      for (const s of d.ids('server')) d.wire(s, q)
-    })
+    const { res, design } = withQueue(0)
     expect(topCause(res, design)).toBe('job-stuck@queue')
   })
 
-  it('7: servidor maior no lugar da CDN não cabe no orçamento', () => {
-    expect(failed(attempt('foto-de-pao', (d) => d.resize('server-1', 2)).res)).toContain('budget')
+  it('6: com a fila, um servidor médio sozinho dispensa o balanceador, e sai mais barato', () => {
+    const { res } = attempt('nota-fiscal', (d) => {
+      const server = d.add('server', 480, 300)
+      const db = d.add('db', 920, 300)
+      const q = d.add('queue', 700, 480)
+      d.resize(server, 2)
+      d.wire(USERS, server).wire(server, db).wire(server, q)
+      for (const y of [400, 500]) {
+        const wk = d.add('worker', 920, y)
+        d.wire(q, wk).wire(wk, db)
+      }
+    })
+    expect(res.verdict.passed).toBe(true)
+    expect(res.verdict.cost).toBe(610)
   })
 
-  it('7: mais servidores dão conta das fotos, mas não cabem no orçamento', () => {
-    const { res } = attempt('foto-de-pao', (d) => {
-      const s = d.add('server', 540, 100)
-      d.wire('lb-1', s).wire(s, 'db-1')
-    })
+  it('7: sem CDN, mais um servidor dá conta das fotos, mas não cabe no orçamento', () => {
+    const { res } = attempt('foto-de-pao', (d) => void skeleton(d, 3))
     expect(failed(res)).toEqual(['budget'])
   })
 
   it('7: o cache cabe no orçamento, mas não serve foto: os servidores continuam lotados', () => {
     const { res, design } = attempt('foto-de-pao', (d) => {
+      const { servers } = skeleton(d, 2)
       const cache = d.add('cache', 700, 60)
-      for (const s of d.ids('server')) d.wire(s, cache)
+      for (const s of servers) d.wire(s, cache)
     })
     expect(failed(res)).toEqual(['success'])
     expect(topCause(res, design)).toMatch(/^overload@server /)
+  })
+
+  it('7: CDN e cache juntos deixam um servidor pequeno dar conta sozinho, e é o mais barato', () => {
+    const { res } = attempt('foto-de-pao', (d) => {
+      const cdn = d.add('cdn', 40, 140)
+      const server = d.add('server', 480, 300)
+      const db = d.add('db', 920, 300)
+      const cache = d.add('cache', 700, 60)
+      d.wire(USERS, cdn).wire(cdn, server).wire(server, db).wire(server, cache)
+    })
+    expect(res.verdict.passed).toBe(true)
+    expect(res.verdict.cost).toBe(410)
   })
 
   it('7: CDN sem origem não tem de onde buscar', () => {

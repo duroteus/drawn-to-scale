@@ -206,33 +206,12 @@ export const LEVELS: ProjectLevel[] = [
     requirements: [
       { type: 'success', min: 0.97 },
       { type: 'p95', max: 2500 },
-      { type: 'budget', max: 720 },
+      { type: 'budget', max: 700 },
     ],
-    inventory: { server: 2, cache: 1 },
+    // A folha começa em branco, com tudo o que já se aprendeu na lista: o cache é uma peça entre várias.
+    inventory: { lb: 1, server: 5, db: 1, cache: 1 },
     resize: true,
-    preset: design(
-      [
-        p('client', 1, 40, 300),
-        p('lb', 1, 260, 300),
-        p('server', 1, 480, 120, 'A'),
-        p('server', 2, 480, 240, 'B'),
-        p('server', 3, 480, 360, 'C'),
-        p('server', 4, 480, 480, 'D'),
-        // O banco já vem M: aguenta o movimento, mas estoura o orçamento.
-        p('db', 1, 920, 300, '', 2),
-      ],
-      [
-        [USERS, 'lb-1'],
-        ['lb-1', 'server-1'],
-        ['lb-1', 'server-2'],
-        ['lb-1', 'server-3'],
-        ['lb-1', 'server-4'],
-        ['server-1', 'db-1'],
-        ['server-2', 'db-1'],
-        ['server-3', 'db-1'],
-        ['server-4', 'db-1'],
-      ],
-    ),
+    preset: design([p('client', 1, 40, 300)], []),
   },
   {
     // Trabalho lento em rajada: fila e workers.
@@ -258,21 +237,14 @@ export const LEVELS: ProjectLevel[] = [
     requirements: [
       { type: 'success', min: 0.97 },
       { type: 'jobs', min: 1 },
-      { type: 'budget', max: 630 },
+      // O cardápio tem que seguir rápido durante a rajada: é o que separa a fila de só pôr mais servidor.
+      { type: 'p95', max: 2500, kinds: ['read'] },
+      { type: 'budget', max: 660 },
     ],
-    // Servidores a mais também seguram a rajada, mas não cabem no orçamento: quem cabe é a fila.
-    inventory: { server: 2, queue: 1, worker: 3 },
+    // Em branco, com tudo o que já se aprendeu na lista. Servidores a mais também seguram a rajada; a fila sai mais barata.
+    inventory: { lb: 1, server: 5, db: 1, cache: 1, queue: 1, worker: 3 },
     resize: true,
-    preset: design(
-      [
-        p('client', 1, 40, 200),
-        p('lb', 1, 260, 200),
-        p('server', 1, 480, 120, 'A'),
-        p('server', 2, 480, 280, 'B'),
-        p('db', 1, 920, 200),
-      ],
-      [[USERS, 'lb-1'], ['lb-1', 'server-1'], ['lb-1', 'server-2'], ['server-1', 'db-1'], ['server-2', 'db-1']],
-    ),
+    preset: design([p('client', 1, 40, 300)], []),
   },
   {
     // Arquivos estáticos ocupando os servidores: CDN.
@@ -298,19 +270,10 @@ export const LEVELS: ProjectLevel[] = [
       { type: 'success', min: 0.97 },
       { type: 'budget', max: 500 },
     ],
-    // O cache está na lista de propósito: guarda cópia como a CDN, mas não serve arquivo.
-    inventory: { cdn: 1, cache: 1, server: 2 },
+    // Em branco, com tudo o que já se aprendeu na lista. O cache guarda cópia como a CDN, mas não serve arquivo.
+    inventory: { cdn: 1, lb: 1, server: 5, db: 1, cache: 1, queue: 1, worker: 3 },
     resize: true,
-    preset: design(
-      [
-        p('client', 1, 40, 340),
-        p('lb', 1, 320, 340),
-        p('server', 1, 540, 260, 'A'),
-        p('server', 2, 540, 420, 'B'),
-        p('db', 1, 920, 340),
-      ],
-      [[USERS, 'lb-1'], ['lb-1', 'server-1'], ['lb-1', 'server-2'], ['server-1', 'db-1'], ['server-2', 'db-1']],
-    ),
+    preset: design([p('client', 1, 40, 300)], []),
   },
   {
     // O banco principal cai: réplica e failover.

@@ -254,33 +254,17 @@ var LEVELS = [
 			},
 			{
 				type: "budget",
-				max: 720
+				max: 700
 			}
 		],
 		inventory: {
-			server: 2,
+			lb: 1,
+			server: 5,
+			db: 1,
 			cache: 1
 		},
 		resize: true,
-		preset: design([
-			p("client", 1, 40, 300),
-			p("lb", 1, 260, 300),
-			p("server", 1, 480, 120, "A"),
-			p("server", 2, 480, 240, "B"),
-			p("server", 3, 480, 360, "C"),
-			p("server", 4, 480, 480, "D"),
-			p("db", 1, 920, 300, "", 2)
-		], [
-			[USERS, "lb-1"],
-			["lb-1", "server-1"],
-			["lb-1", "server-2"],
-			["lb-1", "server-3"],
-			["lb-1", "server-4"],
-			["server-1", "db-1"],
-			["server-2", "db-1"],
-			["server-3", "db-1"],
-			["server-4", "db-1"]
-		])
+		preset: design([p("client", 1, 40, 300)], [])
 	},
 	{
 		id: "nota-fiscal",
@@ -332,29 +316,25 @@ var LEVELS = [
 				min: 1
 			},
 			{
+				type: "p95",
+				max: 2500,
+				kinds: ["read"]
+			},
+			{
 				type: "budget",
-				max: 630
+				max: 660
 			}
 		],
 		inventory: {
-			server: 2,
+			lb: 1,
+			server: 5,
+			db: 1,
+			cache: 1,
 			queue: 1,
 			worker: 3
 		},
 		resize: true,
-		preset: design([
-			p("client", 1, 40, 200),
-			p("lb", 1, 260, 200),
-			p("server", 1, 480, 120, "A"),
-			p("server", 2, 480, 280, "B"),
-			p("db", 1, 920, 200)
-		], [
-			[USERS, "lb-1"],
-			["lb-1", "server-1"],
-			["lb-1", "server-2"],
-			["server-1", "db-1"],
-			["server-2", "db-1"]
-		])
+		preset: design([p("client", 1, 40, 300)], [])
 	},
 	{
 		id: "foto-de-pao",
@@ -397,23 +377,15 @@ var LEVELS = [
 		}],
 		inventory: {
 			cdn: 1,
+			lb: 1,
+			server: 5,
+			db: 1,
 			cache: 1,
-			server: 2
+			queue: 1,
+			worker: 3
 		},
 		resize: true,
-		preset: design([
-			p("client", 1, 40, 340),
-			p("lb", 1, 320, 340),
-			p("server", 1, 540, 260, "A"),
-			p("server", 2, 540, 420, "B"),
-			p("db", 1, 920, 340)
-		], [
-			[USERS, "lb-1"],
-			["lb-1", "server-1"],
-			["lb-1", "server-2"],
-			["server-1", "db-1"],
-			["server-2", "db-1"]
-		])
+		preset: design([p("client", 1, 40, 300)], [])
 	},
 	{
 		id: "banco-tropecou",

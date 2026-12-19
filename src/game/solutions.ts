@@ -45,6 +45,23 @@ export class Draft {
 
 const USERS = 'client-1'
 
+/**
+ * O esqueleto que as pranchas em branco pedem pra montar de novo: balanceador, tantos
+ * servidores e um banco, com os usuários entrando pelo balanceador.
+ */
+export function skeleton(d: Draft, servers: number): { lb: string; servers: string[]; db: string } {
+  const lb = d.add('lb', 260, 300)
+  const db = d.add('db', 920, 300)
+  d.wire(USERS, lb)
+  const ids: string[] = []
+  for (let i = 0; i < servers; i++) {
+    const s = d.add('server', 480, 120 + i * 120)
+    d.wire(lb, s).wire(s, db)
+    ids.push(s)
+  }
+  return { lb, servers: ids, db }
+}
+
 export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   'no-ar': (d) => {
     const server = d.add('server', 480, 300)
@@ -69,21 +86,25 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.wire('lb-1', s).wire(s, 'db-1')
   },
   cardapio: (d) => {
-    // Com o cache respondendo o que se repete, o banco volta pro tamanho P.
+    // Do zero: o esqueleto de sempre, com três servidores, e o cache respondendo o que se repete.
+    const { servers } = skeleton(d, 3)
     const cache = d.add('cache', 700, 20)
-    for (const s of d.ids('server')) d.wire(s, cache)
-    d.resize('db-1', 1)
+    for (const s of servers) d.wire(s, cache)
   },
   'nota-fiscal': (d) => {
+    // Do zero: dois servidores, e as notas vão pra fila, com dois workers puxando.
+    const { servers, db } = skeleton(d, 2)
     const queue = d.add('queue', 700, 440)
     const w1 = d.add('worker', 920, 380)
     const w2 = d.add('worker', 920, 500)
-    for (const s of d.ids('server')) d.wire(s, queue)
-    d.wire(queue, w1).wire(queue, w2).wire(w1, 'db-1').wire(w2, 'db-1')
+    for (const s of servers) d.wire(s, queue)
+    d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db)
   },
   'foto-de-pao': (d) => {
-    const cdn = d.add('cdn', 180, 180)
-    d.wire(USERS, cdn).wire(cdn, 'lb-1')
+    // Do zero: dois servidores, com a CDN na frente do balanceador entregando as fotos.
+    const { lb } = skeleton(d, 2)
+    const cdn = d.add('cdn', 40, 140)
+    d.wire(USERS, cdn).wire(cdn, lb)
   },
   'banco-tropecou': (d) => {
     // Os dois consertos: o banco passa a replicar, e o servidor que faltava conhece a réplica.
