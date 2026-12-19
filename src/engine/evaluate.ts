@@ -2,9 +2,9 @@ import { specOf } from './pieces.ts'
 import { simulate } from './simulate.ts'
 import type { Cause, Check, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, Verdict } from './types.ts'
 
-export function costOf(design: Design): number {
+export function costOf(design: Design, level?: Pick<Level, 'packets'>): number {
   let total = 0
-  for (const node of design.nodes) total += specOf(node).cost
+  for (const node of design.nodes) total += specOf(node, level?.packets).cost
   return total
 }
 
@@ -127,7 +127,7 @@ function causes(run: SimRun): Cause[] {
 }
 
 export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
-  const cost = costOf(design)
+  const cost = costOf(design, level)
   const checks = level.requirements.map((r) => check(r, run, cost))
   return {
     passed: checks.every((c) => c.pass),

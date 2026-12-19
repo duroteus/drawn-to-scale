@@ -1,4 +1,4 @@
-import type { PieceKind, PieceNode, Size } from './types.ts'
+import type { Level, MachineId, PieceKind, PieceNode, Size } from './types.ts'
 
 /**
  * Números de cada peça. O mundo do jogo é em escala de brinquedo: poucos pedidos
@@ -107,9 +107,110 @@ export function costAt(kind: PieceKind, size: Size): number {
   return SIZE_COSTS[kind]?.[SIZES.indexOf(size)] ?? SPECS[kind].cost
 }
 
-/** Os números de uma peça no tamanho dela. */
-export function specOf(node: Pick<PieceNode, 'kind' | 'size'>): PieceSpec {
+// ───────────── modo avançado: catálogo de máquinas ─────────────
+
+/**
+ * No modo avançado as peças que processam rodam numa máquina escolhida num catálogo,
+ * como num provedor de nuvem. Cada máquina tem núcleos (vCPU) e memória, e as contas
+ * fecham de cabeça:
+ *
+ * - CPU: cada vCPU atende um pacote por vez, na velocidade da função (`SPEED`, em MB/s).
+ *   Um pacote de 2 MB num servidor (10 MB/s por vCPU) ocupa uma vCPU por 0,2 s.
+ * - Memória: todo pacote dentro da máquina ocupa a memória dele (`Packet.mem`), esteja
+ *   sendo processado, esperando uma vCPU ou esperando o banco responder. Sem memória
+ *   livre, a máquina recusa. Nas contas, 1 GB = 1.000 MB.
+ *
+ * As famílias trocam memória por preço: a de computação tem menos memória por núcleo e
+ * custa menos; a de memória tem mais e custa mais. E a máquina maior custa um pouco mais
+ * que duas menores, como nos tamanhos do modo básico.
+ */
+export interface Machine {
+  id: MachineId
+  family: 'general' | 'compute' | 'memory'
+  vcpu: number
+  /** Memória, em GB. */
+  gb: number
+  /** Custo por mês rodando um servidor, um cache ou um worker. */
+  cost: number
+}
+
+const machine = (id: MachineId, family: Machine['family'], vcpu: number, gb: number, cost: number): Machine => ({ id, family, vcpu, gb, cost })
+
+export const MACHINES: Record<MachineId, Machine> = {
+  G1: machine('G1', 'general', 1, 2, 50),
+  G2: machine('G2', 'general', 2, 4, 100),
+  G4: machine('G4', 'general', 4, 8, 210),
+  G8: machine('G8', 'general', 8, 16, 440),
+  C2: machine('C2', 'compute', 2, 2, 80),
+  C4: machine('C4', 'compute', 4, 4, 170),
+  C8: machine('C8', 'compute', 8, 8, 360),
+  M2: machine('M2', 'memory', 2, 8, 130),
+  M4: machine('M4', 'memory', 4, 16, 270),
+  M8: machine('M8', 'memory', 8, 32, 560),
+}
+
+export const MACHINE_IDS = Object.keys(MACHINES) as MachineId[]
+
+/** A máquina de toda peça nova: a menor do catálogo. */
+export const DEFAULT_MACHINE: MachineId = 'G1'
+
+/** As peças que rodam numa máquina do catálogo. CDN, balanceador e fila são serviços de preço fixo. */
+export const ON_MACHINE: readonly PieceKind[] = ['server', 'cache', 'db', 'replica', 'worker']
+
+/** Banco e réplica são serviço gerenciado: a mesma máquina custa o dobro. */
+const MANAGED: Partial<Record<PieceKind, number>> = { db: 2, replica: 2 }
+
+/** Quantos MB por segundo uma vCPU dá conta, em cada função. */
+export const SPEED = {
+  /** Servidor tratando um pedido. */
+  handle: 10,
+  /** Banco ou réplica numa leitura. */
+  read: 8,
+  /** Banco numa escrita. */
+  write: 4,
+  /** Tarefa pesada, no worker (ou no servidor, sem fila). */
+  job: 1,
+  /** Cache numa consulta. */
+  lookup: 100,
+} as const
+
+export function usesMachine(kind: PieceKind): boolean {
+  return ON_MACHINE.includes(kind)
+}
+
+export function machineOf(node: Pick<PieceNode, 'machine'>): Machine {
+  return MACHINES[node.machine ?? DEFAULT_MACHINE]
+}
+
+/** Custo por mês de um tipo de peça numa máquina. */
+export function machineCost(kind: PieceKind, id: MachineId): number {
+  return MACHINES[id].cost * (MANAGED[kind] ?? 1)
+}
+
+/** Memória de uma máquina, em MB. */
+export function memoryOf(m: Machine): number {
+  return m.gb * 1000
+}
+
+/** Quantos ms uma vCPU leva pra dar conta de `mb` numa função. */
+export function cpuMs(mb: number, speed: number): number {
+  return (mb / speed) * 1000
+}
+
+/**
+ * Os números de uma peça: no tamanho dela (modo básico) ou na máquina dela (prancha do
+ * modo avançado, que traz os pesos dos pacotes).
+ */
+export function specOf(node: Pick<PieceNode, 'kind' | 'size' | 'machine'>, packets?: Level['packets']): PieceSpec {
   const base = SPECS[node.kind]
+  if (packets && usesMachine(node.kind)) {
+    const m = machineOf(node)
+    // Não há sala de espera com lugares contados: quem limita a espera é a memória.
+    const spec = { ...base, cost: machineCost(node.kind, m.id), slots: m.vcpu, queue: Infinity }
+    // O cache guarda respostas de leitura: cabem tantas quantas a memória comportar.
+    if (node.kind === 'cache' && packets.read) spec.cap = Math.max(1, Math.floor(memoryOf(m) / packets.read.mb))
+    return spec
+  }
   const size = sizeOf(node)
   if (size === 1 || !canResize(node.kind)) return base
   return { ...base, slots: base.slots * size, queue: base.queue * size, cost: costAt(node.kind, size) }

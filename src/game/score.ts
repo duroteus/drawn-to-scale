@@ -1,6 +1,6 @@
 import { restore } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
-import { SIZE_COSTS, SPECS, TIMING, sizeOf } from '../engine/pieces.ts'
+import { MACHINES, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pieces.ts'
 import type { Design } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import type { GameLevel } from './levels.ts'
@@ -24,7 +24,9 @@ function hash(text: string): string {
  * soluções da versão atual, então mudar uma prancha recomeça a galeria dela.
  */
 export function levelVersion(level: GameLevel): string {
-  return hash(JSON.stringify({ engine: ENGINE_VERSION, level, SPECS, SIZE_COSTS, TIMING }))
+  // O catálogo de máquinas só entra na versão das pranchas que usam ele (modo avançado).
+  const catalog = level.packets ? { MACHINES, SPEED } : {}
+  return hash(JSON.stringify({ engine: ENGINE_VERSION, level, SPECS, SIZE_COSTS, TIMING, ...catalog }))
 }
 
 /** A versão atual de toda prancha e etapa. */
@@ -56,9 +58,9 @@ export interface Score {
   fingerprint: string
 }
 
-/** As peças (com tamanho) e as ligações, em ordem estável. Mover peça não muda a solução. */
+/** As peças (com tamanho ou máquina) e as ligações, em ordem estável. Mover peça não muda a solução. */
 export function fingerprint(design: Design): string {
-  const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}`).sort()
+  const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ''}`).sort()
   const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort()
   return `${nodes.join(',')}|${wires.join(',')}`
 }

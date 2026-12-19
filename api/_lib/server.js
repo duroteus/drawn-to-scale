@@ -891,9 +891,87 @@ function canResize(kind) {
 function costAt(kind, size) {
 	return SIZE_COSTS[kind]?.[SIZES.indexOf(size)] ?? SPECS[kind].cost;
 }
-/** Os números de uma peça no tamanho dela. */
-function specOf(node) {
+var machine = (id, family, vcpu, gb, cost) => ({
+	id,
+	family,
+	vcpu,
+	gb,
+	cost
+});
+var MACHINES = {
+	G1: machine("G1", "general", 1, 2, 50),
+	G2: machine("G2", "general", 2, 4, 100),
+	G4: machine("G4", "general", 4, 8, 210),
+	G8: machine("G8", "general", 8, 16, 440),
+	C2: machine("C2", "compute", 2, 2, 80),
+	C4: machine("C4", "compute", 4, 4, 170),
+	C8: machine("C8", "compute", 8, 8, 360),
+	M2: machine("M2", "memory", 2, 8, 130),
+	M4: machine("M4", "memory", 4, 16, 270),
+	M8: machine("M8", "memory", 8, 32, 560)
+};
+Object.keys(MACHINES);
+/** As peças que rodam numa máquina do catálogo. CDN, balanceador e fila são serviços de preço fixo. */
+var ON_MACHINE = [
+	"server",
+	"cache",
+	"db",
+	"replica",
+	"worker"
+];
+/** Banco e réplica são serviço gerenciado: a mesma máquina custa o dobro. */
+var MANAGED = {
+	db: 2,
+	replica: 2
+};
+/** Quantos MB por segundo uma vCPU dá conta, em cada função. */
+var SPEED = {
+	/** Servidor tratando um pedido. */
+	handle: 10,
+	/** Banco ou réplica numa leitura. */
+	read: 8,
+	/** Banco numa escrita. */
+	write: 4,
+	/** Tarefa pesada, no worker (ou no servidor, sem fila). */
+	job: 1,
+	/** Cache numa consulta. */
+	lookup: 100
+};
+function usesMachine(kind) {
+	return ON_MACHINE.includes(kind);
+}
+function machineOf(node) {
+	return MACHINES[node.machine ?? "G1"];
+}
+/** Custo por mês de um tipo de peça numa máquina. */
+function machineCost(kind, id) {
+	return MACHINES[id].cost * (MANAGED[kind] ?? 1);
+}
+/** Memória de uma máquina, em MB. */
+function memoryOf(m) {
+	return m.gb * 1e3;
+}
+/** Quantos ms uma vCPU leva pra dar conta de `mb` numa função. */
+function cpuMs(mb, speed) {
+	return mb / speed * 1e3;
+}
+/**
+* Os números de uma peça: no tamanho dela (modo básico) ou na máquina dela (prancha do
+* modo avançado, que traz os pesos dos pacotes).
+*/
+function specOf(node, packets) {
 	const base = SPECS[node.kind];
+	if (packets && usesMachine(node.kind)) {
+		const m = machineOf(node);
+		const spec = {
+			...base,
+			cost: machineCost(node.kind, m.id),
+			slots: m.vcpu,
+			queue: 1e400
+		};
+		if (node.kind === "cache" && packets.read) spec.cap = Math.max(1, Math.floor(memoryOf(m) / packets.read.mb));
+		return spec;
+	}
 	const size = sizeOf(node);
 	if (size === 1 || !canResize(node.kind)) return base;
 	return {
@@ -1007,6 +1085,15 @@ function addWire(design, aId, bId) {
 		verdict
 	};
 }
+/**
+* A máquina guardada de uma peça, se for válida pra ela nesta prancha. `null` quando não
+* é: máquina fora do catálogo, em peça que não roda em máquina, ou em prancha do modo básico.
+*/
+function savedMachine(n, kind, level) {
+	if (n.machine === void 0 || n.machine === "G1") return "G1";
+	if (!level.packets || !usesMachine(kind) || typeof n.machine !== "string" || !Object.hasOwn(MACHINES, n.machine)) return null;
+	return n.machine;
+}
 /** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
 function savedSize(n, kind, level) {
 	if (n.size === void 0 || n.size === 1) return 1;
@@ -1038,7 +1125,8 @@ function restore(saved, level) {
 		if (typeof n.x !== "number" || typeof n.y !== "number") return preset;
 		const tag = tagOf(n);
 		const size = savedSize(n, n.kind, level);
-		if (tag === null || size === null) return preset;
+		const machine = savedMachine(n, n.kind, level);
+		if (tag === null || size === null || machine === null) return preset;
 		ids.add(n.id);
 		const original = level.preset.nodes.find((p) => p.id === n.id);
 		if (n.fixed ? !original || original.kind !== n.kind : original) return preset;
@@ -1049,6 +1137,7 @@ function restore(saved, level) {
 			...clampToSheet(n.x, n.y)
 		};
 		if (size !== 1) node.size = size;
+		if (machine !== "G1") node.machine = machine;
 		if (original) node.fixed = true;
 		nodes.push(node);
 	}
@@ -1206,7 +1295,8 @@ function emptyStats() {
 		lost: 0,
 		hits: 0,
 		misses: 0,
-		peakQueue: 0
+		peakQueue: 0,
+		peakMem: 0
 	};
 }
 function simulate(design, level) {
@@ -1214,6 +1304,15 @@ function simulate(design, level) {
 	const trafficEnd = level.duration * 1e3;
 	const end = trafficEnd + Math.max(level.drain * 1e3, TIMING.patience + 500);
 	const n = design.nodes.length;
+	/**
+	* Modo avançado: a prancha traz o peso dos pacotes, e as máquinas contam CPU e memória
+	* (ver o catálogo em `pieces.ts`). Sem isso, valem as vagas e os tempos fixos de sempre.
+	*/
+	const packets = level.packets;
+	const mbOf = (req) => packets?.[req.kind]?.mb ?? 0;
+	const memOf = (req) => packets?.[req.kind]?.mem ?? 0;
+	/** O peso de uma peça no rodízio: os núcleos da máquina, ou o tamanho dela. */
+	const weightOf = (r) => packets && usesMachine(r.kind) ? machineOf(r.node).vcpu : sizeOf(r.node);
 	const hops = [];
 	const fx = [];
 	const events = [];
@@ -1223,13 +1322,15 @@ function simulate(design, level) {
 		i,
 		node,
 		kind: node.kind,
-		spec: specOf(node),
+		spec: specOf(node, packets),
 		out: [],
 		inn: [],
 		up: true,
 		visibleUp: true,
 		epoch: 0,
 		busy: 0,
+		mem: 0,
+		memCap: packets && usesMachine(node.kind) && node.kind !== "cache" ? memoryOf(machineOf(node)) : 1e400,
 		waiting: [],
 		active: /* @__PURE__ */ new Set(),
 		rr: 0,
@@ -1286,7 +1387,9 @@ function simulate(design, level) {
 			wire: o.wire,
 			cb,
 			dead: false,
-			replied: false
+			replied: false,
+			cpu: false,
+			mem: 0
 		};
 		ag.after(d, () => receive(ctx));
 	}
@@ -1361,8 +1464,19 @@ function simulate(design, level) {
 		}
 	}
 	function admit(node, ctx, run) {
+		if (packets) {
+			const need = node.memCap === 1e400 ? 0 : memOf(ctx.req);
+			if (node.mem + need > node.memCap) {
+				node.stats.rejected++;
+				return refuse(ctx, "memory");
+			}
+			node.mem += need;
+			ctx.mem = need;
+			if (node.mem > node.stats.peakMem) node.stats.peakMem = node.mem;
+		}
 		if (node.busy < node.spec.slots) {
 			node.busy++;
+			ctx.cpu = true;
 			node.active.add(ctx);
 			run();
 		} else if (node.waiting.length < node.spec.queue) {
@@ -1379,15 +1493,36 @@ function simulate(design, level) {
 	function finish(node, ctx, r) {
 		if (ctx.dead) return;
 		node.active.delete(ctx);
-		node.busy--;
+		node.mem -= ctx.mem;
+		ctx.mem = 0;
+		const held = ctx.cpu;
+		if (held) {
+			ctx.cpu = false;
+			node.busy--;
+		}
 		node.stats.done++;
 		reply(ctx, r);
+		if (held) startNext(node);
+	}
+	/** Uma vaga ficou livre: entra o próximo da espera. */
+	function startNext(node) {
 		const next = node.waiting.shift();
 		if (next) {
 			node.busy++;
+			next.ctx.cpu = true;
 			node.active.add(next.ctx);
 			next.run();
 		}
+	}
+	/**
+	* Modo avançado: esperar a resposta de outra peça não gasta CPU. O pedido devolve a
+	* vCPU (e o próximo da espera entra), mas continua ocupando memória até sair.
+	*/
+	function yieldCpu(node, ctx) {
+		if (!packets || !ctx.cpu) return;
+		ctx.cpu = false;
+		node.busy--;
+		startNext(node);
 	}
 	function pick(node, kind) {
 		return node.out.find((o) => o.to.kind === kind && o.to.visibleUp);
@@ -1398,10 +1533,10 @@ function simulate(design, level) {
 	*/
 	function rotation(outs) {
 		let most = 1;
-		for (const o of outs) most = Math.max(most, sizeOf(o.to.node));
+		for (const o of outs) most = Math.max(most, weightOf(o.to));
 		if (most === 1) return outs;
 		const order = [];
-		for (let k = 0; k < most; k++) for (const o of outs) if (sizeOf(o.to.node) > k) order.push(o);
+		for (let k = 0; k < most; k++) for (const o of outs) if (weightOf(o.to) > k) order.push(o);
 		return order;
 	}
 	function isData(o) {
@@ -1421,16 +1556,25 @@ function simulate(design, level) {
 	}
 	function serverRun(node, ctx) {
 		const req = ctx.req;
-		ag.after(node.spec.work, () => {
+		ag.after(packets ? cpuMs(mbOf(req), SPEED.handle) : node.spec.work, () => {
 			if (ctx.dead) return;
-			if (req.kind === "static") ag.after(node.spec.staticMs, () => finish(node, ctx, OK));
-			else if (req.kind === "read") readData(node, ctx, (r) => finish(node, ctx, r));
-			else if (req.kind === "write") writeData(node, req, (r) => finish(node, ctx, r));
-			else {
+			if (req.kind === "static") {
+				if (packets) finish(node, ctx, OK);
+				else ag.after(node.spec.staticMs, () => finish(node, ctx, OK));
+			} else if (req.kind === "read") {
+				yieldCpu(node, ctx);
+				readData(node, ctx, (r) => finish(node, ctx, r));
+			} else if (req.kind === "write") {
+				yieldCpu(node, ctx);
+				writeData(node, req, (r) => finish(node, ctx, r));
+			} else {
 				const q = pick(node, "queue");
-				if (q) call(node, q, "enqueue", req, (r) => finish(node, ctx, r));
-				else ag.after(node.spec.jobMs, () => {
+				if (q) {
+					yieldCpu(node, ctx);
+					call(node, q, "enqueue", req, (r) => finish(node, ctx, r));
+				} else ag.after(packets ? cpuMs(mbOf(req), SPEED.job) : node.spec.jobMs, () => {
 					if (ctx.dead) return;
+					yieldCpu(node, ctx);
 					writeData(node, req, (r) => {
 						if (r.ok && !ctx.dead) req.jobDone = ag.now;
 						finish(node, ctx, r);
@@ -1470,7 +1614,8 @@ function simulate(design, level) {
 			if (!node.linked) return refuse(ctx, "replica-empty");
 		}
 		admit(node, ctx, () => {
-			ag.after(write ? node.spec.writeMs : node.spec.readMs, () => {
+			const own = packets ? cpuMs(mbOf(ctx.req), write ? SPEED.write : SPEED.read) : write ? node.spec.writeMs : node.spec.readMs;
+			ag.after(own, () => {
 				if (ctx.dead) return;
 				if (write) {
 					for (const o of node.out) if (o.to.kind === "replica" && o.to.up) send(node, o, ctx.req, noop);
@@ -1500,7 +1645,7 @@ function simulate(design, level) {
 		return hit;
 	}
 	function cacheRun(node, ctx) {
-		ag.after(node.spec.work, () => {
+		ag.after(packets ? cpuMs(mbOf(ctx.req), SPEED.lookup) : node.spec.work, () => {
 			if (ctx.dead) return;
 			finish(node, ctx, {
 				ok: true,
@@ -1579,9 +1724,12 @@ function simulate(design, level) {
 			moved = false;
 			for (let k = 0; k < workers.length; k++) {
 				const o = workers[(q.rr + k) % workers.length];
-				if (o.to.up && o.to.busy < o.to.spec.slots) {
+				const need = memOf(q.msgs[0].req);
+				if (o.to.up && o.to.busy < o.to.spec.slots && o.to.mem + need <= o.to.memCap) {
 					q.rr = (q.rr + k + 1) % workers.length;
 					o.to.busy++;
+					o.to.mem += need;
+					if (o.to.mem > o.to.stats.peakMem) o.to.stats.peakMem = o.to.mem;
 					deliver(q, o, q.msgs.shift());
 					moved = true;
 					break;
@@ -1612,10 +1760,13 @@ function simulate(design, level) {
 			m.req.jobAt = w.i;
 			w.jobs.add(m);
 			w.stats.received++;
+			const need = memOf(m.req);
+			let cpu = true;
 			const settle = (r) => {
 				if (w.epoch !== epoch || !w.jobs.has(m)) return;
 				w.jobs.delete(m);
-				w.busy--;
+				if (cpu) w.busy--;
+				w.mem -= need;
 				if (r.ok) {
 					m.req.jobDone = ag.now;
 					w.stats.done++;
@@ -1628,7 +1779,7 @@ function simulate(design, level) {
 						kind: m.req.kind,
 						shape: "ok"
 					});
-					const idle = q.out.every((x) => x.to.kind !== "worker" || x.to.busy === 0);
+					const idle = q.out.every((x) => x.to.kind !== "worker" || x.to.busy === 0 && (!packets || x.to.jobs.size === 0));
 					if (!q.msgs.length && idle && noted.has(`backlog:${q.i}`)) once(`drained:${q.i}`, "good", {
 						code: "drained",
 						node: q.i
@@ -1640,8 +1791,13 @@ function simulate(design, level) {
 				} else ag.after(TIMING.retry, () => requeue(m));
 				pump(q);
 			};
-			ag.after(w.spec.jobMs, () => {
+			ag.after(packets ? cpuMs(mbOf(m.req), SPEED.job) : w.spec.jobMs, () => {
 				if (w.epoch !== epoch || !w.jobs.has(m)) return;
+				if (packets) {
+					cpu = false;
+					w.busy--;
+					pump(q);
+				}
 				const primary = pickPrimary(w);
 				if (!primary) return settle(noData(w));
 				call(w, primary, "write", m.req, settle);
@@ -1665,6 +1821,7 @@ function simulate(design, level) {
 		node.active.clear();
 		node.waiting = [];
 		node.busy = 0;
+		node.mem = 0;
 		node.store.clear();
 		node.stats.lost += dropped.length;
 		for (const ctx of dropped) {
@@ -1785,7 +1942,8 @@ function simulate(design, level) {
 		busy: new Uint16Array(count * n),
 		queue: new Uint16Array(count * n),
 		up: new Uint8Array(count * n),
-		aux: new Float32Array(count * n)
+		aux: new Float32Array(count * n),
+		mem: new Uint16Array(count * n)
 	};
 	function sample(f) {
 		for (const r of rts) {
@@ -1793,6 +1951,7 @@ function simulate(design, level) {
 			frames.busy[k] = r.busy;
 			frames.queue[k] = r.kind === "queue" ? r.msgs.length : r.waiting.length;
 			frames.up[k] = r.up ? 1 : 0;
+			frames.mem[k] = Math.min(65535, Math.round(r.mem));
 			const looked = r.stats.hits + r.stats.misses;
 			frames.aux[k] = r.kind === "replica" ? r.promoted ? 1 : 0 : looked ? r.stats.hits / looked : -1;
 		}
@@ -1843,9 +2002,9 @@ function simulate(design, level) {
 	};
 }
 // src/engine/evaluate.ts
-function costOf(design) {
+function costOf(design, level) {
 	let total = 0;
-	for (const node of design.nodes) total += specOf(node).cost;
+	for (const node of design.nodes) total += specOf(node, level?.packets).cost;
 	return total;
 }
 function matches(req, kinds) {
@@ -1958,7 +2117,7 @@ function causes(run) {
 	return [...map.values()].sort((a, b) => b.count - a.count);
 }
 function evaluate(run, design, level) {
-	const cost = costOf(design);
+	const cost = costOf(design, level);
 	const checks = level.requirements.map((r) => check(r, run, cost));
 	return {
 		passed: checks.every((c) => c.pass),
@@ -1995,17 +2154,22 @@ function hash(text) {
 * soluções da versão atual, então mudar uma prancha recomeça a galeria dela.
 */
 function levelVersion(level) {
+	const catalog = level.packets ? {
+		MACHINES,
+		SPEED
+	} : {};
 	return hash(JSON.stringify({
 		engine: ENGINE_VERSION,
 		level,
 		SPECS,
 		SIZE_COSTS,
-		TIMING
+		TIMING,
+		...catalog
 	}));
 }
-/** As peças (com tamanho) e as ligações, em ordem estável. Mover peça não muda a solução. */
+/** As peças (com tamanho ou máquina) e as ligações, em ordem estável. Mover peça não muda a solução. */
 function fingerprint(design) {
-	const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}`).sort();
+	const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ""}`).sort();
 	const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort();
 	return `${nodes.join(",")}|${wires.join(",")}`;
 }

@@ -216,6 +216,8 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
         return `${N} is full: ${server.slots} slots busy and the waiting line full. It started refusing requests.`
       }
       return `${N} is full: more is coming in than it can answer. It started refusing.`
+    case 'memory':
+      return `${N} ran out of memory: the requests inside it take up all of it. It started refusing.`
     case 'down':
       return `Requests are still arriving at ${the(node)}, which is down. Those are lost.`
     case 'db-down':
@@ -258,6 +260,8 @@ function cause(c: Cause, design: Design, words: Vocab): string {
     case 'overload':
       if (node.kind === 'server') return `${N} refused ${requests}: slots busy and the waiting line full.`
       return `${N} refused ${count(c.count, 'operation', 'operations')}: more came in than it could answer.`
+    case 'memory':
+      return `${N} refused ${requests}: its memory was all taken.`
     case 'down':
       return `${requests} ${one ? 'was' : 'were'} sent to ${the(node)} after it went down.`
     case 'db-down':
@@ -295,6 +299,8 @@ function mark(c: Cause): string {
       return 'no database'
     case 'overload':
       return `refused ${c.count}`
+    case 'memory':
+      return `out of memory: ${c.count}`
     case 'down':
       return `${c.count} lost while down`
     case 'db-down':

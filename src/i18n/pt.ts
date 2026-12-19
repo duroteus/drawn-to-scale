@@ -239,6 +239,8 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
         return `${N} lotou: ${server.slots} vagas ocupadas e fila de espera cheia. Começou a recusar pedidos.`
       }
       return `${N} lotou: chega mais do que dá pra responder. Começou a recusar.`
+    case 'memory':
+      return `${N} ficou sem memória: os pedidos que estão lá dentro ocupam tudo. Começou a recusar.`
     case 'down':
       return `Ainda chegam pedidos ${inThe(node)}, que está fora do ar. Esses se perdem.`
     case 'db-down':
@@ -282,6 +284,8 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
     case 'overload':
       if (node.kind === 'server') return `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.`
       return `${N} recusou ${count(c.count, 'operação', 'operações')}: chegou mais do que dava pra responder.`
+    case 'memory':
+      return `${N} recusou ${pedidos}: a memória estava toda ocupada.`
     case 'down':
       return `${cap(pedidos)} ${c.count === 1 ? 'foi mandado' : 'foram mandados'} ${toThe(node)} depois da queda.`
     case 'db-down':
@@ -319,6 +323,8 @@ function mark(c: Cause): string {
       return 'sem banco'
     case 'overload':
       return `recusou ${c.count}`
+    case 'memory':
+      return `memória cheia: ${c.count}`
     case 'down':
       return `${c.count} perdidos na queda`
     case 'db-down':

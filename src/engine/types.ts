@@ -28,6 +28,20 @@ export type ReqKind = 'read' | 'write' | 'static' | 'job'
  */
 export type Size = 1 | 2 | 4
 
+/** Uma máquina do catálogo do modo avançado (os números de cada uma ficam em `pieces.ts`). */
+export type MachineId = 'G1' | 'G2' | 'G4' | 'G8' | 'C2' | 'C4' | 'C8' | 'M2' | 'M4' | 'M8'
+
+/**
+ * Modo avançado: quanto pesa um tipo de pedido. O tamanho decide quanto tempo de CPU
+ * ele gasta em cada máquina; a memória é o que ele ocupa enquanto está dentro de uma.
+ */
+export interface Packet {
+  /** Tamanho, em MB. */
+  mb: number
+  /** Memória ocupada enquanto está dentro de uma máquina, em MB. */
+  mem: number
+}
+
 export interface PieceNode {
   id: string
   kind: PieceKind
@@ -41,6 +55,8 @@ export interface PieceNode {
   y: number
   /** Tamanho da máquina. Ausente é a pequena (1): é assim que toda peça começa. */
   size?: Size
+  /** Modo avançado: a máquina do catálogo em que a peça roda. Ausente é a menor (G1). */
+  machine?: MachineId
   /** Peça que já veio na prancha: pode mover, religar e trocar de tamanho, não pode remover. */
   fixed?: boolean
 }
@@ -112,6 +128,11 @@ export interface Level {
   inventory: Partial<Record<PieceKind, number>>
   /** O jogador pode trocar o tamanho das máquinas (servidor, banco, réplica). */
   resize?: boolean
+  /**
+   * Modo avançado: o peso de cada tipo de pedido. Com isto, a prancha usa o catálogo de
+   * máquinas (CPU e memória) no lugar dos tamanhos P, M e G.
+   */
+  packets?: Partial<Record<ReqKind, Packet>>
   /** O que já vem desenhado. */
   preset: Design
 }
@@ -122,6 +143,7 @@ export type FailReason =
   | 'no-entry' // usuários sem ligação
   | 'down' // a peça estava fora do ar
   | 'overload' // a peça estava lotada e recusou
+  | 'memory' // modo avançado: a máquina ficou sem memória e recusou
   | 'no-db' // servidor sem banco ligado
   | 'db-down' // servidor tem banco, mas nenhum respondendo
   | 'lb-empty' // balanceador sem servidores ligados
@@ -207,6 +229,8 @@ export interface NodeStats {
   hits: number
   misses: number
   peakQueue: number
+  /** Modo avançado: o máximo de memória ocupada, em MB. */
+  peakMem: number
 }
 
 /** Estado das peças amostrado a cada `dt` ms, em arrays achatados [quadro * n + peça]. */
@@ -219,6 +243,8 @@ export interface Frames {
   up: Uint8Array
   /** Cache/CDN: taxa de acerto acumulada (0..1, ou -1 sem consultas). Réplica: 1 se promovida. */
   aux: Float32Array
+  /** Modo avançado: memória ocupada, em MB. */
+  mem: Uint16Array
 }
 
 export interface SimRun {

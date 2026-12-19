@@ -246,7 +246,7 @@ const signatures = new WeakMap<Design, string>()
 function signature(design: Design): string {
   let sig = signatures.get(design)
   if (sig === undefined) {
-    const nodes = design.nodes.map((n) => `${n.id}:${sizeOf(n)}`).sort().join(',')
+    const nodes = design.nodes.map((n) => `${n.id}:${sizeOf(n)}${n.machine ?? ''}`).sort().join(',')
     const wires = design.wires.map((w) => w.id).sort().join(',')
     sig = `${nodes}|${wires}`
     signatures.set(design, sig)

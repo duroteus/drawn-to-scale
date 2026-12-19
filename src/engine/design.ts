@@ -1,5 +1,5 @@
-import { CAN_CALL, SIZES, SPECS, canResize, sizeOf } from './pieces.ts'
-import type { Design, Level, PieceKind, PieceNode, Size, Wire } from './types.ts'
+import { CAN_CALL, DEFAULT_MACHINE, MACHINES, SIZES, SPECS, canResize, machineOf, sizeOf, usesMachine } from './pieces.ts'
+import type { Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from './types.ts'
 
 /** Tamanho lógico da folha de desenho e das peças, em unidades do desenho. */
 export const SHEET = { w: 1100, h: 580, grid: 20 } as const
@@ -172,13 +172,32 @@ export function resizePiece(design: Design, id: string, size: Size): Design {
   return { nodes: design.nodes.map((n) => (n === node ? withSize(n, size) : n)), wires: design.wires }
 }
 
+/** Modo avançado: troca a máquina em que a peça roda. A menor (G1) não fica escrita. */
+export function setMachine(design: Design, id: string, machine: MachineId): Design {
+  const node = design.nodes.find((n) => n.id === id)
+  if (!node || !usesMachine(node.kind) || !Object.hasOwn(MACHINES, machine) || machineOf(node).id === machine) return design
+  const { machine: _old, ...rest } = node
+  const next: PieceNode = machine === DEFAULT_MACHINE ? rest : { ...rest, machine }
+  return { nodes: design.nodes.map((n) => (n === node ? next : n)), wires: design.wires }
+}
+
 /** O tamanho seguinte (`step` 1) ou o anterior (`step` -1), se houver. */
 export function stepSize(size: Size, step: 1 | -1): Size | undefined {
   return SIZES[SIZES.indexOf(size) + step]
 }
 
 /** O que um desenho guardado pode trazer em cada peça, incluindo o formato de antes dos idiomas. */
-type SavedNode = Partial<Omit<PieceNode, 'size'>> & { name?: unknown; size?: unknown }
+type SavedNode = Partial<Omit<PieceNode, 'size' | 'machine'>> & { name?: unknown; size?: unknown; machine?: unknown }
+
+/**
+ * A máquina guardada de uma peça, se for válida pra ela nesta prancha. `null` quando não
+ * é: máquina fora do catálogo, em peça que não roda em máquina, ou em prancha do modo básico.
+ */
+function savedMachine(n: SavedNode, kind: PieceKind, level: Level): MachineId | null {
+  if (n.machine === undefined || n.machine === DEFAULT_MACHINE) return DEFAULT_MACHINE
+  if (!level.packets || !usesMachine(kind) || typeof n.machine !== 'string' || !Object.hasOwn(MACHINES, n.machine)) return null
+  return n.machine as MachineId
+}
 
 /** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
 function savedSize(n: SavedNode, kind: PieceKind, level: Level): Size | null {
@@ -214,13 +233,15 @@ export function restore(saved: unknown, level: Level): Design {
     if (typeof n.x !== 'number' || typeof n.y !== 'number') return preset
     const tag = tagOf(n)
     const size = savedSize(n, n.kind, level)
-    if (tag === null || size === null) return preset
+    const machine = savedMachine(n, n.kind, level)
+    if (tag === null || size === null || machine === null) return preset
     ids.add(n.id)
     const original = level.preset.nodes.find((p) => p.id === n.id)
     // Peça marcada como original tem que existir na prancha, e do mesmo tipo.
     if (n.fixed ? !original || original.kind !== n.kind : original) return preset
     const node: PieceNode = { id: n.id, kind: n.kind, tag: original ? original.tag : tag, ...clampToSheet(n.x, n.y) }
     if (size !== 1) node.size = size
+    if (machine !== DEFAULT_MACHINE) node.machine = machine
     if (original) node.fixed = true
     nodes.push(node)
   }

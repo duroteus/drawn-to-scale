@@ -84,6 +84,7 @@ const REASONS: Record<FailReason, true> = {
   'no-entry': true,
   down: true,
   overload: true,
+  memory: true,
   'no-db': true,
   'db-down': true,
   'lb-empty': true,

@@ -1,4 +1,4 @@
-import { TIMING, hopMs, sizeOf, specOf } from './pieces.ts'
+import { SPEED, TIMING, cpuMs, hopMs, machineOf, memoryOf, sizeOf, specOf, usesMachine } from './pieces.ts'
 import type { PieceSpec } from './pieces.ts'
 import { mulberry32, zipfSampler } from './rng.ts'
 import type {
@@ -59,6 +59,10 @@ interface Ctx {
   /** A peça que estava atendendo caiu: o que ela ainda fizer não vale mais. */
   dead: boolean
   replied: boolean
+  /** Está com uma vaga (vCPU) da peça que atende. */
+  cpu: boolean
+  /** Modo avançado: memória que ocupa na peça que atende, em MB. */
+  mem: number
 }
 
 interface JobMsg {
@@ -80,6 +84,9 @@ interface Rt {
   visibleUp: boolean
   epoch: number
   busy: number
+  /** Modo avançado: memória ocupada e memória total, em MB (sem limite no modo básico). */
+  mem: number
+  memCap: number
   waiting: { ctx: Ctx; run: () => void }[]
   active: Set<Ctx>
   rr: number
@@ -203,7 +210,7 @@ export function arrivals(level: Level): Arrival[] {
 }
 
 function emptyStats(): NodeStats {
-  return { received: 0, done: 0, rejected: 0, lost: 0, hits: 0, misses: 0, peakQueue: 0 }
+  return { received: 0, done: 0, rejected: 0, lost: 0, hits: 0, misses: 0, peakQueue: 0, peakMem: 0 }
 }
 
 export function simulate(design: Design, level: Level): SimRun {
@@ -211,6 +218,16 @@ export function simulate(design: Design, level: Level): SimRun {
   const trafficEnd = level.duration * 1000
   const end = trafficEnd + Math.max(level.drain * 1000, TIMING.patience + 500)
   const n = design.nodes.length
+
+  /**
+   * Modo avançado: a prancha traz o peso dos pacotes, e as máquinas contam CPU e memória
+   * (ver o catálogo em `pieces.ts`). Sem isso, valem as vagas e os tempos fixos de sempre.
+   */
+  const packets = level.packets
+  const mbOf = (req: ReqRec): number => packets?.[req.kind]?.mb ?? 0
+  const memOf = (req: ReqRec): number => packets?.[req.kind]?.mem ?? 0
+  /** O peso de uma peça no rodízio: os núcleos da máquina, ou o tamanho dela. */
+  const weightOf = (r: Rt): number => (packets && usesMachine(r.kind) ? machineOf(r.node).vcpu : sizeOf(r.node))
 
   const hops: Hop[] = []
   const fx: Fx[] = []
@@ -222,13 +239,16 @@ export function simulate(design: Design, level: Level): SimRun {
     i,
     node,
     kind: node.kind,
-    spec: specOf(node),
+    spec: specOf(node, packets),
     out: [],
     inn: [],
     up: true,
     visibleUp: true,
     epoch: 0,
     busy: 0,
+    mem: 0,
+    // A memória do cache é das respostas guardadas, não dos pedidos de passagem.
+    memCap: packets && usesMachine(node.kind) && node.kind !== 'cache' ? memoryOf(machineOf(node)) : Infinity,
     waiting: [],
     active: new Set(),
     rr: 0,
@@ -269,7 +289,7 @@ export function simulate(design: Design, level: Level): SimRun {
   function call(from: Rt, o: Out, msg: Msg, req: ReqRec, cb: (r: Reply) => void): void {
     const d = hopMs(from.kind, o.to.kind)
     hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub' })
-    const ctx: Ctx = { req, msg, from, to: o.to, wire: o.wire, cb, dead: false, replied: false }
+    const ctx: Ctx = { req, msg, from, to: o.to, wire: o.wire, cb, dead: false, replied: false, cpu: false, mem: 0 }
     ag.after(d, () => receive(ctx))
   }
 
@@ -330,8 +350,20 @@ export function simulate(design: Design, level: Level): SimRun {
   // ───────────── vagas e sala de espera ─────────────
 
   function admit(node: Rt, ctx: Ctx, run: () => void): void {
+    if (packets) {
+      // Antes de tudo o pedido precisa caber na memória: é ela que limita quantos esperam.
+      const need = node.memCap === Infinity ? 0 : memOf(ctx.req)
+      if (node.mem + need > node.memCap) {
+        node.stats.rejected++
+        return refuse(ctx, 'memory')
+      }
+      node.mem += need
+      ctx.mem = need
+      if (node.mem > node.stats.peakMem) node.stats.peakMem = node.mem
+    }
     if (node.busy < node.spec.slots) {
       node.busy++
+      ctx.cpu = true
       node.active.add(ctx)
       run()
     } else if (node.waiting.length < node.spec.queue) {
@@ -346,15 +378,39 @@ export function simulate(design: Design, level: Level): SimRun {
   function finish(node: Rt, ctx: Ctx, r: Reply): void {
     if (ctx.dead) return
     node.active.delete(ctx)
-    node.busy--
+    node.mem -= ctx.mem
+    ctx.mem = 0
+    // No modo avançado a vaga pode já ter sido devolvida, enquanto o pedido esperava o banco.
+    const held = ctx.cpu
+    if (held) {
+      ctx.cpu = false
+      node.busy--
+    }
     node.stats.done++
     reply(ctx, r)
+    if (held) startNext(node)
+  }
+
+  /** Uma vaga ficou livre: entra o próximo da espera. */
+  function startNext(node: Rt): void {
     const next = node.waiting.shift()
     if (next) {
       node.busy++
+      next.ctx.cpu = true
       node.active.add(next.ctx)
       next.run()
     }
+  }
+
+  /**
+   * Modo avançado: esperar a resposta de outra peça não gasta CPU. O pedido devolve a
+   * vCPU (e o próximo da espera entra), mas continua ocupando memória até sair.
+   */
+  function yieldCpu(node: Rt, ctx: Ctx): void {
+    if (!packets || !ctx.cpu) return
+    ctx.cpu = false
+    node.busy--
+    startNext(node)
   }
 
   // ───────────── escolha de vizinhos ─────────────
@@ -369,10 +425,10 @@ export function simulate(design: Design, level: Level): SimRun {
    */
   function rotation(outs: Out[]): Out[] {
     let most = 1
-    for (const o of outs) most = Math.max(most, sizeOf(o.to.node))
+    for (const o of outs) most = Math.max(most, weightOf(o.to))
     if (most === 1) return outs
     const order: Out[] = []
-    for (let k = 0; k < most; k++) for (const o of outs) if (sizeOf(o.to.node) > k) order.push(o)
+    for (let k = 0; k < most; k++) for (const o of outs) if (weightOf(o.to) > k) order.push(o)
     return order
   }
 
@@ -399,23 +455,29 @@ export function simulate(design: Design, level: Level): SimRun {
 
   function serverRun(node: Rt, ctx: Ctx): void {
     const req = ctx.req
-    ag.after(node.spec.work, () => {
+    ag.after(packets ? cpuMs(mbOf(req), SPEED.handle) : node.spec.work, () => {
       if (ctx.dead) return
       if (req.kind === 'static') {
-        ag.after(node.spec.staticMs, () => finish(node, ctx, OK))
+        // No modo avançado, entregar o arquivo é o próprio trabalho de tratar o pedido.
+        if (packets) finish(node, ctx, OK)
+        else ag.after(node.spec.staticMs, () => finish(node, ctx, OK))
       } else if (req.kind === 'read') {
+        yieldCpu(node, ctx)
         readData(node, ctx, (r) => finish(node, ctx, r))
       } else if (req.kind === 'write') {
+        yieldCpu(node, ctx)
         writeData(node, req, (r) => finish(node, ctx, r))
       } else {
         const q = pick(node, 'queue')
         if (q) {
           // Com fila: anota a tarefa e libera o usuário na hora.
+          yieldCpu(node, ctx)
           call(node, q, 'enqueue', req, (r) => finish(node, ctx, r))
         } else {
           // Sem fila: processa ali mesmo, com a vaga presa o tempo todo.
-          ag.after(node.spec.jobMs, () => {
+          ag.after(packets ? cpuMs(mbOf(req), SPEED.job) : node.spec.jobMs, () => {
             if (ctx.dead) return
+            yieldCpu(node, ctx)
             writeData(node, req, (r) => {
               if (r.ok && !ctx.dead) req.jobDone = ag.now
               finish(node, ctx, r)
@@ -461,7 +523,8 @@ export function simulate(design: Design, level: Level): SimRun {
       if (!node.linked) return refuse(ctx, 'replica-empty')
     }
     admit(node, ctx, () => {
-      ag.after(write ? node.spec.writeMs : node.spec.readMs, () => {
+      const own = packets ? cpuMs(mbOf(ctx.req), write ? SPEED.write : SPEED.read) : write ? node.spec.writeMs : node.spec.readMs
+      ag.after(own, () => {
         if (ctx.dead) return
         if (write) {
           for (const o of node.out) if (o.to.kind === 'replica' && o.to.up) send(node, o, ctx.req, noop)
@@ -495,7 +558,7 @@ export function simulate(design: Design, level: Level): SimRun {
   }
 
   function cacheRun(node: Rt, ctx: Ctx): void {
-    ag.after(node.spec.work, () => {
+    ag.after(packets ? cpuMs(mbOf(ctx.req), SPEED.lookup) : node.spec.work, () => {
       if (ctx.dead) return
       finish(node, ctx, { ok: true, hit: lookup(node, ctx.req.key) })
     })
@@ -570,9 +633,13 @@ export function simulate(design: Design, level: Level): SimRun {
       moved = false
       for (let k = 0; k < workers.length; k++) {
         const o = workers[(q.rr + k) % workers.length]
-        if (o.to.up && o.to.busy < o.to.spec.slots) {
+        // Modo avançado: além de uma vCPU livre, a tarefa tem que caber na memória do worker.
+        const need = memOf(q.msgs[0].req)
+        if (o.to.up && o.to.busy < o.to.spec.slots && o.to.mem + need <= o.to.memCap) {
           q.rr = (q.rr + k + 1) % workers.length
           o.to.busy++
+          o.to.mem += need
+          if (o.to.mem > o.to.stats.peakMem) o.to.stats.peakMem = o.to.mem
           deliver(q, o, q.msgs.shift()!)
           moved = true
           break
@@ -598,15 +665,18 @@ export function simulate(design: Design, level: Level): SimRun {
       m.req.jobAt = w.i
       w.jobs.add(m)
       w.stats.received++
+      const need = memOf(m.req)
+      let cpu = true
       const settle = (r: Reply): void => {
         if (w.epoch !== epoch || !w.jobs.has(m)) return
         w.jobs.delete(m)
-        w.busy--
+        if (cpu) w.busy--
+        w.mem -= need
         if (r.ok) {
           m.req.jobDone = ag.now
           w.stats.done++
           hops.push({ wire: o.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: m.req.id, kind: m.req.kind, shape: 'ok' })
-          const idle = q.out.every((x) => x.to.kind !== 'worker' || x.to.busy === 0)
+          const idle = q.out.every((x) => x.to.kind !== 'worker' || (x.to.busy === 0 && (!packets || x.to.jobs.size === 0)))
           if (!q.msgs.length && idle && noted.has(`backlog:${q.i}`)) once(`drained:${q.i}`, 'good', { code: 'drained', node: q.i })
         } else if (++m.attempts >= TIMING.attempts) {
           m.req.jobFail = r.reason
@@ -617,8 +687,14 @@ export function simulate(design: Design, level: Level): SimRun {
         }
         pump(q)
       }
-      ag.after(w.spec.jobMs, () => {
+      ag.after(packets ? cpuMs(mbOf(m.req), SPEED.job) : w.spec.jobMs, () => {
         if (w.epoch !== epoch || !w.jobs.has(m)) return
+        if (packets) {
+          // Gravar o resultado é esperar o banco: a vCPU fica livre pra próxima tarefa.
+          cpu = false
+          w.busy--
+          pump(q)
+        }
         // A tarefa só termina quando o resultado é gravado no banco.
         const primary = pickPrimary(w)
         if (!primary) return settle(noData(w))
@@ -639,6 +715,7 @@ export function simulate(design: Design, level: Level): SimRun {
     node.active.clear()
     node.waiting = []
     node.busy = 0
+    node.mem = 0
     node.store.clear()
     node.stats.lost += dropped.length
     for (const ctx of dropped) {
@@ -730,6 +807,7 @@ export function simulate(design: Design, level: Level): SimRun {
     queue: new Uint16Array(count * n),
     up: new Uint8Array(count * n),
     aux: new Float32Array(count * n),
+    mem: new Uint16Array(count * n),
   }
 
   function sample(f: number): void {
@@ -738,6 +816,7 @@ export function simulate(design: Design, level: Level): SimRun {
       frames.busy[k] = r.busy
       frames.queue[k] = r.kind === 'queue' ? r.msgs.length : r.waiting.length
       frames.up[k] = r.up ? 1 : 0
+      frames.mem[k] = Math.min(65535, Math.round(r.mem))
       const looked = r.stats.hits + r.stats.misses
       frames.aux[k] = r.kind === 'replica' ? (r.promoted ? 1 : 0) : looked ? r.stats.hits / looked : -1
     }
