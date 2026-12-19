@@ -339,7 +339,7 @@ function mark(c: Cause): string {
     case 'worker-no-db':
       return 'sem banco pra gravar'
     case 'job-stuck':
-      return `${c.count} paradas aqui`
+      return `${c.count} ${c.count === 1 ? 'parada' : 'paradas'} aqui`
     case 'no-handler':
       return 'não atende isso'
   }
