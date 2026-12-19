@@ -781,6 +781,14 @@
   text-align: center;
 }
 
+/* Tela estreita: o recado fica na faixa onde as peças começam, que é o que cabe na tela. */
+.board__sheet.is-narrow .board__empty {
+  top: 424px;
+  left: 0;
+  right: auto;
+  width: 520px;
+}
+
 /* O fantasma ocupa o mesmo espaço de uma peça de verdade: a miniatura cai em cima dele. */
 .board__ghost {
   position: absolute;

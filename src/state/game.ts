@@ -2,7 +2,7 @@ import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
 import type { Design, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
-import { HOME } from '../game/catalog.ts'
+import { homeOf, presetOf, rearrange } from '../game/layout.ts'
 import { CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
@@ -101,6 +101,24 @@ function load(): GameState {
   return fromSaved(saved)
 }
 
+// ───────────── arranjo da folha ─────────────
+
+/** A tela é estreita demais pra folha inteira (celular)? Quem diz é a folha, ao se medir. */
+let narrow = false
+
+/** As pranchas em que ninguém mexeu passam pro arranjo que cabe na tela. */
+function arranged(s: GameState): GameState {
+  let designs = s.designs
+  const fix = (key: string, sheet: GameLevel) => {
+    const current = designs[key]
+    const next = current && rearrange(current, sheet, narrow)
+    if (next && next !== current) designs = { ...designs, [key]: next }
+  }
+  for (const level of LEVELS) fix(level.id, level)
+  for (const id of CASE_IDS) fix(id, CASES[id][0])
+  return designs === s.designs ? s : { ...s, designs }
+}
+
 /**
  * O estado do jogo a partir de um progresso guardado (do navegador ou da conta),
  * conferido campo a campo: o que não bate volta pro começo.
@@ -137,7 +155,8 @@ function fromSaved(raw: unknown): GameState {
   // Progresso salvo apontando pra uma folha trancada: abre na mais adiantada que ele libera.
   const level = levelById(levelId)
   if (!isUnlocked(state, level)) state.levelId = furthestOpen(state, level).id
-  return state
+  // O que foi salvo num celular e ninguém mexeu volta pro arranjo desta tela.
+  return arranged(state)
 }
 
 export const game = createStore<GameState>(load())
@@ -256,6 +275,15 @@ export function say(notice: Notice, tone: Note['tone'] = 'info'): void {
   }, 7000)
 }
 
+// ───────────── arranjo da folha ─────────────
+
+/** A folha avisa quando a tela passa a ser (ou deixa de ser) estreita. */
+export function setNarrow(next: boolean): void {
+  if (next === narrow) return
+  narrow = next
+  game.set(arranged)
+}
+
 // ───────────── edição do desenho ─────────────
 
 /** Troca o desenho da prancha atual e guarda o anterior pra desfazer. */
@@ -282,7 +310,8 @@ export function place(kind: PieceKind, at?: { x: number; y: number }): void {
     say({ type: 'none-left', kind }, 'bad')
     return
   }
-  const spot = freeSpot(designOf(s), at?.x ?? HOME[kind].x, at?.y ?? HOME[kind].y)
+  const home = homeOf(kind, level, narrow)
+  const spot = freeSpot(designOf(s), at?.x ?? home.x, at?.y ?? home.y)
   const { design, id } = addPiece(designOf(s), kind, spot.x, spot.y)
   commit(design, { type: 'piece', id })
 }
@@ -447,7 +476,7 @@ export function redo(): void {
 export function resetSheet(): void {
   const s = game.get()
   if (s.mode !== 'edit') return
-  commit(structuredClone(levelOf(s).preset), null)
+  commit(presetOf(levelOf(s), narrow), null)
 }
 
 // ───────────── ensaio ─────────────

@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { SHEET, resolveWire } from '../engine/design.ts'
 import type { PieceNode } from '../engine/types.ts'
-import { HOME, KIND_ORDER } from '../game/catalog.ts'
+import { KIND_ORDER } from '../game/catalog.ts'
+import { homeOf } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
-import { connect, designOf, disconnect, game, levelOf, redo, resetSheet, say, select, undo } from '../state/game.ts'
+import { connect, designOf, disconnect, game, levelOf, redo, resetSheet, say, select, setNarrow, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView, fitSheet } from './boardView.ts'
 import type { Fit } from './boardView.ts'
@@ -37,6 +38,8 @@ function useFit(): [RefObject<HTMLDivElement | null>, Fit] {
     const measure = () => {
       const next = fitSheet(el.clientWidth, el.clientHeight)
       boardView.fit = next
+      // Antes de pintar: as pranchas em que ninguém mexeu já aparecem no arranjo desta tela.
+      setNarrow(next.narrow)
       setFit(next)
     }
     measure()
@@ -95,6 +98,11 @@ export function Board() {
     const t = setTimeout(() => setSettled(levelId), 1100)
     return () => clearTimeout(t)
   }, [levelId])
+
+  // Prancha nova: a vista volta pro começo da folha, onde o desenho está.
+  useLayoutEffect(() => {
+    ref.current?.scrollTo(0, 0)
+  }, [levelId, ref])
 
   // Se o componente sair da tela com um fio no ar, solta os ouvintes globais.
   useEffect(() => () => stop.current?.(), [])
@@ -182,11 +190,11 @@ export function Board() {
   return (
     <section className={`board${editing ? '' : ' is-playing'}${fresh ? ' is-fresh' : ''}`} aria-label={t.board.region}>
       {/* A folha só rola quando chega no tamanho mínimo legível e ainda assim não cabe. */}
-      <div className={`board__view${fit.k <= 0.7201 ? ' is-scrollable' : ''}`} ref={ref} onPointerDown={startPan}>
+      <div className={`board__view${fit.scroll ? ' is-scrollable' : ''}`} ref={ref} onPointerDown={startPan}>
         <div className="board__stage" style={{ width: fit.w, height: fit.h }}>
           <div
             key={levelId}
-            className="board__sheet"
+            className={`board__sheet${fit.narrow ? ' is-narrow' : ''}`}
             style={{ width: SHEET.w, height: SHEET.h, transform: `translate(${fit.tx}px, ${fit.ty}px) scale(${fit.k})` }}
           >
             <svg className="board__wires" viewBox={`0 0 ${SHEET.w} ${SHEET.h}`} width={SHEET.w} height={SHEET.h}>
@@ -259,7 +267,7 @@ export function Board() {
               <>
                 {/* Folha vazia: o que falta aparece em fantasma, bem onde a peça pousa se o jogador só clicar nela. */}
                 {ghosts.map((kind) => (
-                  <div key={kind} className="board__ghost" style={{ left: HOME[kind].x, top: HOME[kind].y }} aria-hidden="true">
+                  <div key={kind} className="board__ghost" style={{ left: homeOf(kind, level, fit.narrow).x, top: homeOf(kind, level, fit.narrow).y }} aria-hidden="true">
                     <Model kind={kind} size={68} />
                   </div>
                 ))}
