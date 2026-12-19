@@ -56,10 +56,11 @@ describe('simulação', () => {
         }
         expect(run.frames.busy.length).toBe(run.frames.count * design.nodes.length)
         expect((run.frames.count - 1) * run.frames.dt).toBeLessThanOrEqual(run.end)
-        // Nenhuma peça passa do próprio limite de vagas (que cresce com o tamanho da máquina).
+        // Nenhuma peça passa do próprio limite de vagas (que cresce com o tamanho da máquina,
+        // ou com os núcleos dela nas pranchas do modo avançado).
         run.frames.busy.forEach((busy, k) => {
           const node = design.nodes[k % design.nodes.length]
-          expect(busy).toBeLessThanOrEqual(specOf(node).slots)
+          expect(busy).toBeLessThanOrEqual(specOf(node, level.packets).slots)
         })
       }
     })

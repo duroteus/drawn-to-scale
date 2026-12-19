@@ -115,6 +115,7 @@ export function SheetIndex() {
   const item = (l: GameLevel) => {
     const unlocked = isUnlocked(state, l)
     const done = progress[l.id]
+    const medal = done?.bestCost != null ? medalOf(l.id, done.bestCost) : null
     return (
       <li key={l.id}>
         <button
@@ -140,10 +141,10 @@ export function SheetIndex() {
               </>
             ) : done?.passed ? (
               <>
-                {done.bestCost != null ? (
-                  <span className="index__medal" title={t.medals.name[medalOf(l.id, done.bestCost)]}>
-                    <Medal medal={medalOf(l.id, done.bestCost)} size={24} />
-                    <span className="sr-only">{t.medals.name[medalOf(l.id, done.bestCost)]}</span>
+                {medal ? (
+                  <span className="index__medal" title={t.medals.name[medal]}>
+                    <Medal medal={medal} size={24} />
+                    <span className="sr-only">{t.medals.name[medal]}</span>
                   </span>
                 ) : (
                   <Icon name="check" size={14} />

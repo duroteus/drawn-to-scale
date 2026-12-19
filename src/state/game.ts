@@ -1,9 +1,9 @@
-import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
-import type { Design, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
+import type { Design, MachineId, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
 import { homeOf, presetOf, rearrange } from '../game/layout.ts'
-import { CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
+import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
 import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
@@ -114,7 +114,7 @@ function arranged(s: GameState): GameState {
     const next = current && rearrange(current, sheet, narrow)
     if (next && next !== current) designs = { ...designs, [key]: next }
   }
-  for (const level of LEVELS) fix(level.id, level)
+  for (const level of [...LEVELS, ...ADVANCED]) fix(level.id, level)
   for (const id of CASE_IDS) fix(id, CASES[id][0])
   return designs === s.designs ? s : { ...s, designs }
 }
@@ -134,6 +134,7 @@ function fromSaved(raw: unknown): GameState {
   }
   // As etapas de uma entrevista dividem o desenho, e todas aceitam as mesmas peças.
   for (const id of CASE_IDS) designs[id] = restore(saved.designs?.[id], CASES[id][0])
+  for (const level of ADVANCED) designs[level.id] = restore(saved.designs?.[level.id], level)
   const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' ? (v as Record<string, T>) : {})
   const numbers = (v: unknown): Record<string, number> =>
     Object.fromEntries(Object.entries(obj<unknown>(v)).filter((e): e is [string, number] => Number.isFinite(e[1])))
@@ -234,8 +235,16 @@ export const levelOf = (s: GameState): GameLevel => levelById(s.levelId)
 export const designOf = (s: GameState): Design => s.designs[designKey(levelOf(s))]
 
 /** A primeira folha de cada trilha está sempre aberta; as outras, depois de aprovar a anterior. */
+/** O modo avançado está aberto? Abre quando todas as pranchas do projeto estão aprovadas. */
+export function advancedOpen(s: Pick<GameState, 'progress' | 'unlockAll'>): boolean {
+  return s.unlockAll || LEVELS.every((l) => s.progress[l.id]?.passed === true)
+}
+
 export function isUnlocked(s: GameState, level: GameLevel): boolean {
-  if (level.number === 1 || s.unlockAll) return true
+  if (s.unlockAll) return true
+  // O modo avançado só abre pra quem aprovou todas as pranchas do projeto.
+  if (level.kind === 'advanced' && !advancedOpen(s)) return false
+  if (level.number === 1) return true
   const previous = trackOf(level)[level.number - 2]
   return previous ? s.progress[previous.id]?.passed === true : true
 }
@@ -419,6 +428,15 @@ export function resize(id: string, size: Size): void {
   say({ type: 'resized', piece: { kind: node.kind, tag: node.tag }, size })
 }
 
+/** Modo avançado: troca a máquina em que uma peça roda. Dá pra desfazer. */
+export function chooseMachine(id: string, machine: MachineId): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || !levelOf(s).packets) return
+  const design = designOf(s)
+  const next = setMachine(design, id, machine)
+  if (next !== design) commit(next)
+}
+
 /** Sobe (1) ou desce (-1) um tamanho a peça selecionada. É o que fazem as teclas + e −. */
 export function resizeSelected(step: 1 | -1): void {
   const s = game.get()
@@ -591,7 +609,8 @@ export function unlockEverything(): void {
  * aberta fica trancada: ao voltar a seguir a ordem, ou num progresso salvo que não bate mais.
  */
 export function furthestOpen(s: GameState, level: GameLevel): GameLevel {
-  const track = trackOf(level)
+  // Trilha inteira trancada (o modo avançado, antes de abrir): volta pras pranchas do projeto.
+  const track = isUnlocked(s, trackOf(level)[0]) ? trackOf(level) : LEVELS
   let open = track[0]
   for (const l of track) {
     if (!isUnlocked(s, l)) break

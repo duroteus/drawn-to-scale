@@ -1,7 +1,7 @@
 import type { WireRefusal } from '../engine/design.ts'
 import type { PieceSpec } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
-import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Medal } from '../game/medals.ts'
 import type { Scope } from '../game/scope.ts'
 import type { Locale } from './detect.ts'
@@ -47,6 +47,12 @@ export type Vocab = Record<ReqKind, RequestWords>
 export interface SheetWords {
   phases: string[]
   requests: Vocab
+}
+
+/** O que uma prancha do modo avançado tem a mais: o nome dos pedidos no sistema daquele cliente. */
+export interface AdvancedText {
+  /** O que não estiver aqui fica com o nome da padaria. */
+  requests: Partial<Vocab>
 }
 
 /** Os textos de uma entrevista que valem pra todas as etapas. */
@@ -169,6 +175,7 @@ export interface Messages {
 
   levels: Record<LevelId, LevelText>
   cases: Record<CaseId, CaseText>
+  advanced: Record<AdvancedId, AdvancedText>
 
   // ───────────── a interface, tela por tela ─────────────
 
@@ -235,6 +242,8 @@ export interface Messages {
     sheet(number: number, total: number, tier: Tier): string
     /** "Entrevista, etapa 2 de 3" */
     stage(number: number, total: number): string
+    /** "Modo avançado, prancha 1 de 3" */
+    advanced(number: number, total: number): string
     needs: string
     met: string
     unmet: string
@@ -482,5 +491,9 @@ export interface Messages {
     relock: string
     interviews: string
     interviewsAbout: string
+    advanced: string
+    advancedAbout: string
+    /** O modo avançado ainda está trancado: o que falta pra abrir. */
+    advancedLocked: string
   }
 }

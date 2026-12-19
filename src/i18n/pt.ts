@@ -2,10 +2,10 @@ import type { WireRefusal } from '../engine/design.ts'
 import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
-import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { cap, count, createFormat, dataOf, namer, pairKey, requirementValue, sharesReads } from './shared.ts'
-import type { CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
+import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
 /**
  * Português do Brasil: o idioma em que o jogo foi escrito.
@@ -777,6 +777,38 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Com uma réplica, os acessos nem percebem a queda: ela já tinha os dados e passa a atender sozinha. Só os links novos falham por alguns segundos, até ela ser promovida. Num sistema de muita leitura, essa é uma troca boa: leitura sempre no ar, gravação com uma janela curta de falha. Na entrevista, vale dizer em voz alta qual dos dois lados você protegeu e por quê.',
     },
   },
+
+  // ───────────── modo avançado ─────────────
+
+  laboratorio: {
+    title: 'Laboratório de fotos',
+    ask: 'Revelar as fotos de todo mundo gastando o mínimo.',
+    story: [
+      'A Revela é um laboratório de fotos online. A pessoa manda a foto, o sistema revela (corrige a cor, recorta, gera os tamanhos) e ela aparece na galeria de quem mandou.',
+      'Revelar é trabalho pesado, e ninguém fica olhando a foto ser revelada: pode demorar um pouco, desde que todas fiquem prontas. Já a galeria tem que abrir rápido.',
+      'Aqui as máquinas saem de um catálogo, com núcleos e memória. A ficha técnica diz quanto cada uma dá conta: faça a conta antes de escolher.',
+    ],
+    scenario: 'O movimento sobe até 6 visitas à galeria e 1,5 foto enviada por segundo.',
+    phases: ['Dia de semana', 'Fim de semana'],
+    hints: [
+      'Some os MB por segundo de cada tipo de pedido e divida pela velocidade de cada peça: o resultado é quantos núcleos ela precisa.',
+      'Revelar: 1,5 foto por segundo, de 4 MB cada, são 6 MB por segundo. Um worker dá conta de 1 MB por segundo por núcleo, então são 6 núcleos de worker.',
+      'Confira a memória: cada foto ocupa 600 MB enquanto está dentro de uma máquina. Quatro núcleos revelando ao mesmo tempo já são 2,4 GB.',
+    ],
+    lesson: {
+      title: 'Dimensionar pela conta',
+      body: 'Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória.',
+    },
+  },
+}
+
+const advanced: Record<AdvancedId, AdvancedText> = {
+  laboratorio: {
+    requests: {
+      read: { one: 'visita', many: 'visitas', female: true },
+      job: { one: 'foto', many: 'fotos', female: true },
+    },
+  },
 }
 
 const cases: Record<CaseId, CaseText> = {
@@ -906,6 +938,7 @@ export const pt: Messages = {
 
   levels,
   cases,
+  advanced,
 
   bench: {
     region: 'Ensaio de carga',
@@ -965,6 +998,7 @@ export const pt: Messages = {
     revision: (n) => `revisão ${n}`,
     stamp: (passed, n) => `${passed ? 'Projeto aprovado' : 'Projeto reprovado'} na revisão ${n}.`,
     stage: (number, total) => `Entrevista, etapa ${number} de ${total}`,
+    advanced: (number, total) => `Modo avançado, prancha ${number} de ${total}`,
   },
 
   brief: {
@@ -1173,5 +1207,8 @@ export const pt: Messages = {
     relock: 'Voltar a seguir a ordem',
     interviews: 'Entrevistas',
     interviewsAbout: 'Casos clássicos de entrevista de projeto de sistemas, em etapas, com todas as peças liberadas. Melhor depois do nível pleno.',
+    advanced: 'Modo avançado',
+    advancedAbout: 'Desafios soltos, de clientes diferentes. As máquinas saem de um catálogo, com núcleos e memória: dá pra fazer a conta antes de testar.',
+    advancedLocked: 'Abre quando as 9 pranchas do projeto estiverem aprovadas.',
   },
 }

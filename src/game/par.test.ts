@@ -52,7 +52,8 @@ function wire(nodes: PieceNode[]): Design {
  */
 test('o custo mínimo de cada folha bate com PAR', () => {
   const found: Record<string, number | null> = {}
-  for (const level of SHEETS) {
+  // As pranchas do modo avançado não têm custo mínimo fixo: lá a régua são as soluções enviadas.
+  for (const level of SHEETS.filter((l) => l.kind !== 'advanced')) {
     const preset = level.preset.nodes
     const inv = level.inventory
     // Escolhas por tipo: quantas peças a mais e os tamanhos de todas (presentes + novas).

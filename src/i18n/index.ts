@@ -17,7 +17,8 @@ export const MESSAGES: Record<Locale, Messages> = { pt, en }
 
 /** O nome das fases e dos pedidos de uma folha: nas entrevistas, os pedidos têm o nome do sistema. */
 export function wordsOf(m: Messages, level: GameLevel): SheetWords {
-  const requests = level.kind === 'case' ? { ...m.requests, ...m.cases[level.case].requests } : m.requests
+  const own = level.kind === 'case' ? m.cases[level.case].requests : level.kind === 'advanced' ? m.advanced[level.id].requests : null
+  const requests = own ? { ...m.requests, ...own } : m.requests
   return { phases: m.levels[level.id].phases, requests }
 }
 

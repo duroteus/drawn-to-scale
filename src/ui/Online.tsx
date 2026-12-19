@@ -284,7 +284,7 @@ function Gallery({ levelId, data, art }: { levelId: LevelId; data: LevelOnline |
           <li key={e.fingerprint} className={`gallery__item${e.mine ? ' is-mine' : ''}`}>
             <DesignThumb design={e.design!} />
             <p className="gallery__meta">
-              <Medal medal={medalOf(levelId, e.cost)} size={20} />
+              {medalOf(levelId, e.cost) && <Medal medal={medalOf(levelId, e.cost)!} size={20} />}
               <strong className="num">{t.format.money(e.cost)}</strong>
               <span>
                 {t.online.people(e.authors.length)}

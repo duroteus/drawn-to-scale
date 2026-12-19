@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { costOf, meets } from '../engine/evaluate.ts'
 import type { Requirement } from '../engine/types.ts'
-import { CASES, LEVELS } from '../game/levels.ts'
+import { ADVANCED, CASES, LEVELS } from '../game/levels.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
 import { designOf, game, levelOf, resultIsCurrent } from '../state/game.ts'
@@ -180,7 +180,9 @@ export function Notes() {
             </>
           ) : (
             <>
-              <p className="notes__no">{t.notes.sheet(level.number, LEVELS.length, level.tier)}</p>
+              <p className="notes__no">
+                {level.kind === 'advanced' ? t.notes.advanced(level.number, ADVANCED.length) : t.notes.sheet(level.number, LEVELS.length, level.tier)}
+              </p>
               <h1>{text.title}</h1>
             </>
           )}

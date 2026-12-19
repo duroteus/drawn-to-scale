@@ -2,10 +2,10 @@ import type { WireRefusal } from '../engine/design.ts'
 import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
-import type { CaseId, LevelId, Tier } from '../game/levels.ts'
+import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { cap, count, createFormat, dataOf, namer, pairKey, requirementValue, sharesReads } from './shared.ts'
-import type { CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
+import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
 
 /**
  * Inglês. Mesma estrutura de `pt.ts`, seção por seção, pra dar pra comparar lado a lado.
@@ -743,6 +743,38 @@ const levels: Record<LevelId, LevelText> = {
       body: "With a replica, redirects don't even notice the failure: it already had the data and starts answering on its own. Only new links fail for a few seconds, until it is promoted. For a read-heavy system that's a good trade: reads always up, writes with a short window of failure. In the interview, say out loud which side you protected and why.",
     },
   },
+
+  // ───────────── advanced mode ─────────────
+
+  laboratorio: {
+    title: 'Photo lab',
+    ask: "Develop everyone's photos for as little as possible.",
+    story: [
+      'Revela is an online photo lab. People send a photo, the system develops it (fixes the color, crops, makes the sizes) and it shows up in the gallery of whoever sent it.',
+      'Developing is heavy work, and nobody watches a photo being developed: it can take a while, as long as every one gets done. The gallery, though, has to open fast.',
+      'Here the machines come from a catalogue, with cores and memory. The spec sheet says how much each one can handle: do the math before you choose.',
+    ],
+    scenario: 'Traffic climbs to 6 gallery visits and 1.5 photos sent per second.',
+    phases: ['Weekday', 'Weekend'],
+    hints: [
+      'Add up the MB per second of each kind of request and divide by the speed of each part: the result is how many cores it needs.',
+      'Developing: 1.5 photos per second, 4 MB each, is 6 MB per second. A worker handles 1 MB per second per core, so that is 6 worker cores.',
+      'Check the memory: each photo takes 600 MB while it is inside a machine. Four cores developing at once are already 2.4 GB.',
+    ],
+    lesson: {
+      title: 'Sizing by the numbers',
+      body: 'Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory.',
+    },
+  },
+}
+
+const advanced: Record<AdvancedId, AdvancedText> = {
+  laboratorio: {
+    requests: {
+      read: { one: 'visit', many: 'visits' },
+      job: { one: 'photo', many: 'photos' },
+    },
+  },
 }
 
 const cases: Record<CaseId, CaseText> = {
@@ -865,6 +897,7 @@ export const en: Messages = {
 
   levels,
   cases,
+  advanced,
 
   bench: {
     region: 'Load test',
@@ -924,6 +957,7 @@ export const en: Messages = {
     revision: (n) => `revision ${n}`,
     stamp: (passed, n) => `Design ${passed ? 'approved' : 'rejected'} at revision ${n}.`,
     stage: (number, total) => `Interview, step ${number} of ${total}`,
+    advanced: (number, total) => `Advanced mode, sheet ${number} of ${total}`,
   },
 
   brief: {
@@ -1131,5 +1165,8 @@ export const en: Messages = {
     relock: 'Go back to playing in order',
     interviews: 'Interviews',
     interviewsAbout: 'Classic system design interview cases, in steps, with every part unlocked. Best after the mid level.',
+    advanced: 'Advanced mode',
+    advancedAbout: 'Standalone challenges, from different clients. Machines come from a catalogue, with cores and memory: you can do the math before testing.',
+    advancedLocked: 'Opens when all 9 sheets of the project are approved.',
   },
 }

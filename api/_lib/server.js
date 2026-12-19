@@ -721,8 +721,89 @@ var CASES = { encurtador: [
 		]
 	}
 ] };
-/** Toda folha que se joga, das pranchas às etapas de entrevista. */
-var SHEETS = [...LEVELS, ...CASE_IDS.flatMap((id) => CASES[id])];
+var ADVANCED = [{
+	kind: "advanced",
+	id: "laboratorio",
+	number: 1,
+	seed: 211,
+	duration: 24,
+	drain: 12,
+	traffic: { [USERS]: [{
+		kind: "read",
+		rate: [
+			[0, 3],
+			[6, 3],
+			[10, 6],
+			[24, 6]
+		]
+	}, {
+		kind: "job",
+		rate: [
+			[0, .5],
+			[6, .5],
+			[10, 1.5],
+			[24, 1.5]
+		]
+	}] },
+	events: [],
+	phases: [{
+		from: 0,
+		to: 6,
+		tone: "calm"
+	}, {
+		from: 6,
+		to: 24,
+		tone: "peak"
+	}],
+	requirements: [
+		{
+			type: "success",
+			min: .99
+		},
+		{
+			type: "jobs",
+			min: .95
+		},
+		{
+			type: "p95",
+			max: 2e3,
+			kinds: ["read"]
+		},
+		{
+			type: "budget",
+			max: 1e3
+		}
+	],
+	inventory: {
+		lb: 1,
+		server: 3,
+		cache: 1,
+		db: 1,
+		queue: 1,
+		worker: 3
+	},
+	packets: {
+		read: {
+			mb: .5,
+			mem: 80
+		},
+		job: {
+			mb: 4,
+			mem: 600
+		}
+	},
+	weights: {
+		time: .3,
+		cost: .7
+	},
+	preset: design([p("client", 1, 40, 300)], [])
+}];
+/** Toda folha que se joga: as pranchas, as etapas de entrevista e as pranchas avançadas. */
+var SHEETS = [
+	...LEVELS,
+	...CASE_IDS.flatMap((id) => CASES[id]),
+	...ADVANCED
+];
 function levelById(id) {
 	return SHEETS.find((l) => l.id === id) ?? LEVELS[0];
 }

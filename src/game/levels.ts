@@ -33,8 +33,17 @@ export type CaseId = (typeof CASE_IDS)[number]
 /** As etapas de cada entrevista, em ordem. */
 export const STAGE_IDS = ['encurtador-1', 'encurtador-2', 'encurtador-3'] as const
 
-/** Toda folha que se joga: prancha do projeto ou etapa de entrevista. Os textos são guardados por este id. */
-export type LevelId = (typeof PROJECT_IDS)[number] | (typeof STAGE_IDS)[number]
+/**
+ * As pranchas do modo avançado, que abre pra quem aprovou todas as pranchas do projeto.
+ * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
+ * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
+ */
+export const ADVANCED_IDS = ['laboratorio'] as const
+
+export type AdvancedId = (typeof ADVANCED_IDS)[number]
+
+/** Toda folha que se joga: prancha do projeto, etapa de entrevista ou prancha avançada. Os textos são guardados por este id. */
+export type LevelId = (typeof PROJECT_IDS)[number] | (typeof STAGE_IDS)[number] | AdvancedId
 
 /**
  * Os níveis do jogo, como numa carreira: cada um junta pranchas da mesma dificuldade e
@@ -63,7 +72,20 @@ export interface CaseStage extends Level {
   case: CaseId
 }
 
-export type GameLevel = ProjectLevel | CaseStage
+/**
+ * Uma prancha do modo avançado. Traz o peso de cada tipo de pedido (é o que liga o
+ * catálogo de máquinas no motor) e o quanto o tempo e o custo pesam na nota: num sistema
+ * em que a resposta rápida é tudo, o tempo pesa mais; num que roda em lote, o custo.
+ */
+export interface AdvancedLevel extends Level {
+  kind: 'advanced'
+  id: AdvancedId
+  packets: NonNullable<Level['packets']>
+  /** As duas partes da nota. Somam 1. */
+  weights: { time: number; cost: number }
+}
+
+export type GameLevel = ProjectLevel | CaseStage | AdvancedLevel
 
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
 function p(kind: PieceKind, n: number, x: number, y: number, tag = '', size: Size = 1): PieceNode {
@@ -490,8 +512,45 @@ export const ESTIMATES: Record<CaseId, Estimate[]> = {
 /** Cada pedido no ensaio de uma entrevista vale tantos pedidos de verdade. */
 export const INTERVIEW_SCALE = 50
 
-/** Toda folha que se joga, das pranchas às etapas de entrevista. */
-export const SHEETS: GameLevel[] = [...LEVELS, ...CASE_IDS.flatMap((id) => CASES[id])]
+export const ADVANCED: AdvancedLevel[] = [
+  {
+    // Laboratório de fotos: revelar é tarefa pesada (fila e workers), a galeria é leitura
+    // leve. O custo pesa mais que o tempo: ninguém fica olhando a foto ser revelada.
+    kind: 'advanced',
+    id: 'laboratorio',
+    number: 1,
+    seed: 211,
+    duration: 24,
+    drain: 12,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 3], [6, 3], [10, 6], [24, 6]] },
+        { kind: 'job', rate: [[0, 0.5], [6, 0.5], [10, 1.5], [24, 1.5]] },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 24, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99 },
+      { type: 'jobs', min: 0.95 },
+      { type: 'p95', max: 2000, kinds: ['read'] },
+      { type: 'budget', max: 1000 },
+    ],
+    inventory: { lb: 1, server: 3, cache: 1, db: 1, queue: 1, worker: 3 },
+    packets: {
+      read: { mb: 0.5, mem: 80 },
+      job: { mb: 4, mem: 600 },
+    },
+    weights: { time: 0.3, cost: 0.7 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+]
+
+/** Toda folha que se joga: as pranchas, as etapas de entrevista e as pranchas avançadas. */
+export const SHEETS: GameLevel[] = [...LEVELS, ...CASE_IDS.flatMap((id) => CASES[id]), ...ADVANCED]
 
 export function levelById(id: string): GameLevel {
   return SHEETS.find((l) => l.id === id) ?? LEVELS[0]
@@ -499,7 +558,8 @@ export function levelById(id: string): GameLevel {
 
 /** As folhas da mesma trilha, em ordem: as pranchas do projeto, ou as etapas da mesma entrevista. */
 export function trackOf(level: GameLevel): GameLevel[] {
-  return level.kind === 'case' ? CASES[level.case] : LEVELS
+  if (level.kind === 'case') return CASES[level.case]
+  return level.kind === 'advanced' ? ADVANCED : LEVELS
 }
 
 /** Onde fica guardado o desenho: cada prancha tem o seu; as etapas de uma entrevista dividem um só. */

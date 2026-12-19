@@ -1,5 +1,5 @@
-import { addPiece, addWire, canAdd, resizePiece } from '../engine/design.ts'
-import type { Design, Level, PieceKind, Size } from '../engine/types.ts'
+import { addPiece, addWire, canAdd, resizePiece, setMachine } from '../engine/design.ts'
+import type { Design, Level, MachineId, PieceKind, Size } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 
 /**
@@ -27,6 +27,15 @@ export class Draft {
     const { design, verdict } = addWire(this.design, a, b)
     if (!verdict.ok) throw new Error(`prancha ${this.level.id}: ${a} × ${b}: ${verdict.why.code}`)
     this.design = design
+    return this
+  }
+
+  /** Modo avançado: põe a peça numa máquina do catálogo. */
+  machine(id: string, machine: MachineId): this {
+    if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não usa o catálogo de máquinas`)
+    const next = setMachine(this.design, id, machine)
+    if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pra máquina ${machine}`)
+    this.design = next
     return this
   }
 
@@ -111,6 +120,17 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.wire('db-1', 'replica-1').wire('server-3', 'replica-1')
   },
   'dia-das-maes': (d) => capstone(d, {}),
+  laboratorio: (d) => {
+    // A conta: revelar pede 6 núcleos de worker (C4 + C2), o servidor e o banco, 2 cada.
+    const server = d.add('server', 480, 300)
+    const db = d.add('db', 920, 300)
+    const queue = d.add('queue', 700, 480)
+    const w1 = d.add('worker', 920, 460)
+    const w2 = d.add('worker', 700, 60)
+    d.machine(server, 'C2').machine(db, 'C2').machine(w1, 'C4').machine(w2, 'C2')
+    d.wire(USERS, server).wire(server, db).wire(server, queue)
+    d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db)
+  },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),
   'encurtador-3': (d) => shortener(d, 3),

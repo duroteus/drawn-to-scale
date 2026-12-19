@@ -1,4 +1,4 @@
-import type { LevelId } from './levels.ts'
+import type { AdvancedId, LevelId } from './levels.ts'
 
 /**
  * Medalhas: cada folha aprovada ganha uma, contra o próprio jogo e não contra outros
@@ -17,7 +17,7 @@ export type Medal = 'gold' | 'silver' | 'bronze'
  * refaz a busca e acusa se o número aqui ficar diferente, por exemplo depois de
  * rebalancear uma folha).
  */
-export const PAR: Record<LevelId, number> = {
+export const PAR: Record<Exclude<LevelId, AdvancedId>, number> = {
   'no-ar': 300,
   'maquina-maior': 420,
   'saiu-no-jornal': 880,
@@ -35,9 +35,18 @@ export const PAR: Record<LevelId, number> = {
 /** Até quanto acima do mínimo ainda é prata. */
 export const SILVER = 1.2
 
-/** A medalha de um projeto aprovado com este custo. */
-export function medalOf(levelId: LevelId, cost: number): Medal {
-  const par = PAR[levelId]
+/** O custo mínimo conhecido de uma folha. As do modo avançado não têm: lá a régua são as soluções enviadas. */
+export function parOf(levelId: LevelId): number | undefined {
+  return (PAR as Partial<Record<LevelId, number>>)[levelId]
+}
+
+/**
+ * A medalha de um projeto aprovado com este custo. No modo avançado ainda não há medalha
+ * por custo (null): ela vai sair da comparação com as soluções que as pessoas mandarem.
+ */
+export function medalOf(levelId: LevelId, cost: number): Medal | null {
+  const par = parOf(levelId)
+  if (par === undefined) return null
   if (cost <= par) return 'gold'
   if (cost <= par * SILVER) return 'silver'
   return 'bronze'

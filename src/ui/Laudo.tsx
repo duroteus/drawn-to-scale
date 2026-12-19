@@ -9,7 +9,7 @@ import { Hero } from './art.tsx'
 import { CauseTip } from './CauseTip.tsx'
 import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
-import { PAR, medalOf } from '../game/medals.ts'
+import { medalOf, parOf } from '../game/medals.ts'
 
 /**
  * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
@@ -31,6 +31,9 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   const causes = verdict.causes.slice(0, 4)
   const lost = verdict.total - verdict.ok
   const over = overBudgetOnly(verdict)
+  // No modo avançado ainda não há medalha por custo: ela vai sair das soluções enviadas.
+  const medal = medalOf(level.id, verdict.cost)
+  const par = parOf(level.id)
   // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
   const idle = design.nodes.filter((n, i) => n.kind !== 'client' && result.stats[i].received === 0)
 
@@ -69,12 +72,12 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
         </>
       )}
 
-      {outcome && verdict.passed && (
+      {outcome && verdict.passed && medal && par !== undefined && (
         <div className="medal-line">
-          <Medal medal={medalOf(level.id, verdict.cost)} size={40} />
+          <Medal medal={medal} size={40} />
           <p>
-            <strong>{t.medals.name[medalOf(level.id, verdict.cost)]}</strong>
-            <span>{t.medals.note(medalOf(level.id, verdict.cost), t.format.money(PAR[level.id]))}</span>
+            <strong>{t.medals.name[medal]}</strong>
+            <span>{t.medals.note(medal, t.format.money(par))}</span>
           </p>
         </div>
       )}
