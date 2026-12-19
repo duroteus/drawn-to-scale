@@ -321,6 +321,8 @@ export interface Messages {
     allHint: string
     /** Nome da chave de idioma, pra leitor de tela. */
     language: string
+    github: string
+    linkedin: string
     /** Os campos do carimbo quando a folha é de uma entrevista. */
     interview: string
     stage: string

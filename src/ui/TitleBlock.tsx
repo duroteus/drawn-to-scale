@@ -7,6 +7,7 @@ import { useStore } from '../state/store.ts'
 import { indexOpen, welcomeOpen } from '../state/ui.ts'
 import { LangSwitch } from './LangSwitch.tsx'
 import { SolutionsButton } from './Online.tsx'
+import { Social } from './Social.tsx'
 import { Support } from './Support.tsx'
 import { Icon } from './Symbol.tsx'
 import { Medal } from './Medal.tsx'
@@ -40,7 +41,10 @@ export function TitleBlock() {
         <p className="block__brand">
           <span>Drawn</span> <span>to</span> <span>Scale</span>
         </p>
-        <LangSwitch />
+        <div className="block__side">
+          <LangSwitch />
+          <Social />
+        </div>
       </div>
       <dl className="block__fields">
         <div className="block__wide">

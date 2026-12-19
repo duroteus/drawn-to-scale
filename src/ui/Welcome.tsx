@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useT } from '../i18n/index.ts'
+import { REPO } from '../links.ts'
 import { ONLINE } from '../online/online.ts'
 import { useStore } from '../state/store.ts'
 import { closeWelcome, introPlaying, welcomeOpen } from '../state/ui.ts'
 import { Icon } from './Symbol.tsx'
 
-const REPO = 'https://github.com/duroteus/drawn-to-scale'
 
 /**
  * As boas-vindas: o que é o jogo e como se joga uma prancha. Abrem sozinhas no primeiro

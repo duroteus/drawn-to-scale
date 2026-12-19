@@ -820,6 +820,8 @@ export const en: Messages = {
     all: 'Sheets',
     allHint: 'See every sheet in the project',
     language: 'Language',
+    github: "The game's code on GitHub",
+    linkedin: 'Gustavo Aragão on LinkedIn',
     interview: 'Interview',
     stage: 'Step',
   },

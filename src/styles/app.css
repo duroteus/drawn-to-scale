@@ -1654,6 +1654,36 @@
   font-weight: 720;
 }
 
+/* Embaixo da chave de idioma: o código do jogo e quem fez. Discretos, na cor da tinta. */
+.block__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-end;
+}
+
+.social {
+  display: flex;
+  gap: 4px;
+}
+
+.social__link {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--ink-2);
+}
+
+.social__link:hover {
+  border-color: var(--rule);
+  background: var(--paper-hi);
+  color: var(--ink);
+}
+
 .block__fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2225,6 +2255,18 @@
     height: 26px;
   }
 
+  /* Com o carimbo deitado, os dois endereços vão ao lado da chave, e não embaixo. */
+  .block__side {
+    flex-direction: row;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .social__link {
+    width: 30px;
+    height: 28px;
+  }
+
   .block__fields {
     grid-template-columns: 2fr 1fr 1fr;
   }
@@ -2371,6 +2413,36 @@
     align-items: baseline;
     padding: 7px 0 6px 12px;
     font-size: 14px;
+  }
+
+  /* Sem altura pra empilhar os dois endereços embaixo da chave de idioma: eles descem
+     pra baixo do nome, e a chave fica sozinha no canto. */
+  .block__top {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 0;
+  }
+
+  .block__side {
+    display: contents;
+  }
+
+  .block__brand {
+    grid-area: 1 / 1;
+    padding-bottom: 2px;
+  }
+
+  .social {
+    grid-area: 2 / 1;
+    padding: 0 0 4px 7px;
+  }
+
+  .social__link {
+    height: 20px;
+  }
+
+  .lang {
+    grid-area: 1 / 2 / 3 / 3;
   }
 
   .block__wide {

@@ -850,6 +850,8 @@ export const pt: Messages = {
     all: 'Pranchas',
     allHint: 'Ver todas as pranchas do projeto',
     language: 'Idioma',
+    github: 'Código do jogo no GitHub',
+    linkedin: 'Gustavo Aragão no LinkedIn',
     interview: 'Entrevista',
     stage: 'Etapa',
   },
