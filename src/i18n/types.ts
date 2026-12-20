@@ -286,6 +286,8 @@ export interface Messages {
     overBudget(cost: string, max: string): string
     lost(lost: number, total: number): string
     unfinished: string
+    /** Depois das perdas, quando o projeto passou mesmo assim: elas cabem no que a prancha pede. */
+    tolerated: string
     openSheet(number: number): string
     /** Fechou a última prancha de um nível. */
     promoted(from: Tier, to: Tier): string

@@ -47,10 +47,14 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
           {over && <p>{t.report.overBudget(t.format.money(over.cost), t.format.money(over.max))}</p>}
         </>
       ) : (
-        <p>{lost > 0 ? t.report.lost(lost, verdict.total) : t.report.unfinished}</p>
+        <p>
+          {lost > 0 ? t.report.lost(lost, verdict.total) : t.report.unfinished}
+          {/* Aprovado com perdas: elas cabem no que a prancha pede, e o laudo diz isso logo. */}
+          {verdict.passed && ` ${t.report.tolerated}`}
+        </p>
       )}
       {(causes.length > 0 || idle.length > 0) && (
-        <ul className="laudo__causes pencil">
+        <ul className={`laudo__causes pencil${verdict.passed ? ' is-tolerated' : ''}`}>
           {causes.map((c, i) => (
             <li key={i}>{t.cause(c, design, wordsOf(t, level).requests)}</li>
           ))}

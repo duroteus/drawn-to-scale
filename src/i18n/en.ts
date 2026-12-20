@@ -789,6 +789,7 @@ export const en: Messages = {
     overBudget: (cost, max) => `But the design costs ${cost} a month, and the budget is ${max}. What is left is finding what can be removed or made smaller without losing requests.`,
     lost: (lost, total) => `${lost} of ${total} requests ${lost === 1 ? 'was' : 'were'} lost.`,
     unfinished: 'Every request was accepted, but not everything got done.',
+    tolerated: 'That is within what the sheet allows: the design passed.',
     openSheet: (number) => `Open sheet ${number}`,
     nextStage: (number) => `Go to step ${number}`,
     caseDone: 'Interview complete. This design answers the questions that usually come with this case.',

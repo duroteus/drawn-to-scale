@@ -821,6 +821,7 @@ export const pt: Messages = {
     overBudget: (cost, max) => `Mas o projeto custa ${cost} por mês, e o orçamento é de ${max}. Falta achar o que dá pra tirar ou diminuir sem deixar de atender.`,
     lost: (lost, total) => `${count(lost, 'pedido se perdeu', 'pedidos se perderam')} de ${total}.`,
     unfinished: 'Todos os pedidos foram aceitos, mas nem tudo ficou pronto.',
+    tolerated: 'Está dentro do que a prancha tolera: o projeto passou.',
     openSheet: (number) => `Abrir a prancha ${number}`,
     nextStage: (number) => `Seguir pra etapa ${number}`,
     caseDone: 'Entrevista concluída. Esse desenho responde as perguntas que costumam vir com esse caso.',

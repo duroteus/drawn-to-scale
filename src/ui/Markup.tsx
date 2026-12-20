@@ -8,8 +8,12 @@ import { center } from './geometry.ts'
 
 /**
  * As anotações do revisor: depois do ensaio, cada peça onde pedidos se perderam ganha
- * um círculo a lápis vermelho e um recado curto. Ficam no desenho enquanto o jogador
- * conserta, e somem quando ele muda as peças ou as ligações.
+ * um círculo e um recado curto. Ficam no desenho enquanto o jogador conserta, e somem
+ * quando ele muda as peças ou as ligações.
+ *
+ * Projeto reprovado: a lápis vermelho, porque é o que precisa ser corrigido. Projeto
+ * aprovado: a grafite, mais fino. As perdas couberam no que a prancha tolera, então a
+ * anotação só conta onde elas foram, sem cara de erro.
  */
 
 function hash(text: string): number {
@@ -71,7 +75,7 @@ export function Markup() {
   if (!marks.length) return null
 
   return (
-    <svg className="markup" viewBox={`0 0 ${SHEET.w} ${SHEET.h}`} width={SHEET.w} height={SHEET.h} aria-hidden="true">
+    <svg className={result.verdict.passed ? 'markup markup--passed' : 'markup'} viewBox={`0 0 ${SHEET.w} ${SHEET.h}`} width={SHEET.w} height={SHEET.h} aria-hidden="true">
       <defs>
         <filter id="pencil" x="-5%" y="-5%" width="110%" height="110%">
           <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="4" result="grain" />

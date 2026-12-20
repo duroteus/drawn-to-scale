@@ -490,6 +490,12 @@
   margin-top: 7px;
 }
 
+/* No laudo de um projeto aprovado, a lista das perdas vai a grafite, como as anotações no desenho. */
+.laudo__causes.is-tolerated {
+  color: var(--ink-2);
+  font-weight: 560;
+}
+
 /* A lição: um bilhete preso na folha. Tem sombra porque é um papel por cima do outro. */
 .lesson {
   margin-top: 14px;
@@ -1281,6 +1287,18 @@
   stroke: var(--paper-hi);
   stroke-width: 4px;
   stroke-linejoin: round;
+}
+
+/* Projeto aprovado: as perdas couberam no tolerado. O revisor anota a grafite, mais fino,
+   sem o vermelho de quem pede correção. */
+.markup--passed .mark__loop {
+  stroke: var(--ink-2);
+  stroke-width: 1.6;
+}
+
+.markup--passed .mark__note {
+  fill: var(--ink-2);
+  font-weight: 640;
 }
 
 /* ───────────── bancada de ensaio ───────────── */
