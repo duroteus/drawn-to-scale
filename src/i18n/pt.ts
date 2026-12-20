@@ -800,6 +800,27 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória.',
     },
   },
+  embarque: {
+    title: 'Portão de embarque',
+    ask: 'Responder rápido quando todo mundo consulta o voo ao mesmo tempo.',
+    story: [
+      'A Sabiá é uma companhia aérea. No aplicativo, o passageiro consulta o voo (portão, horário, assento) e faz o check-in.',
+      'Quando um voo é remarcado, o aviso chega no celular de todo mundo na mesma hora, e todo mundo abre o aplicativo junto: as consultas chegam em rajadas de 10. Passageiro com o embarque fechando não espera.',
+      'Aqui a nota premia a resposta rápida: o tempo pesa mais que o custo. E no meio do movimento um servidor cai, como sempre cai.',
+    ],
+    scenario:
+      'São 3 consultas por segundo o tempo todo. Aos 8 s um voo é remarcado e entram mais 12 por segundo, em rajadas de 10. Os check-ins são 1,5 por segundo. Aos 14 s, um servidor cai.',
+    phases: ['Embarque normal', 'Voo remarcado', 'Um servidor a menos'],
+    hints: [
+      'Uma rajada são 10 consultas de uma vez, e cada uma ocupa um núcleo do servidor por 0,2 s (2 MB, a 10 MB por segundo). Com 10 núcleos, saem todas juntas; com 5, metade espera a outra metade.',
+      'Faça a conta dos núcleos com um servidor a menos: é assim que o sistema passa a maior parte do pico. Várias máquinas menores perdem menos quando uma cai.',
+      'As consultas são sempre dos mesmos poucos voos. Com um cache, quase nenhuma chega no banco, que fica só com os check-ins: cada um ocupa um núcleo dele por 0,5 s.',
+    ],
+    lesson: {
+      title: 'Folga é tempo de resposta',
+      body: 'Quando os pedidos chegam juntos, quem não acha núcleo livre espera, e essa espera é o tempo de resposta. Capacidade na média não basta: o que decide é quantos núcleos estão livres na hora da rajada, contando com uma máquina a menos. Num sistema em que a resposta rápida é o produto, folga não é desperdício. Mas ela tem um ponto em que para de render: depois que a rajada inteira cabe de uma vez, núcleo a mais só custa.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -807,6 +828,12 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'visita', many: 'visitas', female: true },
       job: { one: 'foto', many: 'fotos', female: true },
+    },
+  },
+  embarque: {
+    requests: {
+      read: { one: 'consulta', many: 'consultas', female: true },
+      write: { one: 'check-in', many: 'check-ins' },
     },
   },
 }

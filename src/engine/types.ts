@@ -81,6 +81,13 @@ export interface Stream {
   rate: [number, number][]
   /** Quantos itens distintos existem e quão concentrado é o acesso (Zipf). */
   keys?: { count: number; skew: number }
+  /**
+   * Os pedidos chegam em rajadas de tantos de uma vez (todo mundo abrindo o aplicativo na
+   * mesma hora), em vez de espaçados. A média por segundo continua a de `rate`. Com rajada,
+   * quem tem mais núcleos esvazia o lote mais rápido: é o que liga o tamanho da máquina ao
+   * tempo de resposta.
+   */
+  burst?: number
 }
 
 export type CrashTarget = { id: string } | { kind: PieceKind; pick: 'busiest' | 'first' }

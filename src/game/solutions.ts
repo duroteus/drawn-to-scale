@@ -131,6 +131,19 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.wire(USERS, server).wire(server, db).wire(server, queue)
     d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db)
   },
+  embarque: (d) => {
+    // A conta direta: três servidores de 2 núcleos (sobram 4 quando um cai), cache pros
+    // voos de sempre e um banco de 2 núcleos pros check-ins. Os servidores são da família
+    // geral: com 2 GB, a de computação lota a memória numa rajada. Dá pra fazer melhor.
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    const cache = d.add('cache', 700, 40)
+    d.machine(db, 'C2').wire(USERS, lb)
+    for (const y of [140, 300, 460]) {
+      const s = d.add('server', 480, y)
+      d.machine(s, 'G2').wire(lb, s).wire(s, db).wire(s, cache)
+    }
+  },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),
   'encurtador-3': (d) => shortener(d, 3),

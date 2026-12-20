@@ -773,6 +773,27 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory.',
     },
   },
+  embarque: {
+    title: 'Boarding gate',
+    ask: 'Answer fast when everyone checks their flight at once.',
+    story: [
+      'Sabiá is an airline. In the app, passengers look up their flight (gate, time, seat) and check in.',
+      "When a flight is rescheduled, the alert reaches everyone's phone at the same moment and everyone opens the app together: lookups arrive in bursts of 10. A passenger whose gate is closing won't wait.",
+      'Here the score rewards fast answers: time weighs more than cost. And in the middle of the rush a server goes down, as servers do.',
+    ],
+    scenario:
+      'There are 3 lookups per second throughout. At 8 s a flight is rescheduled and 12 more per second come in, in bursts of 10. Check-ins run at 1.5 per second. At 14 s, a server goes down.',
+    phases: ['Normal boarding', 'Flight rescheduled', 'One server down'],
+    hints: [
+      'A burst is 10 lookups at once, and each one holds a server core for 0.2 s (2 MB, at 10 MB per second). With 10 cores they all go through together; with 5, half of them wait for the other half.',
+      'Count the cores with one server missing: that is how the system spends most of the peak. Several smaller machines lose less when one goes down.',
+      'The lookups are always for the same few flights. With a cache, almost none of them reach the database, which is left with the check-ins: each one holds one of its cores for 0.5 s.',
+    ],
+    lesson: {
+      title: 'Headroom is response time',
+      body: "When requests arrive together, the ones that don't find a free core wait, and that wait is the response time. Capacity on average isn't enough: what decides it is how many cores are free when the burst hits, counting one machine down. In a system where the fast answer is the product, headroom isn't waste. But there is a point where it stops paying off: once the whole burst fits at once, an extra core only costs.",
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -780,6 +801,12 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'visit', many: 'visits' },
       job: { one: 'photo', many: 'photos' },
+    },
+  },
+  embarque: {
+    requests: {
+      read: { one: 'lookup', many: 'lookups' },
+      write: { one: 'check-in', many: 'check-ins' },
     },
   },
 }

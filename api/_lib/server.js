@@ -35,6 +35,11 @@ var MENU = {
 	count: 40,
 	skew: 1.15
 };
+/** As consultas do aeroporto são sempre dos mesmos poucos voos. */
+var FLIGHTS = {
+	count: 6,
+	skew: .8
+};
 /** São sempre as mesmas dez fotos. */
 var PHOTOS = {
 	count: 10,
@@ -797,6 +802,97 @@ var ADVANCED = [{
 		cost: .7
 	},
 	preset: design([p("client", 1, 40, 300)], [])
+}, {
+	kind: "advanced",
+	id: "embarque",
+	number: 2,
+	seed: 307,
+	duration: 24,
+	drain: 8,
+	traffic: { [USERS$1]: [
+		{
+			kind: "read",
+			rate: [[0, 3]],
+			keys: FLIGHTS
+		},
+		{
+			kind: "read",
+			rate: [
+				[0, 0],
+				[8, 0],
+				[9, 12],
+				[20, 12],
+				[24, 4]
+			],
+			keys: FLIGHTS,
+			burst: 10
+		},
+		{
+			kind: "write",
+			rate: [[0, 1.5]]
+		}
+	] },
+	events: [{
+		at: 14,
+		type: "crash",
+		target: {
+			kind: "server",
+			pick: "busiest"
+		}
+	}],
+	phases: [
+		{
+			from: 0,
+			to: 8,
+			tone: "calm"
+		},
+		{
+			from: 8,
+			to: 14,
+			tone: "peak"
+		},
+		{
+			from: 14,
+			to: 24,
+			tone: "chaos"
+		}
+	],
+	requirements: [
+		{
+			type: "success",
+			min: .95
+		},
+		{
+			type: "p95",
+			max: 3e3,
+			kinds: ["read"]
+		},
+		{
+			type: "budget",
+			max: 2e3
+		}
+	],
+	inventory: {
+		lb: 1,
+		server: 4,
+		cache: 1,
+		db: 1
+	},
+	packets: {
+		read: {
+			mb: 2,
+			mem: 200
+		},
+		write: {
+			mb: 2,
+			mem: 200
+		}
+	},
+	weights: {
+		time: .7,
+		cost: .3
+	},
+	preset: design([p("client", 1, 40, 300)], [])
 }];
 /** Toda folha que se joga: as pranchas, as etapas de entrevista e as pranchas avançadas. */
 var SHEETS = [
@@ -1411,7 +1507,8 @@ function rateAt(points, s) {
 /**
 * Gera os pedidos da prancha. Depende só da prancha (nunca do desenho), então todo
 * projeto enfrenta exatamente o mesmo tráfego. Os intervalos têm um pouco de
-* irregularidade, mas sem rajadas aleatórias: os limites ficam nítidos.
+* irregularidade, mas sem rajadas aleatórias: os limites ficam nítidos. Rajada, só
+* quando a prancha pede (`burst`), e sempre do mesmo tamanho.
 */
 function arrivals(level) {
 	const rng = mulberry32(level.seed);
@@ -1419,12 +1516,13 @@ function arrivals(level) {
 	const step = 10;
 	for (const client of Object.keys(level.traffic).sort()) for (const s of level.traffic[client]) {
 		const pick = s.keys ? zipfSampler(s.keys.count, s.keys.skew) : null;
+		const burst = s.burst ?? 1;
 		let acc = 0;
 		let next = .3 + rng() * .7;
 		for (let t = 0; t < level.duration * 1e3; t += step) {
-			acc += rateAt(s.rate, t / 1e3) * step / 1e3;
+			acc += rateAt(s.rate, t / 1e3) * step / 1e3 / burst;
 			while (acc >= next) {
-				out.push({
+				for (let i = 0; i < burst; i++) out.push({
 					t,
 					client,
 					kind: s.kind,
@@ -2541,6 +2639,20 @@ var SOLUTIONS = {
 		d.machine(server, "C2").machine(db, "C2").machine(w1, "C4").machine(w2, "C2");
 		d.wire(USERS, server).wire(server, db).wire(server, queue);
 		d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db);
+	},
+	embarque: (d) => {
+		const lb = d.add("lb", 260, 300);
+		const db = d.add("db", 920, 300);
+		const cache = d.add("cache", 700, 40);
+		d.machine(db, "C2").wire(USERS, lb);
+		for (const y of [
+			140,
+			300,
+			460
+		]) {
+			const s = d.add("server", 480, y);
+			d.machine(s, "G2").wire(lb, s).wire(s, db).wire(s, cache);
+		}
 	},
 	"encurtador-1": (d) => shortener(d, 1),
 	"encurtador-2": (d) => shortener(d, 2),

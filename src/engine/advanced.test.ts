@@ -3,7 +3,7 @@ import { levelById } from '../game/levels.ts'
 import { restore, setMachine } from './design.ts'
 import { costOf } from './evaluate.ts'
 import { MACHINES, MACHINE_IDS, SPEED, TIMING, cpuMs, machineCost, specOf } from './pieces.ts'
-import { simulate } from './simulate.ts'
+import { arrivals, simulate } from './simulate.ts'
 import type { Design, Level, MachineId, Packet, PieceKind, PieceNode, ReqKind, SimRun } from './types.ts'
 
 /**
@@ -258,5 +258,41 @@ describe('desenho com máquinas', () => {
     expect(restore(d, basic).nodes).toHaveLength(3)
     d.nodes[1].machine = 'C8'
     expect(restore(d, basic)).toEqual(basic.preset)
+  })
+})
+
+describe('pedidos em rajada', () => {
+  const base: Level = {
+    id: 'rajada',
+    number: 1,
+    seed: 7,
+    duration: 20,
+    drain: 4,
+    traffic: { 'client-1': [{ kind: 'read', rate: [[0, 6]] }] },
+    events: [],
+    phases: [],
+    requirements: [],
+    inventory: {},
+    preset: { nodes: [], wires: [] },
+  }
+  const bursty: Level = { ...base, traffic: { 'client-1': [{ kind: 'read', rate: [[0, 6]], burst: 10 }] } }
+
+  it('sem rajada, nada muda: cada pedido chega num instante só dele', () => {
+    const times = arrivals(base).map((a) => a.t)
+    expect(new Set(times).size).toBe(times.length)
+  })
+
+  it('com rajada, os pedidos chegam de dez em dez, no mesmo instante', () => {
+    const byTime = new Map<number, number>()
+    for (const a of arrivals(bursty)) byTime.set(a.t, (byTime.get(a.t) ?? 0) + 1)
+    expect([...byTime.values()].every((n) => n === 10)).toBe(true)
+    expect(byTime.size).toBeGreaterThan(5)
+  })
+
+  it('a média por segundo continua a mesma', () => {
+    const spaced = arrivals(base).length
+    const clumped = arrivals(bursty).length
+    expect(Math.abs(clumped - spaced)).toBeLessThanOrEqual(10)
+    expect(spaced).toBeGreaterThan(100)
   })
 })

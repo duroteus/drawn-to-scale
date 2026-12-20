@@ -38,7 +38,7 @@ export const STAGE_IDS = ['encurtador-1', 'encurtador-2', 'encurtador-3'] as con
  * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
  * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
  */
-export const ADVANCED_IDS = ['laboratorio'] as const
+export const ADVANCED_IDS = ['laboratorio', 'embarque'] as const
 
 export type AdvancedId = (typeof ADVANCED_IDS)[number]
 
@@ -104,6 +104,8 @@ const USERS = 'client-1'
 
 /** Poucos itens concentram quase todos os acessos ao cardápio. */
 const MENU = { count: 40, skew: 1.15 }
+/** As consultas do aeroporto são sempre dos mesmos poucos voos. */
+const FLIGHTS = { count: 6, skew: 0.8 }
 /** São sempre as mesmas dez fotos. */
 const PHOTOS = { count: 10, skew: 0.6 }
 
@@ -545,6 +547,45 @@ export const ADVANCED: AdvancedLevel[] = [
       job: { mb: 4, mem: 600 },
     },
     weights: { time: 0.3, cost: 0.7 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Portão de embarque: o contrário do laboratório. O passageiro está esperando a resposta,
+    // então o tempo pesa mais que o custo. Um voo é remarcado e as consultas passam a chegar
+    // em rajadas: quem tem núcleo livre responde na hora, quem não tem deixa esperando. E um
+    // servidor cai no meio, então a conta dos núcleos é com uma máquina a menos.
+    kind: 'advanced',
+    id: 'embarque',
+    number: 2,
+    seed: 307,
+    duration: 24,
+    drain: 8,
+    traffic: {
+      [USERS]: [
+        // As consultas de sempre, espaçadas: é o que aquece o cache antes da rajada.
+        { kind: 'read', rate: [[0, 3]], keys: FLIGHTS },
+        { kind: 'read', rate: [[0, 0], [8, 0], [9, 12], [20, 12], [24, 4]], keys: FLIGHTS, burst: 10 },
+        { kind: 'write', rate: [[0, 1.5]] },
+      ],
+    },
+    events: [{ at: 14, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+    phases: [
+      { from: 0, to: 8, tone: 'calm' },
+      { from: 8, to: 14, tone: 'peak' },
+      { from: 14, to: 24, tone: 'chaos' },
+    ],
+    requirements: [
+      // A queda leva junto o que estava no servidor: com quatro deles, uns 3% dos pedidos.
+      { type: 'success', min: 0.95 },
+      { type: 'p95', max: 3000, kinds: ['read'] },
+      { type: 'budget', max: 2000 },
+    ],
+    inventory: { lb: 1, server: 4, cache: 1, db: 1 },
+    packets: {
+      read: { mb: 2, mem: 200 },
+      write: { mb: 2, mem: 200 },
+    },
+    weights: { time: 0.7, cost: 0.3 },
     preset: design([p('client', 1, 40, 300)], []),
   },
 ]

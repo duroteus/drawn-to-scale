@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { runTest } from '../engine/evaluate.ts'
-import type { Check, Verdict } from '../engine/types.ts'
+import type { Check, MachineId, Verdict } from '../engine/types.ts'
 import { ADVANCED } from './levels.ts'
 import type { AdvancedLevel } from './levels.ts'
 import { limitsOf, partPoints, pointsOf } from './points.ts'
-import { solve } from './solutions.ts'
+import { Draft, solve } from './solutions.ts'
 
 /** Uma prancha de mentira, só com o que a nota olha: os limites e os pesos. */
 function sheet(time: number, cost: number): AdvancedLevel {
@@ -104,4 +104,66 @@ describe('as pranchas do modo avançado', () => {
       expect(points.total).toBeCloseTo(points.time.points * level.weights.time + points.cost.points * level.weights.cost, 0)
     })
   }
+})
+
+/**
+ * A promessa do Portão de embarque: lá o tempo pesa mais, então economizar como no
+ * laboratório passa mas tira nota baixa, e pagar por núcleos rende até a rajada caber
+ * inteira. Se um rebalanceio quebrar isso, a prancha deixa de ensinar o que diz.
+ */
+describe('portão de embarque: pagar por velocidade rende, até um ponto', () => {
+  const level = ADVANCED.find((l) => l.id === 'embarque')!
+
+  /** Balanceador, `n` servidores iguais, cache (ou não) e o banco. */
+  function shape(n: number, server: MachineId, cache: boolean, database: MachineId) {
+    const d = new Draft(level)
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    const store = cache ? d.add('cache', 700, 40) : null
+    if (database !== 'G1') d.machine(db, database)
+    d.wire('client-1', lb)
+    for (let i = 0; i < n; i++) {
+      const s = d.add('server', 480, 100 + i * 120)
+      if (server !== 'G1') d.machine(s, server)
+      d.wire(lb, s).wire(s, db)
+      if (store) d.wire(s, store)
+    }
+    const { verdict } = runTest(d.design, level)
+    return { passed: verdict.passed, cost: verdict.cost, points: pointsOf(level, verdict)?.total ?? 0 }
+  }
+
+  const cheap = shape(4, 'G1', true, 'G1')
+  const reference = shape(3, 'G2', true, 'C2')
+  const best = shape(4, 'C2', true, 'C2')
+  const lavish = shape(4, 'C4', true, 'C2')
+
+  it('o mais barato passa, mas com nota bem menor', () => {
+    expect(cheap.passed).toBe(true)
+    expect(cheap.cost).toBeLessThan(reference.cost)
+    expect(cheap.points).toBeLessThan(reference.points - 10)
+  })
+
+  it('mais núcleos, em máquinas menores, batem a referência', () => {
+    expect(best.passed).toBe(true)
+    expect(best.points).toBeGreaterThan(reference.points + 3)
+  })
+
+  it('depois que a rajada cabe inteira, núcleo a mais só custa', () => {
+    expect(lavish.passed).toBe(true)
+    expect(lavish.cost).toBeGreaterThan(best.cost)
+    expect(lavish.points).toBeLessThan(best.points)
+  })
+
+  it('sem cache, as consultas caem todas no banco: mais caro e mais lento', () => {
+    const noCache = [shape(4, 'C2', false, 'C8'), shape(4, 'C2', false, 'C4'), shape(4, 'C2', false, 'C2')]
+    for (const r of noCache) expect(r.passed ? r.points : 0).toBeLessThan(reference.points)
+  })
+
+  it('um servidor só não sobrevive à queda', () => {
+    const d = new Draft(level)
+    const s = d.add('server', 480, 300)
+    const db = d.add('db', 920, 300)
+    d.machine(s, 'C8').machine(db, 'C2').wire('client-1', s).wire(s, db)
+    expect(runTest(d.design, level).verdict.passed).toBe(false)
+  })
 })

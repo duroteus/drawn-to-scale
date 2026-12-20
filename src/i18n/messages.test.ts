@@ -159,6 +159,9 @@ describe('os dois idiomas', () => {
         'sizes.2.letter',
         'cases.encurtador.estimates.storage.unit',
         'tiers.tutorial.name',
+        // "Check-in" é check-in nas duas.
+        'advanced.embarque.requests.write.one',
+        'advanced.embarque.requests.write.many',
       ].sort(),
     )
   })

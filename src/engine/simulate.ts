@@ -185,7 +185,8 @@ export function rateAt(points: [number, number][], s: number): number {
 /**
  * Gera os pedidos da prancha. Depende só da prancha (nunca do desenho), então todo
  * projeto enfrenta exatamente o mesmo tráfego. Os intervalos têm um pouco de
- * irregularidade, mas sem rajadas aleatórias: os limites ficam nítidos.
+ * irregularidade, mas sem rajadas aleatórias: os limites ficam nítidos. Rajada, só
+ * quando a prancha pede (`burst`), e sempre do mesmo tamanho.
  */
 export function arrivals(level: Level): Arrival[] {
   const rng = mulberry32(level.seed)
@@ -194,12 +195,14 @@ export function arrivals(level: Level): Arrival[] {
   for (const client of Object.keys(level.traffic).sort()) {
     for (const s of level.traffic[client]) {
       const pick = s.keys ? zipfSampler(s.keys.count, s.keys.skew) : null
+      // Em rajada, a conta é em lotes: cada lote solta `burst` pedidos no mesmo instante.
+      const burst = s.burst ?? 1
       let acc = 0
       let next = 0.3 + rng() * 0.7
       for (let t = 0; t < level.duration * 1000; t += step) {
-        acc += (rateAt(s.rate, t / 1000) * step) / 1000
+        acc += (rateAt(s.rate, t / 1000) * step) / 1000 / burst
         while (acc >= next) {
-          out.push({ t, client, kind: s.kind, key: pick ? pick(rng) : 0 })
+          for (let i = 0; i < burst; i++) out.push({ t, client, kind: s.kind, key: pick ? pick(rng) : 0 })
           next += 0.6 + rng() * 0.8
         }
       }

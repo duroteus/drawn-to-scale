@@ -161,6 +161,12 @@ function effect(ctx: CanvasRenderingContext2D, fx: Fx, age: number, design: Desi
 
 const scratch: Pt = { x: 0, y: 0 }
 
+/** Quantos pedidos de uma rajada vão em cada fileira, e a distância entre eles, em px da folha. */
+const PACK_COLS = 5
+const PACK_GAP = 9
+/** Quantos pedidos já foram desenhados em cada grupo (mesmo fio, mesmo sentido, mesmo instante), neste quadro. */
+const packs = new Map<number, number>()
+
 export function paintFrame(
   ctx: CanvasRenderingContext2D,
   t: number,
@@ -176,13 +182,22 @@ export function paintFrame(
   ctx.setTransform(dpr * fit.k, 0, 0, dpr * fit.k, dpr * fit.tx, dpr * fit.ty)
 
   const { hops, reqs } = run
+  packs.clear()
   for (let i = firstFrom(hops, t - run.maxHop); i < hops.length && hops[i].t0 <= t; i++) {
     const h = hops[i]
     if (h.t1 < t) continue
     const track = tracks[h.wire]
     if (!track) continue
     const f = (t - h.t0) / (h.t1 - h.t0)
-    pointOn(track, h.dir === 1 ? f : 1 - f, h.dir, LANE, scratch)
+    // Pedidos que saem juntos pelo mesmo fio (uma rajada) andam em grupo: o primeiro na
+    // frente, os outros atrás e ao lado, em vez de um escondendo o outro.
+    const key = h.t0 * 8192 + h.wire * 2 + (h.dir === 1 ? 1 : 0)
+    const slot = packs.get(key) ?? 0
+    packs.set(key, slot + 1)
+    const col = slot % PACK_COLS
+    const behind = (col * PACK_GAP) / track.total
+    const lane = LANE + ((slot - col) / PACK_COLS) * PACK_GAP
+    pointOn(track, h.dir === 1 ? f - behind : 1 - f + behind, h.dir, lane, scratch)
     // O usuário já desistiu deste pedido: ele segue viagem, mas ninguém espera mais por ele.
     const req = reqs[h.req]
     const abandoned = req !== undefined && req.reason === 'timeout' && t > req.t1
