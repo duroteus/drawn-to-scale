@@ -1,5 +1,5 @@
-import { addPiece, addWire, canAdd, resizePiece, setMachine } from '../engine/design.ts'
-import type { Design, Level, MachineId, PieceKind, Size } from '../engine/types.ts'
+import { addPiece, addWire, canAdd, resizePiece, setBalance, setMachine } from '../engine/design.ts'
+import type { Balance, Design, Level, MachineId, PieceKind, Size } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 
 /**
@@ -35,6 +35,15 @@ export class Draft {
     if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não usa o catálogo de máquinas`)
     const next = setMachine(this.design, id, machine)
     if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pra máquina ${machine}`)
+    this.design = next
+    return this
+  }
+
+  /** Modo avançado: escolhe o algoritmo do balanceador. */
+  balance(id: string, balance: Balance): this {
+    if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não tem escolha de algoritmo`)
+    const next = setBalance(this.design, id, balance)
+    if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pro algoritmo ${balance}`)
     this.design = next
     return this
   }
@@ -146,6 +155,41 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
       const s = d.add('server', 480, y)
       d.machine(s, 'G2').wire(lb, s).wire(s, db).wire(s, cache)
     }
+  },
+  matricula: (d) => {
+    // As três máquinas da prefeitura atrás do balanceador, em rodízio ponderado: de cada
+    // 12 pedidos, 8 vão pra grande e 2 pra cada pequena. O banco de 2 núcleos é folga:
+    // dá pra fazer melhor.
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    d.machine(db, 'C2').balance(lb, 'weighted').wire(USERS, lb)
+    for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
+  },
+  'ultimo-dia': (d) => {
+    // A conta: as declarações ocupam uns 3,3 núcleos, e as simulações quase nada. Cinco
+    // máquinas de 2 núcleos deixam 8 quando uma cai. O menos conexões é o que faz as
+    // pequenas funcionarem: no rodízio, este mesmo desenho reprova. Dá pra fazer melhor.
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    d.machine(db, 'C2').balance(lb, 'least').wire(USERS, lb)
+    for (const y of [20, 140, 260, 380, 480]) {
+      const s = d.add('server', 480, y)
+      d.machine(s, 'C2').wire(lb, s).wire(s, db)
+    }
+  },
+  deploy: (d) => {
+    // O balanceador já veio em menos conexões: volta pro rodízio, pra o servidor com
+    // defeito receber só a parte dele. Com seis servidores a parte é um sexto, e sobra
+    // núcleo pras buscas não esperarem atrás das compras. Dá pra fazer melhor: os
+    // servidores são da família geral, e a de computação custa menos.
+    const [lb] = d.ids('lb')
+    const db = d.add('db', 920, 300)
+    d.machine(db, 'C2').balance(lb, 'round')
+    for (const y of [0, 100, 200, 300, 400, 480]) {
+      const s = d.add('server', 480 + (y % 200 === 0 ? 0 : 140), y)
+      d.machine(s, 'G2').wire(lb, s).wire(s, db)
+    }
+    d.wire(USERS, lb)
   },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),

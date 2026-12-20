@@ -32,6 +32,14 @@ export type Size = 1 | 2 | 4
 export type MachineId = 'G1' | 'G2' | 'G4' | 'G8' | 'C2' | 'C4' | 'C8' | 'M2' | 'M4' | 'M8'
 
 /**
+ * Modo avançado: como o balanceador escolhe o servidor de cada pedido.
+ * - round: rodízio simples, um pedido pra cada servidor, em ordem.
+ * - weighted: rodízio ponderado, cada servidor recebe em proporção aos núcleos da máquina.
+ * - least: menos conexões, o pedido vai pro servidor com menos pedidos em andamento.
+ */
+export type Balance = 'round' | 'weighted' | 'least'
+
+/**
  * Modo avançado: quanto pesa um tipo de pedido. O tamanho decide quanto tempo de CPU
  * ele gasta em cada máquina; a memória é o que ele ocupa enquanto está dentro de uma.
  */
@@ -57,8 +65,15 @@ export interface PieceNode {
   size?: Size
   /** Modo avançado: a máquina do catálogo em que a peça roda. Ausente é a menor (G1). */
   machine?: MachineId
+  /**
+   * Modo avançado: como o balanceador distribui os pedidos. Ausente é o rodízio simples,
+   * que é como todo balanceador novo começa.
+   */
+  balance?: Balance
   /** Peça que já veio na prancha: pode mover, religar e trocar de tamanho, não pode remover. */
   fixed?: boolean
+  /** Peça que já veio na prancha numa máquina que não dá pra trocar (já está comprada). */
+  locked?: boolean
 }
 
 /** Ligação dirigida: `from` chama `to`, e a resposta volta pelo mesmo fio. */
@@ -95,9 +110,14 @@ export type CrashTarget = { id: string } | { kind: PieceKind; pick: 'busiest' | 
 export interface ScenarioEvent {
   /** Segundo em que acontece. */
   at: number
-  type: 'crash'
+  /**
+   * crash: a peça sai do ar, e os vizinhos percebem depois de um tempo.
+   * fault: a peça continua no ar, mas responde tudo com erro na hora (subiu uma versão
+   * com defeito). Como ela responde, quem chama não percebe que ela está ruim.
+   */
+  type: 'crash' | 'fault'
   target: CrashTarget
-  /** Volta ao ar depois de tantos segundos. Ausente: não volta durante o ensaio. */
+  /** Volta ao normal depois de tantos segundos. Ausente: não volta durante o ensaio. */
   recoverAfter?: number
 }
 
@@ -151,6 +171,7 @@ export type FailReason =
   | 'down' // a peça estava fora do ar
   | 'overload' // a peça estava lotada e recusou
   | 'memory' // modo avançado: a máquina ficou sem memória e recusou
+  | 'fault' // a peça está com defeito: respondeu com erro na hora
   | 'no-db' // servidor sem banco ligado
   | 'db-down' // servidor tem banco, mas nenhum respondendo
   | 'lb-empty' // balanceador sem servidores ligados
@@ -182,7 +203,7 @@ export interface Hop {
  */
 export type HopShape = 'req' | 'sub' | 'ok' | 'err' | 'miss' | 'aux'
 
-export type FxType = 'reject' | 'lost' | 'timeout' | 'crash' | 'recover'
+export type FxType = 'reject' | 'lost' | 'timeout' | 'crash' | 'recover' | 'fault'
 
 /** Efeito pontual numa peça (um X vermelho quando ela recusa um pedido, etc.). */
 export interface Fx {
@@ -200,6 +221,12 @@ export type SimEventBody =
   | { code: 'fail'; reason: FailReason; node: number }
   | { code: 'crash'; node: number }
   | { code: 'recover'; node: number }
+  /** A peça começou a responder tudo com erro (versão com defeito). */
+  | { code: 'fault'; node: number }
+  /** A peça com defeito voltou ao normal. */
+  | { code: 'fixed'; node: number }
+  /** O balanceador `node`, no menos conexões, está mandando pedidos a mais pra peça com defeito `to`. */
+  | { code: 'lured'; node: number; to: number }
   | { code: 'detected'; node: number; by: number[] }
   | { code: 'promoted'; node: number; from: number }
   | { code: 'cache-warm'; node: number }
@@ -247,6 +274,7 @@ export interface Frames {
   n: number
   busy: Uint16Array
   queue: Uint16Array
+  /** 0: fora do ar. 1: no ar. 2: no ar, mas com defeito (respondendo erro). */
   up: Uint8Array
   /** Cache/CDN: taxa de acerto acumulada (0..1, ou -1 sem consultas). Réplica: 1 se promovida. */
   aux: Float32Array

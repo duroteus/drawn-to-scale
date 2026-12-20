@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { PIECE, SHEET } from '../engine/design.ts'
-import { machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
+import { balanceOf, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
@@ -15,6 +15,8 @@ interface Live {
   busy: number
   waiting: number
   up: boolean
+  /** No ar, mas com a versão com defeito: respondendo erro. */
+  faulty: boolean
   aux: number
   /** Modo avançado: memória ocupada, em MB. */
   mem: number
@@ -27,7 +29,7 @@ function useLive(index: number): Live | null {
   if (!result || frame < 0) return null
   const { frames } = result
   const k = frame * frames.n + index
-  return { busy: frames.busy[k], waiting: frames.queue[k], up: frames.up[k] === 1, aux: frames.aux[k], mem: frames.mem[k] }
+  return { busy: frames.busy[k], waiting: frames.queue[k], up: frames.up[k] !== 0, faulty: frames.up[k] === 2, aux: frames.aux[k], mem: frames.mem[k] }
 }
 
 /**
@@ -50,6 +52,9 @@ function Status({ node, live, packets }: { node: PieceNode; live: Live; packets:
   const spec = specOf(node, packets)
   const t = useT()
   if (!live.up) return <span className="token__meta">{t.piece.down}</span>
+  if (live.faulty) return <span className="token__meta">{t.piece.faulty}</span>
+  // Modo avançado: o balanceador mostra o algoritmo que está valendo.
+  if (packets && node.kind === 'lb') return <span className="token__meta">{t.balance.short[balanceOf(node)]}</span>
   // Modo avançado: os núcleos ocupados e, ao lado, quanto da memória está tomada.
   if (packets && usesMachine(node.kind) && node.kind !== 'cache') {
     const memory = Math.min(100, Math.round((100 * live.mem) / memoryOf(machineOf(node))))
@@ -122,6 +127,9 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
       ? live.mem >= memoryOf(machine) * 0.95
       : Number.isFinite(spec.slots) && spec.queue > 0 && live.busy >= spec.slots && live.waiting >= spec.queue)
   const down = live !== null && !live.up
+  const faulty = live !== null && live.faulty
+  // Modo avançado: o algoritmo do balanceador vai escrito embaixo dele, no lugar do preço fixo.
+  const balance = packets && node.kind === 'lb' ? t.balance.short[balanceOf(node)] : null
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return
@@ -183,6 +191,7 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   if (drop) classes.push(`is-drop-${drop}`)
   if (full) classes.push('is-full')
   if (down) classes.push('is-down')
+  if (faulty) classes.push('is-faulty')
 
   return (
     <div
@@ -206,7 +215,7 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
         <Status node={node} live={live} packets={packets} />
       ) : (
         <span className="token__meta token__meta--static">
-          {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
+          {balance ?? (spec.cost ? t.format.money(spec.cost) : t.piece.customers)}
           {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
           {machine && <span className="token__size">{machine.id}</span>}
         </span>

@@ -85,6 +85,7 @@ const REASONS: Record<FailReason, true> = {
   down: true,
   overload: true,
   memory: true,
+  fault: true,
   'no-db': true,
   'db-down': true,
   'lb-empty': true,
@@ -106,6 +107,9 @@ const EVENTS: Record<SimEvent['code'], SimEvent[]> = {
   fail: reasons.flatMap((reason) => KIND_ORDER.map((_, node): SimEvent => ({ t: 1000, tone: 'bad', code: 'fail', reason, node }))),
   crash: [{ t: 10_000, tone: 'bad', code: 'crash', node: at('server') }],
   recover: [{ t: 12_000, tone: 'good', code: 'recover', node: at('server') }],
+  fault: [{ t: 12_000, tone: 'bad', code: 'fault', node: at('server') }],
+  fixed: [{ t: 18_000, tone: 'good', code: 'fixed', node: at('server') }],
+  lured: [{ t: 13_000, tone: 'warn', code: 'lured', node: at('lb'), to: at('server') }],
   detected: [
     { t: 11_000, tone: 'info', code: 'detected', node: at('server'), by: [at('lb')] },
     { t: 11_000, tone: 'info', code: 'detected', node: at('db'), by: [at('server'), at('worker')] },

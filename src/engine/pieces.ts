@@ -1,4 +1,4 @@
-import type { Level, MachineId, PieceKind, PieceNode, Size } from './types.ts'
+import type { Balance, Level, MachineId, PieceKind, PieceNode, Size } from './types.ts'
 
 /**
  * Números de cada peça. O mundo do jogo é em escala de brinquedo: poucos pedidos
@@ -185,6 +185,18 @@ export function machineOf(node: Pick<PieceNode, 'machine'>): Machine {
 /** Custo por mês de um tipo de peça numa máquina. */
 export function machineCost(kind: PieceKind, id: MachineId): number {
   return MACHINES[id].cost * (MANAGED[kind] ?? 1)
+}
+
+// ───────────── modo avançado: algoritmo do balanceador ─────────────
+
+/** Os algoritmos do balanceador, na ordem em que aparecem pro jogador. */
+export const BALANCES: readonly Balance[] = ['round', 'weighted', 'least']
+
+/** O de todo balanceador novo: o rodízio simples. */
+export const DEFAULT_BALANCE: Balance = 'round'
+
+export function balanceOf(node: Pick<PieceNode, 'balance'>): Balance {
+  return node.balance ?? DEFAULT_BALANCE
 }
 
 /** Memória de uma máquina, em MB. */

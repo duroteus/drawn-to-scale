@@ -137,9 +137,9 @@ describe('CPU', () => {
     })
   })
 
-  it('divide o movimento entre servidores na proporção dos núcleos', () => {
+  it('no rodízio ponderado, divide o movimento entre servidores na proporção dos núcleos', () => {
     const d = design(
-      [USERS, node('lb', 1), node('server', 1, 'G1'), node('server', 2, 'G4'), node('db', 1, 'G8')],
+      [USERS, { ...node('lb', 1), balance: 'weighted' }, node('server', 1, 'G1'), node('server', 2, 'G4'), node('db', 1, 'G8')],
       [['client-1', 'lb-1'], ['lb-1', 'server-1'], ['lb-1', 'server-2'], ['server-1', 'db-1'], ['server-2', 'db-1']],
     )
     const run = simulate(d, sheet('read', 10, { mb: 1, mem: 50 }))

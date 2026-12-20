@@ -1,6 +1,6 @@
 import type { WireRefusal } from '../engine/design.ts'
 import type { Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
-import type { Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
+import type { Balance, Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Medal } from '../game/medals.ts'
 import type { Scope } from '../game/scope.ts'
@@ -201,6 +201,8 @@ export interface Messages {
     back: string
     /** Marca na linha do tempo onde uma peça cai. */
     crash: string
+    /** Marca na linha do tempo onde uma peça recebe a versão com defeito. */
+    fault: string
     legend: string
     request: string
     reply: string
@@ -333,6 +335,8 @@ export interface Messages {
 
   piece: {
     down: string
+    /** No ar, mas respondendo erro. */
+    faulty: string
     load(busy: number, slots: number, waiting: number): string
     primary: string
     empty: string
@@ -413,6 +417,22 @@ export interface Messages {
       columns: { kind: string; size: string; memory: string }
       note: string
     }
+    /** Na peça que veio na prancha com a máquina comprada: por que não dá pra trocar. */
+    locked: string
+  }
+
+  /** Modo avançado: como o balanceador distribui os pedidos. */
+  balance: {
+    /** O título do seletor, no painel do balanceador. */
+    pick: string
+    names: Record<Balance, string>
+    /** O nome curto, que cabe embaixo da peça na folha. */
+    short: Record<Balance, string>
+    /** O que cada um faz, em uma frase. */
+    does: Record<Balance, string>
+    note: string
+    /** O título da seção na ficha técnica. */
+    sheet: string
   }
 
   /** Modo avançado: a nota de uma solução aprovada, com as duas partes que a formam. */

@@ -1,7 +1,7 @@
-import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, setBalance, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
-import type { Design, MachineId, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
+import type { Balance, Design, MachineId, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
 import { homeOf, presetOf, rearrange } from '../game/layout.ts'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
@@ -437,6 +437,15 @@ export function chooseMachine(id: string, machine: MachineId): void {
   if (s.mode !== 'edit' || !levelOf(s).packets) return
   const design = designOf(s)
   const next = setMachine(design, id, machine)
+  if (next !== design) commit(next)
+}
+
+/** Modo avançado: troca o algoritmo de um balanceador. Dá pra desfazer. */
+export function chooseBalance(id: string, balance: Balance): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || !levelOf(s).packets) return
+  const design = designOf(s)
+  const next = setBalance(design, id, balance)
   if (next !== design) commit(next)
 }
 

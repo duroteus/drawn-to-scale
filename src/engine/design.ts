@@ -1,5 +1,5 @@
-import { CAN_CALL, DEFAULT_MACHINE, MACHINES, SIZES, SPECS, canResize, machineOf, sizeOf, usesMachine } from './pieces.ts'
-import type { Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from './types.ts'
+import { BALANCES, CAN_CALL, DEFAULT_BALANCE, DEFAULT_MACHINE, MACHINES, SIZES, SPECS, balanceOf, canResize, machineOf, sizeOf, usesMachine } from './pieces.ts'
+import type { Balance, Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from './types.ts'
 
 /** Tamanho lógico da folha de desenho e das peças, em unidades do desenho. */
 export const SHEET = { w: 1100, h: 580, grid: 20 } as const
@@ -175,9 +175,18 @@ export function resizePiece(design: Design, id: string, size: Size): Design {
 /** Modo avançado: troca a máquina em que a peça roda. A menor (G1) não fica escrita. */
 export function setMachine(design: Design, id: string, machine: MachineId): Design {
   const node = design.nodes.find((n) => n.id === id)
-  if (!node || !usesMachine(node.kind) || !Object.hasOwn(MACHINES, machine) || machineOf(node).id === machine) return design
+  if (!node || node.locked || !usesMachine(node.kind) || !Object.hasOwn(MACHINES, machine) || machineOf(node).id === machine) return design
   const { machine: _old, ...rest } = node
   const next: PieceNode = machine === DEFAULT_MACHINE ? rest : { ...rest, machine }
+  return { nodes: design.nodes.map((n) => (n === node ? next : n)), wires: design.wires }
+}
+
+/** Modo avançado: troca o algoritmo do balanceador. O rodízio simples não fica escrito. */
+export function setBalance(design: Design, id: string, balance: Balance): Design {
+  const node = design.nodes.find((n) => n.id === id)
+  if (!node || node.kind !== 'lb' || !BALANCES.includes(balance) || balanceOf(node) === balance) return design
+  const { balance: _old, ...rest } = node
+  const next: PieceNode = balance === DEFAULT_BALANCE ? rest : { ...rest, balance }
   return { nodes: design.nodes.map((n) => (n === node ? next : n)), wires: design.wires }
 }
 
@@ -187,7 +196,7 @@ export function stepSize(size: Size, step: 1 | -1): Size | undefined {
 }
 
 /** O que um desenho guardado pode trazer em cada peça, incluindo o formato de antes dos idiomas. */
-type SavedNode = Partial<Omit<PieceNode, 'size' | 'machine'>> & { name?: unknown; size?: unknown; machine?: unknown }
+type SavedNode = Partial<Omit<PieceNode, 'size' | 'machine' | 'balance'>> & { name?: unknown; size?: unknown; machine?: unknown; balance?: unknown }
 
 /**
  * A máquina guardada de uma peça, se for válida pra ela nesta prancha. `null` quando não
@@ -197,6 +206,16 @@ function savedMachine(n: SavedNode, kind: PieceKind, level: Level): MachineId | 
   if (n.machine === undefined || n.machine === DEFAULT_MACHINE) return DEFAULT_MACHINE
   if (!level.packets || !usesMachine(kind) || typeof n.machine !== 'string' || !Object.hasOwn(MACHINES, n.machine)) return null
   return n.machine as MachineId
+}
+
+/**
+ * O algoritmo guardado de um balanceador, se for válido nesta prancha. `null` quando não
+ * é: algoritmo que não existe, em peça que não é balanceador, ou em prancha do modo básico.
+ */
+function savedBalance(n: SavedNode, kind: PieceKind, level: Level): Balance | null {
+  if (n.balance === undefined || n.balance === DEFAULT_BALANCE) return DEFAULT_BALANCE
+  if (!level.packets || kind !== 'lb' || !BALANCES.includes(n.balance as Balance)) return null
+  return n.balance as Balance
 }
 
 /** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
@@ -234,15 +253,20 @@ export function restore(saved: unknown, level: Level): Design {
     const tag = tagOf(n)
     const size = savedSize(n, n.kind, level)
     const machine = savedMachine(n, n.kind, level)
-    if (tag === null || size === null || machine === null) return preset
+    const balance = savedBalance(n, n.kind, level)
+    if (tag === null || size === null || machine === null || balance === null) return preset
     ids.add(n.id)
     const original = level.preset.nodes.find((p) => p.id === n.id)
     // Peça marcada como original tem que existir na prancha, e do mesmo tipo.
     if (n.fixed ? !original || original.kind !== n.kind : original) return preset
+    // Máquina que a prancha não deixa trocar tem que ser a mesma que veio nela.
+    if (original?.locked && machine !== machineOf(original).id) return preset
     const node: PieceNode = { id: n.id, kind: n.kind, tag: original ? original.tag : tag, ...clampToSheet(n.x, n.y) }
     if (size !== 1) node.size = size
     if (machine !== DEFAULT_MACHINE) node.machine = machine
+    if (balance !== DEFAULT_BALANCE) node.balance = balance
     if (original) node.fixed = true
+    if (original?.locked) node.locked = true
     nodes.push(node)
   }
   // Toda peça que veio na prancha tem que continuar lá.

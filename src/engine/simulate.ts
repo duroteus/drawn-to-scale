@@ -1,4 +1,4 @@
-import { SPEED, TIMING, cpuMs, hopMs, machineOf, memoryOf, sizeOf, specOf, usesMachine } from './pieces.ts'
+import { SPEED, TIMING, balanceOf, cpuMs, hopMs, machineOf, memoryOf, sizeOf, specOf, usesMachine } from './pieces.ts'
 import type { PieceSpec } from './pieces.ts'
 import { mulberry32, zipfSampler } from './rng.ts'
 import type {
@@ -32,7 +32,8 @@ import type {
  * - Peças com vagas (servidor, banco, cache) atendem `slots` pedidos por vez, seguram
  *   `queue` na espera e recusam o resto. Máquina maior tem mais das duas (`specOf`).
  * - Quem reveza entre vizinhos (balanceador, leituras) dá a cada um uma parte do
- *   movimento proporcional ao tamanho dele.
+ *   movimento proporcional ao tamanho dele. No modo avançado o balanceador segue o
+ *   algoritmo que o jogador escolheu (`Balance`).
  * - O servidor fica com a vaga presa enquanto espera o banco: banco lento trava servidor.
  * - Quando uma peça cai, os vizinhos levam `TIMING.detect` pra perceber.
  */
@@ -46,6 +47,8 @@ const noop = () => {}
 interface Out {
   to: Rt
   wire: number
+  /** Balanceador: quantos pedidos mandados por este fio ainda não voltaram. */
+  open: number
 }
 
 /** Uma chamada em andamento: quem pediu espera `cb`. */
@@ -82,6 +85,10 @@ interface Rt {
   up: boolean
   /** O que os vizinhos enxergam (atrasado em relação a `up`). */
   visibleUp: boolean
+  /** No ar, mas com defeito: responde tudo com erro na hora. Os vizinhos não percebem. */
+  faulty: boolean
+  /** Balanceador no menos conexões: quantos pedidos já mandou pra um servidor com defeito. */
+  lured: number
   epoch: number
   busy: number
   /** Modo avançado: memória ocupada e memória total, em MB (sem limite no modo básico). */
@@ -247,6 +254,8 @@ export function simulate(design: Design, level: Level): SimRun {
     inn: [],
     up: true,
     visibleUp: true,
+    faulty: false,
+    lured: 0,
     epoch: 0,
     busy: 0,
     mem: 0,
@@ -269,7 +278,7 @@ export function simulate(design: Design, level: Level): SimRun {
     const a = byId.get(w.from)
     const b = byId.get(w.to)
     if (!a || !b || a === b) return
-    a.out.push({ to: b, wire })
+    a.out.push({ to: b, wire, open: 0 })
     b.inn.push(a)
   })
   for (const r of rts) r.linked = r.kind === 'replica' && r.inn.some((p) => p.kind === 'db')
@@ -331,6 +340,12 @@ export function simulate(design: Design, level: Level): SimRun {
       return refuse(ctx, 'down', 'lost')
     }
     node.stats.received++
+    if (node.faulty) {
+      // Versão com defeito: devolve erro na hora, sem nem tentar atender.
+      node.stats.rejected++
+      fx.push({ t: ag.now, node: node.i, type: 'reject' })
+      return reply(ctx, { ok: false, reason: 'fault', at: node.i })
+    }
     switch (node.kind) {
       case 'lb':
         return lbRecv(node, ctx)
@@ -601,14 +616,45 @@ export function simulate(design: Design, level: Level): SimRun {
     const alive = servers.filter((o) => o.to.visibleUp)
     if (!alive.length) return refuse(ctx, servers.length ? 'lb-no-healthy' : 'lb-empty')
     node.active.add(ctx)
-    const order = rotation(alive)
-    const o = order[node.rr++ % order.length]
+    const o = choose(node, alive)
+    o.open++
+    // Quem erra na hora fica com poucos pedidos em andamento, e o menos conexões lê isso como folga.
+    if (o.to.faulty && packets && balanceOf(node.node) === 'least' && ++node.lured === 5) {
+      emit('warn', { code: 'lured', node: node.i, to: o.to.i })
+    }
     call(node, o, 'req', ctx.req, (r) => {
+      o.open--
       if (ctx.dead) return
       node.active.delete(ctx)
       node.stats.done++
       reply(ctx, r)
     })
+  }
+
+  /**
+   * Qual servidor recebe o próximo pedido. No modo básico é sempre o rodízio ponderado
+   * pelo tamanho da máquina. No avançado vale o algoritmo escolhido no balanceador.
+   */
+  function choose(node: Rt, alive: Out[]): Out {
+    const how = packets ? balanceOf(node.node) : 'weighted'
+    if (how === 'least') {
+      // Menos conexões: o servidor com menos pedidos deste balanceador em andamento. No
+      // empate vai o seguinte ao último escolhido, pra não cair sempre no mesmo.
+      const start = node.rr % alive.length
+      let best = alive[start]
+      let at = start
+      for (let k = 1; k < alive.length; k++) {
+        const i = (start + k) % alive.length
+        if (alive[i].open < best.open) {
+          best = alive[i]
+          at = i
+        }
+      }
+      node.rr = at + 1
+      return best
+    }
+    const order = how === 'round' ? alive : rotation(alive)
+    return order[node.rr++ % order.length]
   }
 
   // ───────────── fila e workers ─────────────
@@ -759,6 +805,21 @@ export function simulate(design: Design, level: Level): SimRun {
     if (node.kind === 'worker') for (const p of node.inn) if (p.kind === 'queue') pump(p)
   }
 
+  /** Sobe uma versão com defeito: a peça segue no ar, respondendo erro. Ninguém é avisado. */
+  function fault(node: Rt): void {
+    if (!node.up || node.faulty) return
+    node.faulty = true
+    fx.push({ t: ag.now, node: node.i, type: 'fault' })
+    emit('bad', { code: 'fault', node: node.i })
+  }
+
+  function mend(node: Rt): void {
+    if (!node.faulty) return
+    node.faulty = false
+    fx.push({ t: ag.now, node: node.i, type: 'recover' })
+    emit('good', { code: 'fixed', node: node.i })
+  }
+
   function resolve(target: CrashTarget): Rt | undefined {
     if ('id' in target) return byId.get(target.id)
     const c = rts.filter((r) => r.kind === target.kind && r.up)
@@ -818,7 +879,7 @@ export function simulate(design: Design, level: Level): SimRun {
       const k = f * n + r.i
       frames.busy[k] = r.busy
       frames.queue[k] = r.kind === 'queue' ? r.msgs.length : r.waiting.length
-      frames.up[k] = r.up ? 1 : 0
+      frames.up[k] = r.up ? (r.faulty ? 2 : 1) : 0
       frames.mem[k] = Math.min(65535, Math.round(r.mem))
       const looked = r.stats.hits + r.stats.misses
       frames.aux[k] = r.kind === 'replica' ? (r.promoted ? 1 : 0) : looked ? r.stats.hits / looked : -1
@@ -834,6 +895,11 @@ export function simulate(design: Design, level: Level): SimRun {
     ag.at(ev.at * 1000, () => {
       const target = resolve(ev.target)
       if (!target) return
+      if (ev.type === 'fault') {
+        fault(target)
+        if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1000, () => mend(target))
+        return
+      }
       crash(target)
       if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1000, () => recover(target))
     })

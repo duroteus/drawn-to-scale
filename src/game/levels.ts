@@ -1,4 +1,4 @@
-import type { Design, Level, PieceKind, PieceNode, Size, Wire } from '../engine/types.ts'
+import type { Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from '../engine/types.ts'
 
 /**
  * As pranchas do jogo. Cada uma é só dado: o que já vem desenhado, o tráfego do
@@ -38,7 +38,7 @@ export const STAGE_IDS = ['encurtador-1', 'encurtador-2', 'encurtador-3'] as con
  * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
  * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
  */
-export const ADVANCED_IDS = ['laboratorio', 'embarque'] as const
+export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy'] as const
 
 export type AdvancedId = (typeof ADVANCED_IDS)[number]
 
@@ -90,6 +90,11 @@ export type GameLevel = ProjectLevel | CaseStage | AdvancedLevel
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
 function p(kind: PieceKind, n: number, x: number, y: number, tag = '', size: Size = 1): PieceNode {
   return { id: `${kind}-${n}`, kind, tag, x, y, fixed: true, ...(size > 1 ? { size } : {}) }
+}
+
+/** Servidor que já vem na prancha numa máquina comprada: não dá pra trocar nem remover. */
+function owned(n: number, x: number, y: number, tag: string, machine: MachineId): PieceNode {
+  return { ...p('server', n, x, y, tag), machine, locked: true }
 }
 
 function w(from: string, to: string): Wire {
@@ -591,6 +596,119 @@ export const ADVANCED: AdvancedLevel[] = [
     },
     weights: { time: 0.7, cost: 0.3 },
     preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Dia de matrícula: as máquinas são as que a prefeitura já tem, uma grande e duas
+    // pequenas, e não dá pra trocar. O rodízio simples manda um terço pra cada uma: as
+    // pequenas afogam e a grande sobra. O ponderado divide pelos núcleos. O menos conexões
+    // não sabe o tamanho de ninguém, e sozinho também não dá conta. Comprar mais um
+    // servidor salva qualquer um dos dois, só que custa.
+    kind: 'advanced',
+    id: 'matricula',
+    number: 3,
+    seed: 501,
+    duration: 24,
+    drain: 8,
+    traffic: {
+      [USERS]: [
+        { kind: 'static', rate: [[0, 5.2], [6, 5.2], [9, 13], [24, 13]] },
+        { kind: 'write', rate: [[0, 0.8], [6, 0.8], [9, 2], [24, 2]] },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 24, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99 },
+      { type: 'p95', max: 2500 },
+      { type: 'budget', max: 1500 },
+    ],
+    inventory: { lb: 1, server: 2, db: 1 },
+    packets: {
+      static: { mb: 6, mem: 150 },
+      write: { mb: 1, mem: 100 },
+    },
+    weights: { time: 0.4, cost: 0.6 },
+    preset: design([p('client', 1, 40, 300), owned(1, 480, 60, 'A', 'C8'), owned(2, 480, 240, 'B', 'C2'), owned(3, 480, 420, 'C', 'C2')], []),
+  },
+  {
+    // Último dia: simulações leves misturadas com declarações pesadas, que o servidor
+    // confere ali mesmo (mais de 2 s de núcleo). O rodízio empilha declarações num servidor
+    // enquanto o vizinho está livre, e a simulação que cai ali espera. O menos conexões
+    // desvia. Um servidor cai no meio: sem isso, uma máquina grande sozinha ganhava de
+    // qualquer balanceador. Com a queda, a folga em máquinas pequenas sai mais barata, e é
+    // o menos conexões que faz as pequenas funcionarem.
+    kind: 'advanced',
+    id: 'ultimo-dia',
+    number: 4,
+    seed: 412,
+    duration: 24,
+    drain: 8,
+    traffic: {
+      [USERS]: [
+        { kind: 'static', rate: [[0, 4], [6, 4], [10, 8], [24, 8]] },
+        { kind: 'job', rate: [[0, 0.75], [6, 0.75], [10, 1.5], [24, 1.5]] },
+      ],
+    },
+    events: [{ at: 12, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 12, tone: 'peak' },
+      { from: 12, to: 24, tone: 'chaos' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.95 },
+      { type: 'p95', max: 1500, kinds: ['static'] },
+      { type: 'budget', max: 1000 },
+    ],
+    inventory: { lb: 1, server: 6, db: 1 },
+    packets: {
+      static: { mb: 0.5, mem: 80 },
+      job: { mb: 2, mem: 400 },
+    },
+    weights: { time: 0.5, cost: 0.5 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Deploy de sexta: o ponto fraco do menos conexões. Um servidor recebe uma versão com
+    // defeito e passa 8 s devolvendo erro na hora. Como nunca acumula pedidos, parece o
+    // mais livre, e o menos conexões manda bem mais que a parte dele pra lá. O rodízio dá
+    // a cada servidor a mesma fatia: o estrago fica do tamanho de um servidor, e com mais
+    // servidores a fatia diminui. A prancha já vem com o menos conexões escolhido.
+    kind: 'advanced',
+    id: 'deploy',
+    number: 5,
+    seed: 618,
+    duration: 24,
+    drain: 8,
+    traffic: {
+      [USERS]: [
+        { kind: 'static', rate: [[0, 1.5], [6, 1.5], [10, 3], [24, 3]] },
+        { kind: 'job', rate: [[0, 1.5], [6, 1.5], [10, 3], [24, 3]] },
+      ],
+    },
+    events: [{ at: 10, type: 'fault', target: { kind: 'server', pick: 'busiest' }, recoverAfter: 8 }],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 10, tone: 'peak' },
+      { from: 10, to: 18, tone: 'chaos' },
+      { from: 18, to: 24, tone: 'peak' },
+    ],
+    requirements: [
+      // Com 5 servidores no rodízio, um quinto dos pedidos do trecho com defeito dá erro: uns 8% do total.
+      { type: 'success', min: 0.91 },
+      { type: 'p95', max: 2000, kinds: ['static'] },
+      { type: 'budget', max: 1500 },
+    ],
+    inventory: { server: 6, db: 1 },
+    packets: {
+      static: { mb: 0.5, mem: 80 },
+      job: { mb: 2, mem: 400 },
+    },
+    weights: { time: 0.5, cost: 0.5 },
+    preset: design([p('client', 1, 40, 300), { ...p('lb', 1, 260, 300), balance: 'least' }], []),
   },
 ]
 

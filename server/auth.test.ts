@@ -65,7 +65,9 @@ describe('a assinatura da sessão', () => {
     const [body, sig] = good.split('.')
     const other = Buffer.from(JSON.stringify({ sub: 'gh:2', exp })).toString('base64url')
     expect(unseal(`${other}.${sig}`, key)).toBeNull()
-    expect(unseal(`${body}.${sig.slice(0, -2)}AA`, key)).toBeNull()
+    // Troca um caractere por outro diferente. Pôr um valor fixo no lugar podia coincidir com o original.
+    const flipped = `${sig[0] === 'A' ? 'B' : 'A'}${sig.slice(1)}`
+    expect(unseal(`${body}.${flipped}`, key)).toBeNull()
     expect(unseal(good, Buffer.from('outra-chave'))).toBeNull()
     expect(unseal(seal({ sub: 'gh:1', exp: exp - 120 }, key), key)).toBeNull()
     for (const junk of [undefined, '', 'a', 'a.b.c', `${body}.`, '.x']) expect(unseal(junk, key), String(junk)).toBeNull()

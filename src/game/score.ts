@@ -61,9 +61,9 @@ export interface Score {
   points: number | null
 }
 
-/** As peças (com tamanho ou máquina) e as ligações, em ordem estável. Mover peça não muda a solução. */
+/** As peças (com tamanho, máquina ou algoritmo) e as ligações, em ordem estável. Mover peça não muda a solução. */
 export function fingerprint(design: Design): string {
-  const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ''}`).sort()
+  const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ''}${n.balance ? `:${n.balance}` : ''}`).sort()
   const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort()
   return `${nodes.join(',')}|${wires.join(',')}`
 }

@@ -90,7 +90,7 @@ function Timeline() {
         </svg>
         {level.events.map((ev, i) => (
           <span key={i} className="timeline__crash" style={{ left: at(ev.at) }}>
-            <span>{t.bench.crash}</span>
+            <span>{ev.type === 'fault' ? t.bench.fault : t.bench.crash}</span>
           </span>
         ))}
         {result &&

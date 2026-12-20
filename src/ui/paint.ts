@@ -139,12 +139,12 @@ function effect(ctx: CanvasRenderingContext2D, fx: Fx, age: number, design: Desi
   if (!node) return
   const fade = 1 - age
   const c = center(node)
-  if (fx.type === 'crash' || fx.type === 'recover') {
+  if (fx.type === 'crash' || fx.type === 'recover' || fx.type === 'fault') {
     // Um anel que se abre a partir da miniatura.
     ctx.globalAlpha = fade
     ctx.beginPath()
     ctx.ellipse(c.x, c.y, 40 + age * 46, 34 + age * 40, 0, 0, Math.PI * 2)
-    ctx.strokeStyle = fx.type === 'crash' ? pal.pencil : pal.ok
+    ctx.strokeStyle = fx.type === 'recover' ? pal.ok : pal.pencil
     ctx.lineWidth = 3
     ctx.stroke()
     ctx.globalAlpha = 1

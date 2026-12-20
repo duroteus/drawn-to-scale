@@ -16,6 +16,14 @@ function p(kind, n, x, y, tag = "", size = 1) {
 		...size > 1 ? { size } : {}
 	};
 }
+/** Servidor que já vem na prancha numa máquina comprada: não dá pra trocar nem remover. */
+function owned(n, x, y, tag, machine) {
+	return {
+		...p("server", n, x, y, tag),
+		machine,
+		locked: true
+	};
+}
 function w(from, to) {
 	return {
 		id: `${from}>${to}`,
@@ -726,175 +734,430 @@ var CASES = { encurtador: [
 		]
 	}
 ] };
-var ADVANCED = [{
-	kind: "advanced",
-	id: "laboratorio",
-	number: 1,
-	seed: 225,
-	duration: 24,
-	drain: 12,
-	traffic: { [USERS$1]: [{
-		kind: "read",
-		rate: [
-			[0, 3],
-			[6, 3],
-			[10, 6],
-			[24, 6]
-		]
-	}, {
-		kind: "job",
-		rate: [
-			[0, .5],
-			[6, .5],
-			[10, 1.5],
-			[24, 1.5]
-		],
-		burst: 4
-	}] },
-	events: [],
-	phases: [{
-		from: 0,
-		to: 6,
-		tone: "calm"
-	}, {
-		from: 6,
-		to: 24,
-		tone: "peak"
-	}],
-	requirements: [
-		{
-			type: "success",
-			min: .99
-		},
-		{
-			type: "jobs",
-			min: .95
-		},
-		{
-			type: "p95",
-			max: 3e3,
-			kinds: ["read"]
-		},
-		{
-			type: "budget",
-			max: 1e3
-		}
-	],
-	inventory: {
-		lb: 1,
-		server: 3,
-		cache: 1,
-		db: 1,
-		queue: 1,
-		worker: 3
-	},
-	packets: {
-		read: {
-			mb: .5,
-			mem: 80
-		},
-		job: {
-			mb: 4,
-			mem: 600
-		}
-	},
-	weights: {
-		time: .3,
-		cost: .7
-	},
-	preset: design([p("client", 1, 40, 300)], [])
-}, {
-	kind: "advanced",
-	id: "embarque",
-	number: 2,
-	seed: 307,
-	duration: 24,
-	drain: 8,
-	traffic: { [USERS$1]: [
-		{
-			kind: "read",
-			rate: [[0, 3]],
-			keys: FLIGHTS
-		},
-		{
+var ADVANCED = [
+	{
+		kind: "advanced",
+		id: "laboratorio",
+		number: 1,
+		seed: 225,
+		duration: 24,
+		drain: 12,
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [
-				[0, 0],
-				[8, 0],
-				[9, 12],
-				[20, 12],
-				[24, 4]
+				[0, 3],
+				[6, 3],
+				[10, 6],
+				[24, 6]
+			]
+		}, {
+			kind: "job",
+			rate: [
+				[0, .5],
+				[6, .5],
+				[10, 1.5],
+				[24, 1.5]
 			],
-			keys: FLIGHTS,
-			burst: 10
-		},
-		{
-			kind: "write",
-			rate: [[0, 1.5]]
-		}
-	] },
-	events: [{
-		at: 14,
-		type: "crash",
-		target: {
-			kind: "server",
-			pick: "busiest"
-		}
-	}],
-	phases: [
-		{
+			burst: 4
+		}] },
+		events: [],
+		phases: [{
 			from: 0,
-			to: 8,
+			to: 6,
 			tone: "calm"
-		},
-		{
-			from: 8,
-			to: 14,
-			tone: "peak"
-		},
-		{
-			from: 14,
+		}, {
+			from: 6,
 			to: 24,
-			tone: "chaos"
-		}
-	],
-	requirements: [
-		{
-			type: "success",
-			min: .95
+			tone: "peak"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .99
+			},
+			{
+				type: "jobs",
+				min: .95
+			},
+			{
+				type: "p95",
+				max: 3e3,
+				kinds: ["read"]
+			},
+			{
+				type: "budget",
+				max: 1e3
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 3,
+			cache: 1,
+			db: 1,
+			queue: 1,
+			worker: 3
 		},
-		{
-			type: "p95",
-			max: 3e3,
-			kinds: ["read"]
+		packets: {
+			read: {
+				mb: .5,
+				mem: 80
+			},
+			job: {
+				mb: 4,
+				mem: 600
+			}
 		},
-		{
-			type: "budget",
-			max: 2e3
-		}
-	],
-	inventory: {
-		lb: 1,
-		server: 4,
-		cache: 1,
-		db: 1
-	},
-	packets: {
-		read: {
-			mb: 2,
-			mem: 200
+		weights: {
+			time: .3,
+			cost: .7
 		},
-		write: {
-			mb: 2,
-			mem: 200
-		}
+		preset: design([p("client", 1, 40, 300)], [])
 	},
-	weights: {
-		time: .7,
-		cost: .3
+	{
+		kind: "advanced",
+		id: "embarque",
+		number: 2,
+		seed: 307,
+		duration: 24,
+		drain: 8,
+		traffic: { [USERS$1]: [
+			{
+				kind: "read",
+				rate: [[0, 3]],
+				keys: FLIGHTS
+			},
+			{
+				kind: "read",
+				rate: [
+					[0, 0],
+					[8, 0],
+					[9, 12],
+					[20, 12],
+					[24, 4]
+				],
+				keys: FLIGHTS,
+				burst: 10
+			},
+			{
+				kind: "write",
+				rate: [[0, 1.5]]
+			}
+		] },
+		events: [{
+			at: 14,
+			type: "crash",
+			target: {
+				kind: "server",
+				pick: "busiest"
+			}
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 8,
+				tone: "calm"
+			},
+			{
+				from: 8,
+				to: 14,
+				tone: "peak"
+			},
+			{
+				from: 14,
+				to: 24,
+				tone: "chaos"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .95
+			},
+			{
+				type: "p95",
+				max: 3e3,
+				kinds: ["read"]
+			},
+			{
+				type: "budget",
+				max: 2e3
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 4,
+			cache: 1,
+			db: 1
+		},
+		packets: {
+			read: {
+				mb: 2,
+				mem: 200
+			},
+			write: {
+				mb: 2,
+				mem: 200
+			}
+		},
+		weights: {
+			time: .7,
+			cost: .3
+		},
+		preset: design([p("client", 1, 40, 300)], [])
 	},
-	preset: design([p("client", 1, 40, 300)], [])
-}];
+	{
+		kind: "advanced",
+		id: "matricula",
+		number: 3,
+		seed: 501,
+		duration: 24,
+		drain: 8,
+		traffic: { [USERS$1]: [{
+			kind: "static",
+			rate: [
+				[0, 5.2],
+				[6, 5.2],
+				[9, 13],
+				[24, 13]
+			]
+		}, {
+			kind: "write",
+			rate: [
+				[0, .8],
+				[6, .8],
+				[9, 2],
+				[24, 2]
+			]
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 6,
+			tone: "calm"
+		}, {
+			from: 6,
+			to: 24,
+			tone: "peak"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .99
+			},
+			{
+				type: "p95",
+				max: 2500
+			},
+			{
+				type: "budget",
+				max: 1500
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 2,
+			db: 1
+		},
+		packets: {
+			static: {
+				mb: 6,
+				mem: 150
+			},
+			write: {
+				mb: 1,
+				mem: 100
+			}
+		},
+		weights: {
+			time: .4,
+			cost: .6
+		},
+		preset: design([
+			p("client", 1, 40, 300),
+			owned(1, 480, 60, "A", "C8"),
+			owned(2, 480, 240, "B", "C2"),
+			owned(3, 480, 420, "C", "C2")
+		], [])
+	},
+	{
+		kind: "advanced",
+		id: "ultimo-dia",
+		number: 4,
+		seed: 412,
+		duration: 24,
+		drain: 8,
+		traffic: { [USERS$1]: [{
+			kind: "static",
+			rate: [
+				[0, 4],
+				[6, 4],
+				[10, 8],
+				[24, 8]
+			]
+		}, {
+			kind: "job",
+			rate: [
+				[0, .75],
+				[6, .75],
+				[10, 1.5],
+				[24, 1.5]
+			]
+		}] },
+		events: [{
+			at: 12,
+			type: "crash",
+			target: {
+				kind: "server",
+				pick: "busiest"
+			}
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			},
+			{
+				from: 6,
+				to: 12,
+				tone: "peak"
+			},
+			{
+				from: 12,
+				to: 24,
+				tone: "chaos"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .95
+			},
+			{
+				type: "p95",
+				max: 1500,
+				kinds: ["static"]
+			},
+			{
+				type: "budget",
+				max: 1e3
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 6,
+			db: 1
+		},
+		packets: {
+			static: {
+				mb: .5,
+				mem: 80
+			},
+			job: {
+				mb: 2,
+				mem: 400
+			}
+		},
+		weights: {
+			time: .5,
+			cost: .5
+		},
+		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		kind: "advanced",
+		id: "deploy",
+		number: 5,
+		seed: 618,
+		duration: 24,
+		drain: 8,
+		traffic: { [USERS$1]: [{
+			kind: "static",
+			rate: [
+				[0, 1.5],
+				[6, 1.5],
+				[10, 3],
+				[24, 3]
+			]
+		}, {
+			kind: "job",
+			rate: [
+				[0, 1.5],
+				[6, 1.5],
+				[10, 3],
+				[24, 3]
+			]
+		}] },
+		events: [{
+			at: 10,
+			type: "fault",
+			target: {
+				kind: "server",
+				pick: "busiest"
+			},
+			recoverAfter: 8
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			},
+			{
+				from: 6,
+				to: 10,
+				tone: "peak"
+			},
+			{
+				from: 10,
+				to: 18,
+				tone: "chaos"
+			},
+			{
+				from: 18,
+				to: 24,
+				tone: "peak"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .91
+			},
+			{
+				type: "p95",
+				max: 2e3,
+				kinds: ["static"]
+			},
+			{
+				type: "budget",
+				max: 1500
+			}
+		],
+		inventory: {
+			server: 6,
+			db: 1
+		},
+		packets: {
+			static: {
+				mb: .5,
+				mem: 80
+			},
+			job: {
+				mb: 2,
+				mem: 400
+			}
+		},
+		weights: {
+			time: .5,
+			cost: .5
+		},
+		preset: design([p("client", 1, 40, 300), {
+			...p("lb", 1, 260, 300),
+			balance: "least"
+		}], [])
+	}
+];
 /** Toda folha que se joga: as pranchas, as etapas de entrevista e as pranchas avançadas. */
 var SHEETS = [
 	...LEVELS,
@@ -1125,6 +1388,17 @@ function machineOf(node) {
 function machineCost(kind, id) {
 	return MACHINES[id].cost * (MANAGED[kind] ?? 1);
 }
+/** Os algoritmos do balanceador, na ordem em que aparecem pro jogador. */
+var BALANCES = [
+	"round",
+	"weighted",
+	"least"
+];
+/** O de todo balanceador novo: o rodízio simples. */
+var DEFAULT_BALANCE = "round";
+function balanceOf(node) {
+	return node.balance ?? "round";
+}
 /** Memória de uma máquina, em MB. */
 function memoryOf(m) {
 	return m.gb * 1e3;
@@ -1321,11 +1595,25 @@ function resizePiece(design, id, size) {
 /** Modo avançado: troca a máquina em que a peça roda. A menor (G1) não fica escrita. */
 function setMachine(design, id, machine) {
 	const node = design.nodes.find((n) => n.id === id);
-	if (!node || !usesMachine(node.kind) || !Object.hasOwn(MACHINES, machine) || machineOf(node).id === machine) return design;
+	if (!node || node.locked || !usesMachine(node.kind) || !Object.hasOwn(MACHINES, machine) || machineOf(node).id === machine) return design;
 	const { machine: _old, ...rest } = node;
 	const next = machine === "G1" ? rest : {
 		...rest,
 		machine
+	};
+	return {
+		nodes: design.nodes.map((n) => n === node ? next : n),
+		wires: design.wires
+	};
+}
+/** Modo avançado: troca o algoritmo do balanceador. O rodízio simples não fica escrito. */
+function setBalance(design, id, balance) {
+	const node = design.nodes.find((n) => n.id === id);
+	if (!node || node.kind !== "lb" || !BALANCES.includes(balance) || balanceOf(node) === balance) return design;
+	const { balance: _old, ...rest } = node;
+	const next = balance === "round" ? rest : {
+		...rest,
+		balance
 	};
 	return {
 		nodes: design.nodes.map((n) => n === node ? next : n),
@@ -1340,6 +1628,15 @@ function savedMachine(n, kind, level) {
 	if (n.machine === void 0 || n.machine === "G1") return "G1";
 	if (!level.packets || !usesMachine(kind) || typeof n.machine !== "string" || !Object.hasOwn(MACHINES, n.machine)) return null;
 	return n.machine;
+}
+/**
+* O algoritmo guardado de um balanceador, se for válido nesta prancha. `null` quando não
+* é: algoritmo que não existe, em peça que não é balanceador, ou em prancha do modo básico.
+*/
+function savedBalance(n, kind, level) {
+	if (n.balance === void 0 || n.balance === "round") return DEFAULT_BALANCE;
+	if (!level.packets || kind !== "lb" || !BALANCES.includes(n.balance)) return null;
+	return n.balance;
 }
 /** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
 function savedSize(n, kind, level) {
@@ -1373,10 +1670,12 @@ function restore(saved, level) {
 		const tag = tagOf(n);
 		const size = savedSize(n, n.kind, level);
 		const machine = savedMachine(n, n.kind, level);
-		if (tag === null || size === null || machine === null) return preset;
+		const balance = savedBalance(n, n.kind, level);
+		if (tag === null || size === null || machine === null || balance === null) return preset;
 		ids.add(n.id);
 		const original = level.preset.nodes.find((p) => p.id === n.id);
 		if (n.fixed ? !original || original.kind !== n.kind : original) return preset;
+		if (original?.locked && machine !== machineOf(original).id) return preset;
 		const node = {
 			id: n.id,
 			kind: n.kind,
@@ -1385,7 +1684,9 @@ function restore(saved, level) {
 		};
 		if (size !== 1) node.size = size;
 		if (machine !== "G1") node.machine = machine;
+		if (balance !== "round") node.balance = balance;
 		if (original) node.fixed = true;
+		if (original?.locked) node.locked = true;
 		nodes.push(node);
 	}
 	if (level.preset.nodes.some((p) => !ids.has(p.id))) return preset;
@@ -1576,6 +1877,8 @@ function simulate(design, level) {
 		inn: [],
 		up: true,
 		visibleUp: true,
+		faulty: false,
+		lured: 0,
 		epoch: 0,
 		busy: 0,
 		mem: 0,
@@ -1599,7 +1902,8 @@ function simulate(design, level) {
 		if (!a || !b || a === b) return;
 		a.out.push({
 			to: b,
-			wire
+			wire,
+			open: 0
 		});
 		b.inn.push(a);
 	});
@@ -1701,6 +2005,19 @@ function simulate(design, level) {
 			return refuse(ctx, "down", "lost");
 		}
 		node.stats.received++;
+		if (node.faulty) {
+			node.stats.rejected++;
+			fx.push({
+				t: ag.now,
+				node: node.i,
+				type: "reject"
+			});
+			return reply(ctx, {
+				ok: false,
+				reason: "fault",
+				at: node.i
+			});
+		}
 		switch (node.kind) {
 			case "lb": return lbRecv(node, ctx);
 			case "cdn": return cdnRecv(node, ctx);
@@ -1935,13 +2252,43 @@ function simulate(design, level) {
 		const alive = servers.filter((o) => o.to.visibleUp);
 		if (!alive.length) return refuse(ctx, servers.length ? "lb-no-healthy" : "lb-empty");
 		node.active.add(ctx);
-		const order = rotation(alive);
-		call(node, order[node.rr++ % order.length], "req", ctx.req, (r) => {
+		const o = choose(node, alive);
+		o.open++;
+		if (o.to.faulty && packets && balanceOf(node.node) === "least" && ++node.lured === 5) emit("warn", {
+			code: "lured",
+			node: node.i,
+			to: o.to.i
+		});
+		call(node, o, "req", ctx.req, (r) => {
+			o.open--;
 			if (ctx.dead) return;
 			node.active.delete(ctx);
 			node.stats.done++;
 			reply(ctx, r);
 		});
+	}
+	/**
+	* Qual servidor recebe o próximo pedido. No modo básico é sempre o rodízio ponderado
+	* pelo tamanho da máquina. No avançado vale o algoritmo escolhido no balanceador.
+	*/
+	function choose(node, alive) {
+		const how = packets ? balanceOf(node.node) : "weighted";
+		if (how === "least") {
+			const start = node.rr % alive.length;
+			let best = alive[start];
+			let at = start;
+			for (let k = 1; k < alive.length; k++) {
+				const i = (start + k) % alive.length;
+				if (alive[i].open < best.open) {
+					best = alive[i];
+					at = i;
+				}
+			}
+			node.rr = at + 1;
+			return best;
+		}
+		const order = how === "round" ? alive : rotation(alive);
+		return order[node.rr++ % order.length];
 	}
 	function queueRecv(node, ctx) {
 		if (node.msgs.length >= node.spec.cap) {
@@ -2127,6 +2474,33 @@ function simulate(design, level) {
 			for (const p of node.inn) if (p.kind === "queue") pump(p);
 		}
 	}
+	/** Sobe uma versão com defeito: a peça segue no ar, respondendo erro. Ninguém é avisado. */
+	function fault(node) {
+		if (!node.up || node.faulty) return;
+		node.faulty = true;
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type: "fault"
+		});
+		emit("bad", {
+			code: "fault",
+			node: node.i
+		});
+	}
+	function mend(node) {
+		if (!node.faulty) return;
+		node.faulty = false;
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type: "recover"
+		});
+		emit("good", {
+			code: "fixed",
+			node: node.i
+		});
+	}
 	function resolve(target) {
 		if ("id" in target) return byId.get(target.id);
 		const c = rts.filter((r) => r.kind === target.kind && r.up);
@@ -2199,7 +2573,7 @@ function simulate(design, level) {
 			const k = f * n + r.i;
 			frames.busy[k] = r.busy;
 			frames.queue[k] = r.kind === "queue" ? r.msgs.length : r.waiting.length;
-			frames.up[k] = r.up ? 1 : 0;
+			frames.up[k] = r.up ? r.faulty ? 2 : 1 : 0;
 			frames.mem[k] = Math.min(65535, Math.round(r.mem));
 			const looked = r.stats.hits + r.stats.misses;
 			frames.aux[k] = r.kind === "replica" ? r.promoted ? 1 : 0 : looked ? r.stats.hits / looked : -1;
@@ -2214,6 +2588,11 @@ function simulate(design, level) {
 	for (const ev of level.events) ag.at(ev.at * 1e3, () => {
 		const target = resolve(ev.target);
 		if (!target) return;
+		if (ev.type === "fault") {
+			fault(target);
+			if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1e3, () => mend(target));
+			return;
+		}
 		crash(target);
 		if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1e3, () => recover(target));
 	});
@@ -2460,9 +2839,9 @@ function levelVersion(level) {
 		...catalog
 	}));
 }
-/** As peças (com tamanho ou máquina) e as ligações, em ordem estável. Mover peça não muda a solução. */
+/** As peças (com tamanho, máquina ou algoritmo) e as ligações, em ordem estável. Mover peça não muda a solução. */
 function fingerprint(design) {
-	const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ""}`).sort();
+	const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ""}${n.balance ? `:${n.balance}` : ""}`).sort();
 	const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort();
 	return `${nodes.join(",")}|${wires.join(",")}`;
 }
@@ -2549,6 +2928,14 @@ var Draft = class {
 		if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não usa o catálogo de máquinas`);
 		const next = setMachine(this.design, id, machine);
 		if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pra máquina ${machine}`);
+		this.design = next;
+		return this;
+	}
+	/** Modo avançado: escolhe o algoritmo do balanceador. */
+	balance(id, balance) {
+		if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não tem escolha de algoritmo`);
+		const next = setBalance(this.design, id, balance);
+		if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pro algoritmo ${balance}`);
 		this.design = next;
 		return this;
 	}
@@ -2654,6 +3041,44 @@ var SOLUTIONS = {
 			const s = d.add("server", 480, y);
 			d.machine(s, "G2").wire(lb, s).wire(s, db).wire(s, cache);
 		}
+	},
+	matricula: (d) => {
+		const lb = d.add("lb", 260, 300);
+		const db = d.add("db", 920, 300);
+		d.machine(db, "C2").balance(lb, "weighted").wire(USERS, lb);
+		for (const s of d.ids("server")) d.wire(lb, s).wire(s, db);
+	},
+	"ultimo-dia": (d) => {
+		const lb = d.add("lb", 260, 300);
+		const db = d.add("db", 920, 300);
+		d.machine(db, "C2").balance(lb, "least").wire(USERS, lb);
+		for (const y of [
+			20,
+			140,
+			260,
+			380,
+			480
+		]) {
+			const s = d.add("server", 480, y);
+			d.machine(s, "C2").wire(lb, s).wire(s, db);
+		}
+	},
+	deploy: (d) => {
+		const [lb] = d.ids("lb");
+		const db = d.add("db", 920, 300);
+		d.machine(db, "C2").balance(lb, "round");
+		for (const y of [
+			0,
+			100,
+			200,
+			300,
+			400,
+			480
+		]) {
+			const s = d.add("server", 480 + (y % 200 === 0 ? 0 : 140), y);
+			d.machine(s, "G2").wire(lb, s).wire(s, db);
+		}
+		d.wire(USERS, lb);
 	},
 	"encurtador-1": (d) => shortener(d, 1),
 	"encurtador-2": (d) => shortener(d, 2),

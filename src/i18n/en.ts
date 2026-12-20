@@ -181,6 +181,12 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} went down.`
     case 'recover':
       return `${The(at(ev.node))} is back up.`
+    case 'fault':
+      return `${The(at(ev.node))} got a broken release: it stays up but answers with an error right away. Nobody noticed.`
+    case 'fixed':
+      return `${The(at(ev.node))} is back on the good release.`
+    case 'lured':
+      return `${The(at(ev.node))} is sending extra requests to ${the(at(ev.to))}: a server that returns errors right away has few requests in progress and looks like the freest one.`
     case 'detected': {
       const node = at(ev.node)
       if (ev.by.length === 1) {
@@ -225,6 +231,8 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} is full: more is coming in than it can answer. It started refusing.`
     case 'memory':
       return `${N} ran out of memory: the requests inside it take up all of it. It started refusing.`
+    case 'fault':
+      return `${N} is broken: it answers with an error right away.`
     case 'down':
       return `Requests are still arriving at ${the(node)}, which is down. Those are lost.`
     case 'db-down':
@@ -269,6 +277,8 @@ function cause(c: Cause, design: Design, words: Vocab): string {
       return `${N} refused ${count(c.count, 'operation', 'operations')}: more came in than it could answer.`
     case 'memory':
       return `${N} refused ${requests}: its memory was all taken.`
+    case 'fault':
+      return `${N} answered ${requests} with an error: it was on the broken release.`
     case 'down':
       return `${requests} ${one ? 'was' : 'were'} sent to ${the(node)} after it went down.`
     case 'db-down':
@@ -308,6 +318,8 @@ function mark(c: Cause): string {
       return `refused ${c.count}`
     case 'memory':
       return `out of memory: ${c.count}`
+    case 'fault':
+      return `broken: ${c.count} errors`
     case 'down':
       return `${c.count} lost while down`
     case 'db-down':
@@ -794,6 +806,66 @@ const levels: Record<LevelId, LevelText> = {
       body: "When requests arrive together, the ones that don't find a free core wait, and that wait is the response time. Capacity on average isn't enough: what decides it is how many cores are free when the burst hits, counting one machine down. In a system where the fast answer is the product, headroom isn't waste. But there is a point where it stops paying off: once the whole burst fits at once, an extra core only costs.",
     },
   },
+  matricula: {
+    title: 'Enrollment day',
+    ask: 'Serve the enrollment rush with the machines the city already owns.',
+    story: [
+      'The city opens school enrollment today. Each family fills in its details on the portal, and the system builds the enrollment form as a PDF and saves the enrollment.',
+      'The servers are the ones the city already bought, in different tenders: a big one and two small ones. None of them can be swapped. You can buy more, but it is public money.',
+      'Here the load balancer has more than one way to split the requests. It ships set to plain round robin: one request to each server, whatever its size. Click it to see the others.',
+    ],
+    scenario: 'When enrollment opens, traffic climbs to 13 forms and 2 enrollments per second.',
+    phases: ['Before opening', 'Enrollment open'],
+    hints: [
+      'Building a form holds a core for 0.6 s (6 MB, at 10 MB per second). At 13 per second, that is about 8 cores busy. The three servers together have 12.',
+      'With plain round robin each server gets a third: more than 4 forms per second, which need 2.6 cores. The small one only has 2: the wait grows until the memory runs out.',
+      'Weighted round robin splits by cores: out of every 12 requests, 8 go to the big one and 2 to each small one. They all end up with the same headroom.',
+    ],
+    lesson: {
+      title: 'Splitting evenly is not splitting right',
+      body: "Plain round robin counts requests, not capacity: with machines of different sizes it drowns the small one while the big one sits idle. Weighted gives each machine the share it can take. Least connections looks clever, but it does not know anyone's size either: it evens out how many requests are in progress, and a small machine with the same number is under more pressure. Buying more servers also fixes it, at a price: before you pay, check that what you already have is being used well.",
+    },
+  },
+  'ultimo-dia': {
+    title: 'Deadline day',
+    ask: 'Answer the estimates right away, in the middle of the last-minute returns.',
+    story: [
+      'It is the last day to file the income tax return, and the app is packed. Some people are estimating how much they will pay: a quick calculation. Others are filing their return: checking each one holds a server core for more than 2 seconds.',
+      'People estimating want the answer right away, and that is the time the score measures. But the estimates arrive mixed in with the returns, and in the middle of the rush a server goes down.',
+      'The load balancer starts on plain round robin. It splits the requests into equal shares, but one request is not the same as another.',
+    ],
+    scenario: 'Traffic climbs to 8 estimates and 1.5 returns per second. At 12 s, a server goes down.',
+    phases: ['Morning', 'Last hour', 'One server down'],
+    hints: [
+      'Each return holds a core for 2.2 s: 0.2 s to receive it and 2 s to check it (2 MB, at 1 MB per second). At 1.5 per second, that is about 3.3 cores busy all the time. Do the math with one server down.',
+      'With round robin, one server can get two returns in a row while its neighbor only gets estimates. On a 2-core machine, an estimate that lands there waits for a return to finish.',
+      'Least connections sends each request to the server with the fewest requests in progress: a server stuck on returns stops getting more. With it, several small machines work like one big one.',
+    ],
+    lesson: {
+      title: 'Requests are not all alike',
+      body: 'Round robin splits the requests into equal shares, and that is only fair when the requests are equal. With light and heavy ones mixed, one server gets stuck on the heavy ones and the light ones that land there wait, even with the neighbor free. Least connections looks at what each server is doing right now, and steers around it. Bigger machines fix it too, because they pool the cores in one place, but the headroom to survive a crash costs more: a big spare server costs more than a small one.',
+    },
+  },
+  deploy: {
+    title: 'Friday deploy',
+    ask: 'Keep selling when a server comes up broken.',
+    story: [
+      'Feirinha is an online market. Customers search for a product and check out, and checking out is heavy: it holds a server core for more than 2 seconds.',
+      'Every Friday afternoon the team ships a new release, one server at a time. Today the release is broken: the server that gets it stays up but returns an error right away, until someone notices and rolls it back.',
+      'The load balancer came set to least connections, which is what worked best with light and heavy requests. Run the test and watch what it does with the broken server.',
+    ],
+    scenario: 'Traffic climbs to 3 searches and 3 checkouts per second. At 10 s, one server gets the broken release and spends 8 s answering with errors.',
+    phases: ['Friday afternoon', 'Traffic rising', 'Broken release', 'Release fixed'],
+    hints: [
+      'The broken server answers right away, so it almost never has a request in progress. To least connections, that is the freest server: it sends far more than its share there.',
+      'With round robin, the broken server gets only its share. With 4 servers, a quarter of the requests in that stretch fail; with 6, a sixth.',
+      'Without least connections, searches wait behind checkouts again. More servers fix both things: there are cores to spare, and the share of each one gets smaller.',
+    ],
+    lesson: {
+      title: 'Fast is not healthy',
+      body: 'Least connections measures how busy a server is, not how healthy. A server that returns errors right away never piles up requests, looks like the freest one and draws far more than its share: the load balancer becomes a funnel into the fault. Round robin looks at nothing, and here that protects you: it gives every server the same share, so the damage is the size of one server. The more servers, the smaller the share. In a real system, the lasting fix is for the load balancer to judge health by the answers, not just by the server being up.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -807,6 +879,24 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'lookup', many: 'lookups' },
       write: { one: 'check-in', many: 'check-ins' },
+    },
+  },
+  matricula: {
+    requests: {
+      static: { one: 'form', many: 'forms' },
+      write: { one: 'enrollment', many: 'enrollments' },
+    },
+  },
+  'ultimo-dia': {
+    requests: {
+      static: { one: 'estimate', many: 'estimates' },
+      job: { one: 'return', many: 'returns' },
+    },
+  },
+  deploy: {
+    requests: {
+      static: { one: 'search', many: 'searches' },
+      job: { one: 'checkout', many: 'checkouts' },
     },
   },
 }
@@ -949,6 +1039,7 @@ export const en: Messages = {
     skip: 'Skip to report',
     back: 'Back to drawing',
     crash: 'crash',
+    fault: 'fault',
     legend: 'Request legend',
     request: 'request',
     reply: 'reply',
@@ -1056,6 +1147,7 @@ export const en: Messages = {
 
   piece: {
     down: 'down',
+    faulty: 'broken',
     load: (busy, slots, waiting) => `${busy} of ${slots} slots busy, ${waiting} waiting`,
     primary: 'primary',
     empty: 'empty',
@@ -1142,7 +1234,7 @@ export const en: Messages = {
         handle: 'Server, handling a request',
         read: 'Database or replica, on a read',
         write: 'Database, on a write',
-        job: 'Worker, on a heavy task',
+        job: 'Worker (or a server with no queue), on a heavy task',
         lookup: 'Cache, on a lookup',
       },
       perSecond: (mb) => `${format.number(mb)} MB/s`,
@@ -1153,6 +1245,20 @@ export const en: Messages = {
       columns: { kind: 'Request', size: 'Size', memory: 'Memory' },
       note: 'Size is what takes up a core. Memory is what the packet takes up while it is inside a machine.',
     },
+    locked: 'This machine is already bought: it cannot be swapped.',
+  },
+
+  balance: {
+    pick: 'How it splits the requests',
+    names: { round: 'Round robin', weighted: 'Weighted round robin', least: 'Least connections' },
+    short: { round: 'round robin', weighted: 'weighted', least: 'least connections' },
+    does: {
+      round: 'One request to each server, in order, whatever its size.',
+      weighted: 'Each server gets a share in proportion to the cores of its machine.',
+      least: 'Each request goes to the server with the fewest requests in progress.',
+    },
+    note: 'Switching costs nothing. Every new load balancer starts on round robin.',
+    sheet: 'The load balancer',
   },
 
   score: {

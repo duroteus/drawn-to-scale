@@ -76,7 +76,7 @@ function sameDrawing(a: Design, b: Design): boolean {
   return (
     a.nodes.every((n) => {
       const other = places.get(n.id)
-      return other !== undefined && other.x === n.x && other.y === n.y && (other.size ?? 1) === (n.size ?? 1) && other.machine === n.machine
+      return other !== undefined && other.x === n.x && other.y === n.y && (other.size ?? 1) === (n.size ?? 1) && other.machine === n.machine && other.balance === n.balance
     }) && a.wires.every((w) => wires.has(w.id))
   )
 }

@@ -197,6 +197,12 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} caiu.`
     case 'recover':
       return `${The(at(ev.node))} voltou ao ar.`
+    case 'fault':
+      return `${The(at(ev.node))} recebeu uma versão com defeito: continua no ar, mas responde erro na hora. Ninguém percebeu.`
+    case 'fixed':
+      return `${The(at(ev.node))} voltou pra versão boa.`
+    case 'lured':
+      return `${The(at(ev.node))} está mandando pedidos a mais ${toThe(at(ev.to))}: quem devolve erro na hora fica com poucos pedidos em andamento e parece o mais livre.`
     case 'detected': {
       const node = at(ev.node)
       if (ev.by.length === 1) {
@@ -241,6 +247,8 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} lotou: chega mais do que dá pra responder. Começou a recusar.`
     case 'memory':
       return `${N} ficou sem memória: os pedidos que estão lá dentro ocupam tudo. Começou a recusar.`
+    case 'fault':
+      return `${N} está com defeito: responde erro na hora.`
     case 'down':
       return `Ainda chegam pedidos ${inThe(node)}, que está fora do ar. Esses se perdem.`
     case 'db-down':
@@ -286,6 +294,8 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
       return `${N} recusou ${count(c.count, 'operação', 'operações')}: chegou mais do que dava pra responder.`
     case 'memory':
       return `${N} recusou ${pedidos}: a memória estava toda ocupada.`
+    case 'fault':
+      return `${N} respondeu erro em ${pedidos}: estava com a versão com defeito.`
     case 'down':
       return `${cap(pedidos)} ${c.count === 1 ? 'foi mandado' : 'foram mandados'} ${toThe(node)} depois da queda.`
     case 'db-down':
@@ -325,6 +335,8 @@ function mark(c: Cause): string {
       return `recusou ${c.count}`
     case 'memory':
       return `memória cheia: ${c.count}`
+    case 'fault':
+      return `defeito: ${c.count} com erro`
     case 'down':
       return `${c.count} perdidos na queda`
     case 'db-down':
@@ -821,6 +833,66 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Quando os pedidos chegam juntos, quem não acha núcleo livre espera, e essa espera é o tempo de resposta. Capacidade na média não basta: o que decide é quantos núcleos estão livres na hora da rajada, contando com uma máquina a menos. Num sistema em que a resposta rápida é o produto, folga não é desperdício. Mas ela tem um ponto em que para de render: depois que a rajada inteira cabe de uma vez, núcleo a mais só custa.',
     },
   },
+  matricula: {
+    title: 'Dia de matrícula',
+    ask: 'Atender a fila da matrícula com as máquinas que a prefeitura já tem.',
+    story: [
+      'A prefeitura abre hoje a matrícula das escolas. Cada família preenche o cadastro no portal, e o sistema monta a ficha de matrícula em PDF e grava a matrícula.',
+      'Os servidores são os que a prefeitura já comprou, em licitações diferentes: um grande e dois pequenos. Não dá pra trocar nenhum deles. Dá pra comprar mais, mas é dinheiro público.',
+      'Aqui o balanceador tem mais de um jeito de distribuir os pedidos. Ele sai de fábrica em rodízio simples: um pedido pra cada servidor, do tamanho que for. Clique nele pra ver os outros.',
+    ],
+    scenario: 'Quando a matrícula abre, o movimento sobe pra 13 fichas e 2 matrículas por segundo.',
+    phases: ['Antes de abrir', 'Matrícula aberta'],
+    hints: [
+      'Montar uma ficha ocupa um núcleo por 0,6 s (6 MB, a 10 MB por segundo). A 13 por segundo, são uns 8 núcleos ocupados. Os três servidores juntos têm 12.',
+      'No rodízio simples cada servidor recebe um terço: mais de 4 fichas por segundo, que pedem 2,6 núcleos. O pequeno só tem 2: a espera cresce até a memória acabar.',
+      'O rodízio ponderado divide pelos núcleos: de cada 12 pedidos, 8 vão pro grande e 2 pra cada pequeno. Todos ficam com a mesma folga.',
+    ],
+    lesson: {
+      title: 'Dividir igual não é dividir certo',
+      body: 'O rodízio simples conta pedidos, não capacidade: com máquinas de tamanhos diferentes, ele afoga a pequena enquanto a grande sobra. O ponderado dá a cada uma a parte que ela aguenta. O menos conexões parece esperto, mas também não sabe o tamanho de ninguém: ele equilibra quantos pedidos estão em andamento, e a máquina pequena com a mesma quantidade está mais apertada. Comprar mais servidores também resolve, só que custa: antes de pagar, veja se o que você já tem está sendo bem usado.',
+    },
+  },
+  'ultimo-dia': {
+    title: 'Último dia',
+    ask: 'Responder a simulação na hora, no meio das declarações de última hora.',
+    story: [
+      'É o último dia pra entregar a declaração do imposto de renda, e o aplicativo está lotado. Uns simulam quanto vão pagar: é uma conta rápida. Outros entregam a declaração: conferir cada uma prende um núcleo do servidor por mais de 2 segundos.',
+      'Quem simula quer a resposta na hora, e é esse tempo que a nota mede. Só que as simulações chegam misturadas com as declarações, e no meio do movimento um servidor cai.',
+      'O balanceador começa em rodízio simples. Ele divide os pedidos em partes iguais, mas um pedido não é igual ao outro.',
+    ],
+    scenario: 'O movimento sobe até 8 simulações e 1,5 declaração por segundo. Aos 12 s, um servidor cai.',
+    phases: ['Manhã', 'Última hora', 'Um servidor a menos'],
+    hints: [
+      'Cada declaração ocupa um núcleo por 2,2 s: 0,2 s pra receber e 2 s pra conferir (2 MB, a 1 MB por segundo). A 1,5 por segundo, são uns 3,3 núcleos ocupados o tempo todo. Faça a conta com um servidor a menos.',
+      'No rodízio, um servidor pode receber duas declarações seguidas enquanto o vizinho só recebe simulações. Numa máquina de 2 núcleos, a simulação que cair ali espera uma declaração terminar.',
+      'O menos conexões manda cada pedido pro servidor com menos pedidos em andamento: quem está preso em declarações para de receber. Com ele, várias máquinas pequenas funcionam como uma grande.',
+    ],
+    lesson: {
+      title: 'Pedido não é tudo igual',
+      body: 'O rodízio divide os pedidos em partes iguais, e isso só é justo quando os pedidos são iguais. Com leves e pesados misturados, um servidor fica preso nos pesados e os leves que caem ali esperam, mesmo com o vizinho livre. O menos conexões olha o que cada servidor está fazendo agora, e desvia. Máquinas maiores também resolvem, porque juntam os núcleos num lugar só, mas a folga pra aguentar uma queda sai mais cara: um servidor grande de reserva custa mais que um pequeno.',
+    },
+  },
+  deploy: {
+    title: 'Deploy de sexta',
+    ask: 'Continuar vendendo quando um servidor sobe com defeito.',
+    story: [
+      'A Feirinha é um mercado online. O cliente busca um produto e fecha a compra, e fechar a compra é pesado: prende um núcleo do servidor por mais de 2 segundos.',
+      'Toda sexta à tarde o time publica uma versão nova, um servidor de cada vez. Hoje a versão saiu com defeito: o servidor que recebe ela continua no ar, mas devolve erro na hora, até alguém perceber e voltar atrás.',
+      'O balanceador já veio em menos conexões, que foi o que funcionou melhor com pedidos leves e pesados. Rode o ensaio e veja o que ele faz com o servidor com defeito.',
+    ],
+    scenario: 'O movimento sobe até 3 buscas e 3 compras por segundo. Aos 10 s, um servidor recebe a versão com defeito e passa 8 s respondendo erro.',
+    phases: ['Tarde de sexta', 'Movimento subindo', 'Versão com defeito', 'Versão consertada'],
+    hints: [
+      'O servidor com defeito responde na hora, então quase nunca tem pedido em andamento. Pro menos conexões, isso é o servidor mais livre: ele manda bem mais que a parte dele pra lá.',
+      'No rodízio, o servidor com defeito recebe só a parte dele. Com 4 servidores, um quarto dos pedidos daquele trecho dá erro; com 6, um sexto.',
+      'Sem o menos conexões, as buscas voltam a esperar atrás das compras. Mais servidores resolvem as duas coisas: sobra núcleo, e a fatia de cada um fica menor.',
+    ],
+    lesson: {
+      title: 'Rápido não é saudável',
+      body: 'O menos conexões mede ocupação, não saúde. Um servidor que devolve erro na hora nunca acumula pedidos, parece o mais livre e atrai bem mais que a parte dele: o balanceador vira um funil pro defeito. O rodízio não olha nada, e aqui isso protege: ele dá a cada servidor a mesma fatia, então o estrago fica do tamanho de um servidor. Quanto mais servidores, menor a fatia. Num sistema de verdade, o que resolve de vez é o balanceador julgar a saúde pelas respostas, e não só pelo servidor estar no ar.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -834,6 +906,24 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'consulta', many: 'consultas', female: true },
       write: { one: 'check-in', many: 'check-ins' },
+    },
+  },
+  matricula: {
+    requests: {
+      static: { one: 'ficha', many: 'fichas', female: true },
+      write: { one: 'matrícula', many: 'matrículas', female: true },
+    },
+  },
+  'ultimo-dia': {
+    requests: {
+      static: { one: 'simulação', many: 'simulações', female: true },
+      job: { one: 'declaração', many: 'declarações', female: true },
+    },
+  },
+  deploy: {
+    requests: {
+      static: { one: 'busca', many: 'buscas', female: true },
+      job: { one: 'compra', many: 'compras', female: true },
     },
   },
 }
@@ -983,6 +1073,7 @@ export const pt: Messages = {
     skip: 'Pular pro laudo',
     back: 'Voltar ao desenho',
     crash: 'queda',
+    fault: 'defeito',
     legend: 'Legenda dos pedidos',
     request: 'pedido indo',
     reply: 'resposta',
@@ -1091,6 +1182,7 @@ export const pt: Messages = {
 
   piece: {
     down: 'fora do ar',
+    faulty: 'com defeito',
     load: (busy, slots, waiting) => `${busy} de ${slots} vagas ocupadas, ${waiting} esperando`,
     primary: 'principal',
     empty: 'vazio',
@@ -1178,7 +1270,7 @@ export const pt: Messages = {
         handle: 'Servidor, tratando um pedido',
         read: 'Banco ou réplica, numa leitura',
         write: 'Banco, numa escrita',
-        job: 'Worker, numa tarefa pesada',
+        job: 'Worker (ou servidor sem fila), numa tarefa pesada',
         lookup: 'Cache, numa consulta',
       },
       perSecond: (mb) => `${format.number(mb)} MB/s`,
@@ -1189,6 +1281,20 @@ export const pt: Messages = {
       columns: { kind: 'Pedido', size: 'Tamanho', memory: 'Memória' },
       note: 'O tamanho é o que gasta núcleo. A memória é o que o pacote ocupa enquanto está dentro de uma máquina.',
     },
+    locked: 'Esta máquina já está comprada: não dá pra trocar.',
+  },
+
+  balance: {
+    pick: 'Como distribui os pedidos',
+    names: { round: 'Rodízio', weighted: 'Rodízio ponderado', least: 'Menos conexões' },
+    short: { round: 'rodízio', weighted: 'ponderado', least: 'menos conexões' },
+    does: {
+      round: 'Um pedido pra cada servidor, em ordem, do tamanho que for.',
+      weighted: 'Cada servidor recebe em proporção aos núcleos da máquina dele.',
+      least: 'Cada pedido vai pro servidor com menos pedidos em andamento.',
+    },
+    note: 'Trocar não custa nada. Todo balanceador novo começa em rodízio.',
+    sheet: 'O balanceador',
   },
 
   score: {

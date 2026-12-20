@@ -6,7 +6,7 @@ import { useT } from '../i18n/index.ts'
 import { connect, designOf, disconnect, game, levelOf, removeSelected, resize } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Model } from './art.tsx'
-import { MachinePicker } from './Machines.tsx'
+import { BalancePicker, MachinePicker } from './Machines.tsx'
 
 /**
  * O que a peça faz e o que vale saber dela, com os números do tamanho em que ela está.
@@ -127,6 +127,7 @@ export function PieceDetail({ id }: { id: string }) {
       <About kind={node.kind} spec={specOf(node, packets)} on={onMachine ? { node, packets: packets! } : undefined} />
       {resizable && canResize(node.kind) && <SizePicker node={node} editing={editing} />}
       {onMachine && <MachinePicker node={node} editing={editing} />}
+      {packets !== undefined && node.kind === 'lb' && <BalancePicker node={node} editing={editing} />}
 
       {stats && (
         <dl className="detail__stats">

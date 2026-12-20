@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { MACHINES, MACHINE_IDS, SPEED, machineCost, machineOf } from '../engine/pieces.ts'
+import { BALANCES, MACHINES, MACHINE_IDS, SPEED, balanceOf, machineCost, machineOf } from '../engine/pieces.ts'
 import type { Machine } from '../engine/pieces.ts'
 import type { PieceNode, ReqKind } from '../engine/types.ts'
 import type { GameLevel } from '../game/levels.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
-import { chooseMachine, game, levelOf } from '../state/game.ts'
+import { chooseBalance, chooseMachine, game, levelOf } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { datasheetOpen } from '../state/ui.ts'
 import { Icon, RequestGlyph } from './Symbol.tsx'
@@ -24,6 +24,22 @@ export function MachinePicker({ node, editing }: { node: PieceNode; editing: boo
   const t = useT()
   const current = machineOf(node).id
   const title = `machine-${node.id}`
+  // Máquina que veio comprada na prancha: mostra qual é, sem o catálogo pra escolher.
+  if (node.locked) {
+    const m = MACHINES[current]
+    return (
+      <div className="detail__size">
+        <h3>{t.machines.pick}</h3>
+        <p className="machines__owned">
+          <span className="machines__id">{current}</span>
+          <span className="num">{t.machines.spec(m.vcpu, m.gb)}</span>
+          <span className="num">{t.format.money(machineCost(node.kind, current))}</span>
+        </p>
+        <p className="detail__meta">{t.machines.locked}</p>
+        <DatasheetButton />
+      </div>
+    )
+  }
   return (
     <div className="detail__size">
       <h3 id={title}>{t.machines.pick}</h3>
@@ -62,6 +78,30 @@ export function MachinePicker({ node, editing }: { node: PieceNode; editing: boo
         {cap(t.machines.pickKey)}. {t.machines.pickNote}
       </p>
       <DatasheetButton />
+    </div>
+  )
+}
+
+/**
+ * Como o balanceador distribui os pedidos, no modo avançado: os três algoritmos, cada um
+ * com o que faz em uma frase. No ensaio só mostra qual está valendo.
+ */
+export function BalancePicker({ node, editing }: { node: PieceNode; editing: boolean }) {
+  const t = useT()
+  const current = balanceOf(node)
+  const title = `balance-${node.id}`
+  return (
+    <div className="detail__size">
+      <h3 id={title}>{t.balance.pick}</h3>
+      <div className="balances" role="radiogroup" aria-labelledby={title}>
+        {BALANCES.map((id) => (
+          <button key={id} type="button" role="radio" className="pressable" aria-checked={id === current} disabled={!editing} onClick={() => chooseBalance(node.id, id)}>
+            <span className="balances__name">{t.balance.names[id]}</span>
+            <span className="balances__does">{t.balance.does[id]}</span>
+          </button>
+        ))}
+      </div>
+      <p className="detail__meta">{t.balance.note}</p>
     </div>
   )
 }
@@ -221,6 +261,18 @@ export function Datasheet() {
             )}
           </div>
         </div>
+
+        <section className="datasheet__balance" aria-labelledby="datasheet-balance">
+          <h3 id="datasheet-balance">{t.balance.sheet}</h3>
+          <dl>
+            {BALANCES.map((id) => (
+              <div key={id}>
+                <dt>{t.balance.names[id]}</dt>
+                <dd>{t.balance.does[id]}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </div>
     </dialog>
   )
