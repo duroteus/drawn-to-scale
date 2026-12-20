@@ -59,6 +59,10 @@ npm run db:stop
 4. On Vercel, under **Environment Variables**: `CLERK_SECRET_KEY` (the secret key) and `VITE_CLERK_PUBLISHABLE_KEY` (the public one, the same Clerk shows as the publishable key). If the site has addresses other than `drawntoscale.dev`, list them all in `APP_ORIGINS`, separated by commas.
 5. Deploy again.
 
+### Counting visits
+
+On Vercel, the site counts visits with **Web Analytics**: visitors, page views, country, referrer and device, without cookies. Turn it on under **Analytics** in the project and deploy again. Builds made anywhere else leave the counter out.
+
 ### Changing the database
 
 Every change to the database is a new SQL file in `db/migrations`, with the next number: `002_what_changes.sql`, `003_...`. The database records which ones have run in the `migrations` table, and `npm run db:migrate` runs only the missing ones, each in its own transaction (it either goes in whole or is rolled back).

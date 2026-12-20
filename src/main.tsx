@@ -1,6 +1,7 @@
 import '@fontsource-variable/recursive/full.css'
 // A letra do nome. Só o alfabeto latino: é a única coisa escrita com ela.
 import '@fontsource/bagel-fat-one/latin.css'
+import { Analytics } from '@vercel/analytics/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
@@ -14,8 +15,12 @@ import './styles/motion.css'
 followLocale()
 startOnline()
 
+// A contagem de visitas da Vercel (sem cookies) só existe no site publicado lá.
+const COUNT_VISITS = import.meta.env.PROD && Boolean(import.meta.env.VITE_ON_VERCEL)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    {COUNT_VISITS && <Analytics />}
   </StrictMode>,
 )

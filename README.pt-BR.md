@@ -59,6 +59,10 @@ O `.env.development.local` (fora do repositório) precisa de `DATABASE_URL=postg
 4. Na Vercel, em **Environment Variables**: `CLERK_SECRET_KEY` (a chave secreta) e `VITE_CLERK_PUBLISHABLE_KEY` (a pública, a mesma que o Clerk mostra como publishable key). Se o site tiver outro endereço além de `drawntoscale.dev`, ponha todos em `APP_ORIGINS`, separados por vírgula.
 5. Faça o deploy de novo.
 
+### Contar visitas
+
+Na Vercel, o site conta as visitas com o **Web Analytics**: visitantes, páginas vistas, país, origem e aparelho, sem cookies. Ligue em **Analytics** no projeto e faça o deploy de novo. Um build feito em qualquer outro lugar fica sem o contador.
+
 ### Mudar o banco
 
 Toda mudança no banco é um arquivo SQL novo em `db/migrations`, com o número seguinte: `002_o_que_muda.sql`, `003_...`. O banco anota, na tabela `migrations`, quais já rodaram, e `npm run db:migrate` roda só as que faltam, cada uma numa transação (ou entra inteira, ou é desfeita).

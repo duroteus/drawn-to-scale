@@ -51,6 +51,8 @@ export default defineConfig(({ command, mode }) => {
     // Caminhos relativos: o site gerado funciona em qualquer pasta do servidor, não só na raiz.
     base: './',
     plugins: [react(), devApi()],
+    // A Vercel avisa o build de que é ela: só lá o site conta as visitas (src/main.tsx).
+    define: { 'import.meta.env.VITE_ON_VERCEL': JSON.stringify(process.env.VERCEL ?? '') },
     test: {
       environment: 'node',
       include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
