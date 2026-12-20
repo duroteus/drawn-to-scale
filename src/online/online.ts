@@ -44,7 +44,8 @@ export type Sent =
 
 export interface OnlineState {
   player: Player | null
-  levels: Record<string, LevelOnline>
+  /** `null`: o servidor não respondeu da última vez (a tela avisa em vez de esperar pra sempre). */
+  levels: Record<string, LevelOnline | null | undefined>
   sent: Sent | null
 }
 
@@ -105,13 +106,16 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
 /** Carrega o que a parte online sabe de uma prancha: os custos e, pra quem já resolveu, a galeria. */
 export async function loadLevel(levelId: string): Promise<void> {
   if (!ONLINE) return
+  // Tentando de novo depois de uma falha: volta a mostrar que está carregando.
+  if (online.get().levels[levelId] === null) online.set((s) => ({ ...s, levels: { ...s.levels, [levelId]: undefined } }))
   try {
     const res = await api(`level?id=${encodeURIComponent(levelId)}`)
-    if (!res.ok) return
+    if (!res.ok) throw new Error(String(res.status))
     const data = (await res.json()) as LevelOnline
     online.set((s) => ({ ...s, levels: { ...s.levels, [levelId]: data } }))
   } catch {
-    // Sem rede: a galeria fica como estava.
+    // Sem rede ou servidor fora: se já tinha o que mostrar, fica; se não, a tela avisa.
+    online.set((s) => (s.levels[levelId] ? s : { ...s, levels: { ...s.levels, [levelId]: null } }))
   }
 }
 

@@ -956,6 +956,11 @@ export const pt: Messages = {
     signedAs: (name) => `Entrou como ${name}`,
     synced: 'Seu progresso fica salvo na sua conta e continua em qualquer aparelho.',
     signOut: 'Sair',
+    loading: 'Carregando as soluções…',
+    loadFailed: "Não deu pra carregar as soluções agora.",
+    retry: 'Tentar de novo',
+    drafter: 'Desenhista',
+    why: 'Entre pra salvar o progresso e ver como os outros resolveram.',
   },
 
   index: {

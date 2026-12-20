@@ -338,3 +338,155 @@ export function Hero({ width = 240 }: { width?: number }) {
     </svg>
   )
 }
+
+// ───────────── vinhetas de estado ─────────────
+
+/** Os estados que têm vinheta própria. */
+export type VignetteKind = 'loading' | 'error' | 'empty' | 'alone' | 'locked'
+
+/** O canto de trás do chão da folha, dentro da vinheta. */
+const VO: V2 = [66, 12]
+/** A folha da vinheta: largura (u), profundidade (w), espessura. */
+const VSHEET: V3 = [112, 66, 2.5]
+
+/** Uma miniatura pousada na folha da vinheta, no ponto (u, w) do papel. */
+function placed(kind: PieceKind, u: number, w: number, ghost = false, s = 0.62, z = VSHEET[2]) {
+  const [x, y] = iso(VO, u, w, z)
+  const [gx, gy] = GROUND[kind]
+  return (
+    <g transform={`translate(${f(x - gx * s)} ${f(y - gy * s)}) scale(${s})`} className={ghost ? 'vignette__ghost' : undefined}>
+      {MODELS[kind]}
+    </g>
+  )
+}
+
+/**
+ * O lápis do revisor, de pé na mesa apontando pra trás da folha: a ponta encosta no
+ * papel em (u, w) e o corpo vem na direção de quem olha.
+ */
+function Pencil({ u, w, z = VSHEET[2] }: { u: number; w: number; z?: number }) {
+  const tip = iso(VO, u, w, z)
+  const r = 2.2
+  const tipTop = poly([iso(VO, u - r, w + 8, z + 2 * r), iso(VO, u + r, w + 8, z + 2 * r), tip])
+  const tipSide = poly([iso(VO, u + r, w + 8, z + 2 * r), iso(VO, u + r, w + 8, z), tip])
+  const lead = poly([iso(VO, u - 0.8, w + 2.8, z + 1.6), iso(VO, u + 0.8, w + 2.8, z + 1.6), iso(VO, u + 0.8, w + 2.8, z), tip])
+  return (
+    <g className="vignette__pencil">
+      <Box o={VO} size={[2 * r, 28, 2 * r]} at={[u - r, w + 8, z]} className="hero__pencil" />
+      <polygon className="hero__wood" points={tipSide} />
+      <polygon className="hero__wood hero__wood--top" points={tipTop} />
+      <polygon className="hero__lead" points={lead} />
+    </g>
+  )
+}
+
+const VGRID = 'M28 0V66M56 0V66M84 0V66M0 22H112M0 44H112'
+
+/**
+ * As vinhetas dos estados (carregando, erro, vazio, só a sua, trancado), na mesma
+ * família da ilustração-assinatura: a mesma folha, as mesmas miniaturas, o mesmo lápis.
+ * Decorativas: o texto ao lado sempre diz o que está acontecendo.
+ */
+export function Vignette({ kind, width = 132 }: { kind: VignetteKind; width?: number }) {
+  const sheet = (top?: ReactNode, at: V3 = [0, 0, 0], className = 'hero__sheet') => (
+    <Box
+      o={VO}
+      size={VSHEET}
+      at={at}
+      className={className}
+      top={
+        <>
+          <path className="hero__grid" d={VGRID} />
+          {top}
+        </>
+      }
+    />
+  )
+
+  let scene: ReactNode
+  if (kind === 'loading') {
+    // O lápis traça a ligação do usuário até as peças que ainda não chegaram.
+    scene = (
+      <>
+        {sheet(<path className="hero__wire vignette__draw" pathLength="1" d="M16 33H96" />)}
+        {placed('client', 16, 33)}
+        {placed('server', 56, 33, true)}
+        {placed('db', 96, 33, true)}
+        <g className="vignette__travel">
+          <Pencil u={16} w={34} />
+        </g>
+      </>
+    )
+  } else if (kind === 'error') {
+    // A ligação partida, marcada pelo revisor com o X a lápis vermelho.
+    scene = (
+      <>
+        {sheet(
+          <>
+            <path className="hero__wire" d="M16 33H56M56 33H70M82 33H96" />
+            <path className="vignette__cross" d="M72 28L80 38M80 28L72 38" />
+          </>,
+        )}
+        {placed('client', 16, 33)}
+        {placed('server', 56, 33)}
+        {placed('db', 96, 33)}
+        <Pencil u={80} w={40} />
+      </>
+    )
+  } else if (kind === 'empty') {
+    // Folha em branco: só os usuários, e o resto ainda pontilhado.
+    scene = (
+      <>
+        {sheet()}
+        {placed('client', 16, 33)}
+        {placed('server', 56, 33, true)}
+        {placed('db', 96, 33, true)}
+        <Pencil u={76} w={50} />
+      </>
+    )
+  } else if (kind === 'alone') {
+    // Uma prancha resolvida, carimbada, sozinha na mesa.
+    scene = (
+      <>
+        {sheet(
+          <>
+            <path className="hero__wire" d="M16 26H56M56 26H96" />
+            <g className="hero__stamp vignette__stamp">
+              <rect x="70" y="44" width="34" height="15" rx="2" />
+              <path d="M77 51.5l3.2 3.2L86 48.8M90 50h9M90 54h6" />
+            </g>
+          </>,
+        )}
+        {placed('client', 16, 26)}
+        {placed('server', 56, 26)}
+        {placed('db', 96, 26)}
+      </>
+    )
+  } else {
+    // A pilha de pranchas dos outros, com o cadeado em cima.
+    const [lx, ly] = iso(VO, 60, 33, 9)
+    scene = (
+      <>
+        {sheet(undefined, [-6, 6, 0], 'hero__sheet vignette__under')}
+        {sheet(undefined, [-3, 3, 3], 'hero__sheet vignette__under')}
+        {sheet(<path className="hero__wire vignette__faint" d="M16 33H56M56 33H96" />, [0, 0, 6])}
+        <g transform={`translate(${f(lx)} ${f(ly)}) scale(1.25)`} className="vignette__lock">
+          <g className="vignette__swing">
+            <path className="m-outline" d="M-6 -12V-17A6 6 0 0 1 6 -17V-12" strokeWidth="2.4" />
+            <rect className="m-left" x="-9.5" y="-13" width="19" height="15" rx="2.5" />
+            <rect className="m-top" x="-9.5" y="-13" width="19" height="4" rx="2" />
+            <path className="m-ink m-ink--bold" d="M0 -6.5V-2.5" />
+            <circle className="m-fill" cx="0" cy="-7" r="1.6" />
+          </g>
+        </g>
+      </>
+    )
+  }
+
+  return (
+    <svg className={`hero vignette vignette--${kind}`} viewBox="0 0 172 116" width={width} aria-hidden="true" focusable="false">
+      <ellipse className="model__shadow" cx="92" cy="70" rx="82" ry="38" />
+      {scene}
+    </svg>
+  )
+}

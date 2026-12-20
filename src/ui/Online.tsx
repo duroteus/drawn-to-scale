@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { PIECE } from '../engine/design.ts'
 import type { Design } from '../engine/types.ts'
 import type { LevelId } from '../game/levels.ts'
@@ -10,9 +11,10 @@ import { barsOf, shareOf } from '../online/stats.ts'
 import { game, levelOf } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { solutionsOpen } from '../state/ui.ts'
-import { Model } from './art.tsx'
+import { Model, Vignette } from './art.tsx'
 import { wireShape } from './geometry.ts'
 import { Medal } from './Medal.tsx'
+import { GitHubMark } from './Social.tsx'
 import { Icon } from './Symbol.tsx'
 
 /**
@@ -77,6 +79,43 @@ function Avatar({ src, size = 20 }: { src: string | null; size?: number }) {
   return <img className="avatar" src={src} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
 }
 
+/** Entrar com o GitHub: com a marca dele, pra ninguém precisar ler pra saber o que é. */
+function SignInButton() {
+  const t = useT()
+  return (
+    <button type="button" className="btn btn--quiet pressable signin" onClick={signIn}>
+      <GitHubMark size={15} />
+      {t.online.github}
+    </button>
+  )
+}
+
+/**
+ * No carimbo, o campo "Desenhista", como em toda prancha de projeto: quem está jogando
+ * (foto e nome, e o clique abre as soluções) ou, pra quem não entrou, o convite.
+ */
+export function Drafter() {
+  const t = useT()
+  const player = useStore(online, (s) => s.player)
+  if (!ONLINE) return null
+  return (
+    <div className={`drafter${player ? '' : ' drafter--out'}`}>
+      <span className="drafter__label">{t.online.drafter}</span>
+      {player ? (
+        <button type="button" className="drafter__who pressable" onClick={() => solutionsOpen.set(true)} title={t.online.open}>
+          <Avatar src={player.avatar} size={22} />
+          <span className="drafter__name">{player.name}</span>
+        </button>
+      ) : (
+        <>
+          <SignInButton />
+          <span className="drafter__why">{t.online.why}</span>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Os botões de entrar, ou quem entrou e o botão de sair. */
 export function Account() {
   const t = useT()
@@ -100,9 +139,7 @@ export function Account() {
     <div className="account account--out">
       <p>{t.online.signInLead}</p>
       <span className="account__buttons">
-        <button type="button" className="btn btn--quiet pressable" onClick={signIn}>
-          {t.online.github}
-        </button>
+        <SignInButton />
       </span>
     </div>
   )
@@ -123,7 +160,9 @@ function Costs({ levelId, data }: { levelId: LevelId; data: LevelOnline }) {
     <section className="costs" aria-labelledby="costs-title">
       <h3 id="costs-title">{t.online.costs}</h3>
       {total === 0 ? (
-        <p>{t.online.costsEmpty}</p>
+        <StateNote kind="empty">
+          <p>{t.online.costsEmpty}</p>
+        </StateNote>
       ) : (
         <>
           <p>
@@ -144,6 +183,38 @@ function Costs({ levelId, data }: { levelId: LevelId; data: LevelOnline }) {
             <span>{t.format.money(bars[bars.length - 1].to)}</span>
           </div>
         </>
+      )}
+    </section>
+  )
+}
+
+/** Uma vinheta da família da marca com o texto do estado ao lado. */
+function StateNote({ kind, children }: { kind: Parameters<typeof Vignette>[0]['kind']; children: ReactNode }) {
+  return (
+    <div className={`state-note state-note--${kind}`}>
+      <Vignette kind={kind} width={156} />
+      <div className="state-note__text">{children}</div>
+    </div>
+  )
+}
+
+/** Enquanto os custos não chegam, ou se o servidor não respondeu. */
+function CostsLoading({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  const t = useT()
+  return (
+    <section className="costs" aria-labelledby="costs-title" aria-busy={!failed}>
+      <h3 id="costs-title">{t.online.costs}</h3>
+      {failed ? (
+        <StateNote kind="error">
+          <p role="status">{t.online.loadFailed}</p>
+          <button type="button" className="btn btn--quiet pressable" onClick={onRetry}>
+            {t.online.retry}
+          </button>
+        </StateNote>
+      ) : (
+        <StateNote kind="loading">
+          <p role="status">{t.online.loading}</p>
+        </StateNote>
       )}
     </section>
   )
@@ -186,17 +257,26 @@ export function DesignThumb({ design }: { design: Design }) {
 /** Quantos desenhos a galeria mostra. */
 const SHOWN = 8
 
-function Gallery({ levelId, data }: { levelId: LevelId; data: LevelOnline | undefined }) {
+function Gallery({ levelId, data, art }: { levelId: LevelId; data: LevelOnline | null | undefined; art: boolean }) {
   const t = useT()
   const player = useStore(online, (s) => s.player)
   const entries: GalleryEntry[] = data?.gallery?.filter((e) => e.design) ?? []
   const others = entries.filter((e) => !e.mine || e.authors.length > 1)
 
   let body
-  if (!player) body = <p>{t.online.galleryOut}</p>
-  else if (!data) body = null
-  else if (data.gallery === null) body = <p>{t.online.galleryLocked}</p>
-  else if (others.length === 0) body = <p>{t.online.galleryEmpty}</p>
+  // Uma vinheta por painel basta: se a parte de cima já mostra uma, aqui vai só o texto.
+  const note = (kind: 'locked' | 'alone', text: string) =>
+    art ? (
+      <StateNote kind={kind}>
+        <p>{text}</p>
+      </StateNote>
+    ) : (
+      <p>{text}</p>
+    )
+  if (!data) body = null
+  else if (!player) body = note('locked', t.online.galleryOut)
+  else if (data.gallery === null) body = note('locked', t.online.galleryLocked)
+  else if (others.length === 0) body = note('alone', t.online.galleryEmpty)
   else
     body = (
       <ul className="gallery__list">
@@ -273,8 +353,8 @@ export function SolutionsDialog() {
           </button>
         </header>
         <p className="solutions__sheet">{title}</p>
-        {data && <Costs levelId={level.id} data={data} />}
-        <Gallery levelId={level.id} data={data} />
+        {data ? <Costs levelId={level.id} data={data} /> : <CostsLoading failed={data === null} onRetry={() => void loadLevel(level.id)} />}
+        <Gallery levelId={level.id} data={data} art={Boolean(data && data.costs.length > 0)} />
         <Account />
       </div>
     </dialog>

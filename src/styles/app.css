@@ -1787,6 +1787,60 @@
   font-weight: 720;
 }
 
+/* O campo "Desenhista": quem está jogando, ou o convite pra entrar com o GitHub. */
+.drafter {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 4px;
+  padding: 6px 12px 9px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.drafter__label {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.drafter__why {
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.drafter__who {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 720;
+  cursor: pointer;
+}
+
+.drafter__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drafter__who:hover .drafter__name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Entrar com o GitHub: a marca na frente do texto. */
+.signin {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 .block__nav {
   display: flex;
   justify-content: space-between;
@@ -2144,6 +2198,41 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Um estado do painel (carregando, erro, vazio, trancado): a vinheta e o texto ao lado. */
+.state-note {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.state-note__text {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.state-note__text p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+@container (max-width: 360px) {
+  .state-note {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* No pagamento: a vinheta em cima do texto, no meio. */
+.donate__state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 0 6px;
+  text-align: center;
 }
 
 /* No laudo: a linha que leva pra galeria. */
@@ -2538,6 +2627,24 @@
     align-items: center;
     border-left: 1px solid var(--rule);
   }
+
+  /* Com o carimbo deitado não sobra largura do lado: o campo "Desenhista" desce pra
+     uma linha só dele, embaixo, com o rótulo, o botão e o porquê lado a lado. */
+  .block {
+    flex-wrap: wrap;
+  }
+
+  .drafter {
+    order: 9;
+    flex-basis: 100%;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 12px;
+    border-top: 1px solid var(--rule-soft);
+    border-bottom: 0;
+  }
 }
 
 @media (max-width: 700px) {
@@ -2642,6 +2749,11 @@
 /* Celular: os campos do carimbo já desceram pra linha de baixo, então o do nome ocupa a
    largura toda. O nome fica à esquerda, e a chave de idioma e os dois endereços à direita. */
 @media (max-width: 520px) {
+  .drafter {
+    grid-auto-flow: row;
+    gap: 4px;
+  }
+
   .block__top {
     flex-basis: 100%;
     grid-template-columns: 1fr auto auto;

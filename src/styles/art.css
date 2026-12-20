@@ -182,3 +182,203 @@
   fill: var(--pencil);
   stroke-width: 1;
 }
+
+/* ── vinhetas de estado (carregando, erro, vazio, só a sua, trancado) ── */
+
+.vignette {
+  flex: none;
+}
+
+/* As peças que ainda não chegaram: só o contorno, pontilhado, como na folha do jogo. */
+.vignette .vignette__ghost * {
+  fill: none;
+  stroke: var(--m-line);
+  stroke-dasharray: 2.4 2.2;
+}
+
+.vignette__ghost {
+  opacity: 0.5;
+}
+
+/* As folhas de baixo da pilha ficam um pouco mais escuras: estão na sombra da de cima. */
+.vignette .vignette__under .m-top {
+  fill: #e6e8f5;
+}
+
+.vignette__faint {
+  opacity: 0.3;
+}
+
+.vignette__lock rect,
+.vignette__lock .m-outline {
+  stroke: var(--m-line);
+  stroke-width: 1.4;
+}
+
+.vignette__lock .m-outline {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* O X do revisor, no ponto em que a ligação partiu. */
+.vignette__cross {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* Carregando: o lápis corre a folha e a ligação vai aparecendo atrás dele. */
+.vignette__draw {
+  stroke-dasharray: 1;
+  animation: vignette-draw 2.4s var(--ease-out) infinite;
+}
+
+.vignette__travel {
+  animation: vignette-travel 2.4s var(--ease-out) infinite;
+}
+
+@keyframes vignette-draw {
+  0%,
+  8% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  70%,
+  86% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes vignette-travel {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  8% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  70%,
+  86% {
+    /* 80 unidades ao longo da folha, na projeção isométrica. */
+    transform: translate(69.28px, 40px);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(69.28px, 40px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vignette__draw,
+  .vignette__travel {
+    animation: none;
+  }
+
+  .vignette__draw {
+    stroke-dashoffset: 0;
+  }
+
+  .vignette__travel {
+    transform: translate(69.28px, 40px);
+  }
+}
+
+/* Movimentos discretos dos estados parados: chamam o olho sem competir com o texto. */
+.vignette__cross,
+.vignette__stamp,
+.vignette__swing {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Erro: o X do revisor pulsa, como uma marca que ainda pede atenção. */
+.vignette__cross {
+  animation: vignette-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes vignette-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.6;
+  }
+}
+
+/* Vazio: as peças que faltam respiram, uma depois da outra. */
+.vignette--empty .vignette__ghost {
+  animation: vignette-breathe 2.6s ease-in-out infinite;
+}
+
+.vignette--empty .vignette__ghost + .vignette__ghost {
+  animation-delay: 0.65s;
+}
+
+@keyframes vignette-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.18;
+  }
+}
+
+/* Só a sua: o carimbo de aprovado brilha devagar. */
+.vignette__stamp {
+  animation: vignette-glow 3.2s ease-in-out infinite;
+}
+
+@keyframes vignette-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Trancado: de tempos em tempos o cadeado balança, como quem testa se está fechado. */
+.vignette__swing {
+  transform-origin: 50% 0;
+  animation: vignette-swing 4s ease-in-out infinite;
+}
+
+@keyframes vignette-swing {
+  0%,
+  72%,
+  100% {
+    transform: rotate(0);
+  }
+  78% {
+    transform: rotate(-7deg);
+  }
+  84% {
+    transform: rotate(5deg);
+  }
+  90% {
+    transform: rotate(-2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vignette__cross,
+  .vignette--empty .vignette__ghost,
+  .vignette__stamp,
+  .vignette__swing {
+    animation: none;
+  }
+}

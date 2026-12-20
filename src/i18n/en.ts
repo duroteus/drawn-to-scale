@@ -924,6 +924,11 @@ export const en: Messages = {
     signedAs: (name) => `Signed in as ${name}`,
     synced: 'Your progress is saved to your account and carries over to any device.',
     signOut: 'Sign out',
+    loading: 'Loading solutions…',
+    loadFailed: "Couldn't load the solutions right now.",
+    retry: 'Try again',
+    drafter: 'Drawn by',
+    why: 'Sign in to save your progress and see how others solved it.',
   },
 
   index: {

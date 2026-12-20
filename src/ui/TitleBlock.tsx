@@ -6,7 +6,7 @@ import { game, isUnlocked, levelOf, openSheet, relock, unlockEverything } from '
 import { useStore } from '../state/store.ts'
 import { indexOpen, welcomeOpen } from '../state/ui.ts'
 import { LangSwitch } from './LangSwitch.tsx'
-import { SolutionsButton } from './Online.tsx'
+import { Drafter, SolutionsButton } from './Online.tsx'
 import { Social } from './Social.tsx'
 import { Support } from './Support.tsx'
 import { Icon } from './Symbol.tsx'
@@ -60,6 +60,7 @@ export function TitleBlock() {
           <dd className="num">{t.block.of(String(approved), String(track.length))}</dd>
         </div>
       </dl>
+      <Drafter />
       <nav className="block__nav" aria-label={t.block.nav}>
         <button
           type="button"

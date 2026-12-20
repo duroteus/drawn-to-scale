@@ -7,6 +7,7 @@ import type { Currency } from '../online/donation.ts'
 import { useStore } from '../state/store.ts'
 import { donateOpen } from '../state/ui.ts'
 import { Icon } from './Symbol.tsx'
+import { Vignette } from './art.tsx'
 
 /**
  * O apoio pelo cartão, sem sair do jogo: escolher o valor, pagar no formulário do Stripe
@@ -230,12 +231,16 @@ function Dialog() {
               </button>
             </p>
             {loading && (
-              <p className="donate__wait" role="status">
-                {t.donate.opening}
-              </p>
+              <div className="donate__state">
+                <Vignette kind="loading" width={150} />
+                <p className="donate__wait" role="status">
+                  {t.donate.opening}
+                </p>
+              </div>
             )}
             {error && (
-              <div className="donate__error" role="alert">
+              <div className="donate__error donate__state" role="alert">
+                <Vignette kind="error" width={150} />
                 <p>{t.donate.errors[error]}</p>
                 <p className="donate__ways">
                   {error !== 'off' && (

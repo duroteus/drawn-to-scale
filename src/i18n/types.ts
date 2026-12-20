@@ -435,6 +435,14 @@ export interface Messages {
     signedAs(name: string): string
     synced: string
     signOut: string
+    /** Enquanto as soluções da prancha não chegam. */
+    loading: string
+    /** Quando o servidor não respondeu. */
+    loadFailed: string
+    retry: string
+    /** O campo do carimbo com quem está jogando, e o porquê de entrar. */
+    drafter: string
+    why: string
   }
 
   index: {
