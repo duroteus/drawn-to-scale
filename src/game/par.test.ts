@@ -7,7 +7,7 @@ import { scoreDesign } from './score.ts'
 import { PAR } from './medals.ts'
 
 const SIZES: Size[] = [1, 2, 4]
-const ORDER: PieceKind[] = ['client', 'cdn', 'lb', 'server', 'cache', 'db', 'replica', 'queue', 'worker']
+const ORDER: PieceKind[] = ['client', 'cdn', 'limiter', 'lb', 'server', 'cache', 'db', 'replica', 'queue', 'worker', 'breaker', 'partner']
 
 /** Multiconjuntos de tamanhos pra n peças iguais (ordem não importa). */
 function multisets(n: number, opts: Size[]): Size[][] {
@@ -25,18 +25,33 @@ function cost(kind: PieceKind, size: Size): number {
   return SIZABLE.includes(kind as never) ? SIZE_COSTS[kind as 'server'][SIZES.indexOf(size)] : SPECS[kind].cost
 }
 
-/** Liga tudo o que dá, em camadas: cliente → CDN → balanceador → servidores → o resto. */
+/**
+ * Liga tudo o que dá, em camadas: cliente → CDN → limitador → balanceador → servidores → o
+ * resto. O serviço de fora é chamado pelo disjuntor, quando há um.
+ */
 function wire(nodes: PieceNode[]): Design {
   const of = (k: PieceKind) => nodes.filter((n) => n.kind === k)
   const wires: { id: string; from: string; to: string }[] = []
   const add = (a: PieceNode, b: PieceNode) => wires.push({ id: `${a.id}>${b.id}`, from: a.id, to: b.id })
   const servers = of('server')
   const front = of('lb').length ? of('lb') : servers
+  const limiter = of('limiter')[0]
   for (const c of of('client')) {
     if (of('cdn').length) for (const x of of('cdn')) add(c, x)
+    else if (limiter) add(c, limiter)
     else for (const x of front) add(c, x)
   }
-  for (const x of of('cdn')) for (const y of front) add(x, y)
+  for (const x of of('cdn')) {
+    if (limiter) add(x, limiter)
+    else for (const y of front) add(x, y)
+  }
+  if (limiter) for (const y of front) add(limiter, y)
+  const guard = of('breaker')[0]
+  for (const s of servers) {
+    if (guard) add(s, guard)
+    else for (const x of of('partner')) add(s, x)
+  }
+  if (guard) for (const x of of('partner')) add(guard, x)
   for (const l of of('lb')) for (const s of servers) add(l, s)
   for (const s of servers) for (const k of ['cache', 'db', 'replica', 'queue'] as PieceKind[]) for (const y of of(k)) add(s, y)
   for (const d of of('db')) for (const r of of('replica')) add(d, r)

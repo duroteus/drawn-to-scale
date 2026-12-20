@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { costAt, machineOf, memoryOf, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
+import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -17,7 +17,7 @@ import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, 
 const format = createFormat({ tag: 'pt-BR', money: (amount) => `R$ ${amount}`, and: 'e' })
 const { money, seconds, rate } = format
 
-const { server, db, cache, queue, worker, lb } = SPECS
+const { server, db, cache, queue, worker, lb, limiter, breaker, partner } = SPECS
 
 /** 2500 → "2,5 segundos" · 1000 → "1 segundo" */
 function secs(ms: number): string {
@@ -90,6 +90,28 @@ const pieces: Record<PieceKind, PieceText> = {
     does: 'Puxa tarefas da fila e processa no ritmo dele. No fim, grava o resultado no banco.',
     facts: () => [`Processa ${worker.slots} tarefas por vez`, `Cada tarefa leva ${seconds(worker.jobMs)}`],
   },
+  limiter: {
+    label: 'Limitador',
+    name: 'Limitador de taxa',
+    does: 'Fica na entrada e conta os pedidos de cada endereço. Quem manda demais leva erro ali mesmo, sem chegar aos servidores.',
+    facts: () => [`Deixa passar ${limiter.cap} pedidos por segundo de cada endereço`, 'Cliente de verdade manda pouco e passa sempre'],
+  },
+  breaker: {
+    label: 'Disjuntor',
+    name: 'Disjuntor',
+    does: 'Fica entre o servidor e um serviço de fora. Quando o serviço trava, ele para de esperar e devolve erro na hora, pra não prender as vagas do servidor.',
+    facts: () => [
+      `Espera a resposta por ${seconds(RESILIENCE.wait)}`,
+      `Com ${breaker.cap} falhas seguidas, abre por ${seconds(RESILIENCE.open)}`,
+      'Depois deixa um pedido passar pra testar',
+    ],
+  },
+  partner: {
+    label: 'Parceiro',
+    name: 'Parceiro',
+    does: 'Um serviço de outra empresa, que o servidor chama antes de gravar a compra. Não é seu: não dá pra tirar nem trocar de tamanho.',
+    facts: () => [`Responde em ${seconds(partner.work)} quando está bem`, `Quando trava, demora ${seconds(RESILIENCE.stall)}`],
+  },
 }
 
 const name = namer(pieces)
@@ -107,6 +129,9 @@ const GENDER: Record<PieceKind, Gender> = {
   replica: 'a',
   queue: 'a',
   worker: 'o',
+  limiter: 'o',
+  breaker: 'o',
+  partner: 'o',
 }
 
 /** "o Servidor A", "a Fila" */
@@ -156,6 +181,11 @@ export const whyNot: Record<string, string> = {
   [pairKey('db', 'queue')]: 'A fila entrega tarefas pros workers. Quem grava no banco é o worker.',
   [pairKey('replica', 'worker')]: 'O worker precisa gravar, e a réplica só aceita leitura. Ligue o worker no banco principal.',
   [pairKey('replica', 'replica')]: 'Réplica copia do banco principal, não de outra réplica.',
+  [pairKey('client', 'breaker')]: 'O disjuntor não atende usuários. Ele fica entre o servidor e o serviço de fora.',
+  [pairKey('client', 'partner')]: 'Os usuários não falam com o parceiro. Quem chama é o servidor.',
+  [pairKey('lb', 'breaker')]: LB_ONLY,
+  [pairKey('lb', 'partner')]: LB_ONLY,
+  [pairKey('breaker', 'db')]: 'O disjuntor protege a chamada pro serviço de fora, não o banco.',
 }
 
 function refusal(why: WireRefusal): string {
@@ -201,6 +231,16 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} recebeu uma versão com defeito: continua no ar, mas responde erro na hora. Ninguém percebeu.`
     case 'fixed':
       return `${The(at(ev.node))} voltou pra versão boa.`
+    case 'slow':
+      return `${The(at(ev.node))} ficou lento: continua respondendo, mas leva ${seconds(RESILIENCE.stall)}.`
+    case 'fast':
+      return `${The(at(ev.node))} voltou a responder no tempo normal.`
+    case 'tripped':
+      return `${The(at(ev.node))} abriu: ${the(at(ev.of))} não responde a tempo, então ele passou a recusar na hora e as vagas dos servidores ficam livres.`
+    case 'reset':
+      return `${The(at(ev.node))} fechou de novo: o pedido de teste voltou bem.`
+    case 'limiting':
+      return `${The(at(ev.node))} começou a cortar o excesso do robô.`
     case 'lured':
       return `${The(at(ev.node))} está mandando pedidos a mais ${toThe(at(ev.to))}: quem devolve erro na hora fica com poucos pedidos em andamento e parece o mais livre.`
     case 'detected': {
@@ -249,6 +289,14 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} ficou sem memória: os pedidos que estão lá dentro ocupam tudo. Começou a recusar.`
     case 'fault':
       return `${N} está com defeito: responde erro na hora.`
+    case 'limited':
+      return `${N} cortou um pedido: veio demais do mesmo endereço.`
+    case 'breaker-open':
+      return `${N} está aberto: recusa na hora, sem chamar o serviço de fora.`
+    case 'breaker-timeout':
+      return `${N} desistiu de esperar o serviço de fora.`
+    case 'no-partner':
+      return node.kind === 'breaker' ? `${N} não está ligado em nenhum serviço de fora.` : `${N} precisa do serviço de fora pra gravar e não está ligado nele.`
     case 'down':
       return `Ainda chegam pedidos ${inThe(node)}, que está fora do ar. Esses se perdem.`
     case 'db-down':
@@ -296,6 +344,14 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
       return `${N} recusou ${pedidos}: a memória estava toda ocupada.`
     case 'fault':
       return `${N} respondeu erro em ${pedidos}: estava com a versão com defeito.`
+    case 'limited':
+      return `${N} cortou ${pedidos}: vieram demais do mesmo endereço.`
+    case 'breaker-open':
+      return `${N} recusou ${pedidos} na hora: estava aberto, protegendo os servidores.`
+    case 'breaker-timeout':
+      return `${N} desistiu de esperar o serviço de fora em ${pedidos}.`
+    case 'no-partner':
+      return `${N} não tinha como chamar o serviço de fora em ${pedidos}.`
     case 'down':
       return `${cap(pedidos)} ${c.count === 1 ? 'foi mandado' : 'foram mandados'} ${toThe(node)} depois da queda.`
     case 'db-down':
@@ -337,6 +393,14 @@ function mark(c: Cause): string {
       return `memória cheia: ${c.count}`
     case 'fault':
       return `defeito: ${c.count} com erro`
+    case 'limited':
+      return `cortou ${c.count}`
+    case 'breaker-open':
+      return `aberto: recusou ${c.count}`
+    case 'breaker-timeout':
+      return `${c.count} sem resposta`
+    case 'no-partner':
+      return 'sem serviço de fora'
     case 'down':
       return `${c.count} perdidos na queda`
     case 'db-down':
@@ -743,6 +807,47 @@ const levels: Record<LevelId, LevelText> = {
     lesson: {
       title: 'Projeto completo',
       body: 'Nenhuma peça resolve tudo. Cada uma tira um tipo de carga de cima de outra: a CDN poupa os servidores, o cache poupa o banco, a fila poupa quem está esperando. O trabalho de projetar é achar o gargalo da vez e saber qual peça alivia ele.',
+    },
+  },
+
+  'robo-na-porta': {
+    title: 'Robô na porta',
+    ask: 'Continuar atendendo os clientes enquanto um robô varre o cardápio.',
+    story: [
+      'Um concorrente pôs um robô pra copiar os preços da PãoJá. Ele pede o cardápio inteiro, item por item, sem parar, tudo do mesmo endereço.',
+      'O cache não ajuda: o robô pede justamente o que ninguém pede. Cada pedido dele ocupa um servidor e vai até o banco, e os clientes de verdade ficam sem vaga.',
+      'Crescer pra aguentar o robô não cabe no orçamento. E ele nem é cliente: os pedidos dele não entram na conta do que o projeto precisa atender.',
+    ],
+    scenario: `5 consultas e 1 compra por segundo, o tempo todo. Aos 8 s o robô chega: mais 14 pedidos por segundo, de um endereço só.`,
+    phases: ['Dia normal', 'O robô chegou'],
+    hints: [
+      'Rode como está e olhe os servidores quando o robô chega: os pedidos dele são os que têm uma anteninha.',
+      `Um Limitador de taxa conta os pedidos de cada endereço e deixa passar só ${limiter.cap} por segundo. Cliente de verdade nunca chega nisso; o robô passa muito.`,
+      'Ele tem que ficar na entrada, antes do balanceador: ligue os usuários nele, e ele no balanceador. O que é cortado ali nem chega aos servidores.',
+    ],
+    lesson: {
+      title: 'Nem todo pedido merece resposta',
+      body: 'Capacidade é pra cliente. Quando um endereço só manda mais que todos os outros juntos, a resposta barata não é crescer: é recusar na porta. O limitador de taxa conta por origem, e por isso não atrapalha quem usa o site de verdade. Ele também protege de um erro seu: um aplicativo com defeito que fica pedindo sem parar parece um robô, e recebe o mesmo tratamento.',
+    },
+  },
+  'parceiro-travou': {
+    title: 'O parceiro travou',
+    ask: 'Manter o cardápio no ar quando o pagamento parar de responder.',
+    story: [
+      'A PãoJá passou a cobrar pelo cartão dentro do site. Quem cobra é um parceiro de pagamento: o servidor chama o parceiro e, quando ele confirma, grava a compra.',
+      `Hoje o parceiro vai ficar lento por alguns segundos: em vez de responder na hora, leva ${secs(RESILIENCE.stall)}. O servidor fica com a vaga presa esperando, e as vagas acabam.`,
+      'Enquanto o parceiro estiver lento, as compras vão falhar: isso não tem jeito. O que não pode é o cardápio sair do ar junto.',
+    ],
+    scenario: '4 consultas e 1,5 compra por segundo. Dos 10 aos 16 s, o parceiro de pagamento fica lento.',
+    phases: ['Tudo normal', 'Parceiro lento', 'Parceiro de volta'],
+    hints: [
+      'Rode como está e olhe as vagas dos servidores quando o parceiro fica lento: elas enchem de compras esperando, e as consultas ficam de fora.',
+      `Um Disjuntor entra entre o servidor e o parceiro. Ele espera só ${seconds(RESILIENCE.wait)} e, com ${breaker.cap} falhas seguidas, passa a recusar na hora, sem nem chamar.`,
+      'Tire o fio de cada servidor pro parceiro e ligue o servidor no disjuntor, e o disjuntor no parceiro. A compra falha rápido e a vaga volta pra quem quer ver o cardápio.',
+    ],
+    lesson: {
+      title: 'Errar rápido',
+      body: 'Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, para de chamar por um tempo e testa de vez em quando pra ver se voltou. Você perde as compras daqueles segundos, que já estavam perdidas, e salva todo o resto.',
     },
   },
 
@@ -1155,7 +1260,7 @@ const TIERS_PT: Record<Tier, { name: string; about: string }> = {
   tutorial: { name: 'Tutorial', about: 'Montar, ligar, rodar o ensaio e trocar o tamanho da máquina.' },
   junior: { name: 'Júnior', about: 'Crescer: várias máquinas atrás de um balanceador, e folga pra uma cair.' },
   pleno: { name: 'Pleno', about: 'Tirar carga do gargalo: cache, fila e CDN.' },
-  senior: { name: 'Sênior', about: 'A queda do banco e o projeto completo.' },
+  senior: { name: 'Sênior', about: 'A queda do banco, o projeto completo e as falhas que vêm de fora.' },
 }
 
 // ───────────── tudo junto ─────────────
@@ -1260,6 +1365,8 @@ export const pt: Messages = {
     back: 'Voltar ao desenho',
     crash: 'queda',
     fault: 'defeito',
+    slow: 'lentidão',
+    bot: 'robô',
     legend: 'Legenda dos pedidos',
     request: 'pedido indo',
     reply: 'resposta',
@@ -1369,6 +1476,9 @@ export const pt: Messages = {
   piece: {
     down: 'fora do ar',
     faulty: 'com defeito',
+    slow: 'lento',
+    breaker: { closed: 'fechado', open: 'aberto', testing: 'testando' },
+    cut: (n) => `cortou ${n}`,
     load: (busy, slots, waiting) => `${busy} de ${slots} vagas ocupadas, ${waiting} esperando`,
     primary: 'principal',
     empty: 'vazio',
@@ -1586,7 +1696,7 @@ export const pt: Messages = {
       'Arraste as peças pra folha e ligue uma na outra, puxando da bolinha ao lado dela.',
       'Rode o ensaio. Os pedidos percorrem o desenho, e o revisor marca a lápis vermelho onde eles se perderam.',
     ],
-    path: 'São nove pranchas em quatro níveis, do tutorial ao sênior, mais casos clássicos de entrevista. Travou? Peça uma dica.',
+    path: 'São onze pranchas em quatro níveis, do tutorial ao sênior, mais casos clássicos de entrevista. Travou? Peça uma dica.',
     saved: 'Seu progresso fica salvo neste navegador.',
     signIn: 'Entrar com o GitHub é opcional: serve pra ver como os outros resolveram e guardar o progresso na sua conta.',
     source: 'O jogo é de graça e tem código aberto.',
@@ -1630,7 +1740,7 @@ export const pt: Messages = {
 
   index: {
     title: 'Pranchas do projeto PãoJá',
-    lead: 'Nove pranchas em quatro níveis, da primeira página no ar até o maior movimento do ano.',
+    lead: 'Onze pranchas em quatro níveis, da primeira página no ar até o dia em que o parceiro trava.',
     close: 'Fechar',
     lockedUntil: (number) => `aprove a ${number} primeiro`,
     approved: (cost) => `aprovada${cost ? ` com ${cost}` : ''}`,

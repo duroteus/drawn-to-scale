@@ -8,7 +8,7 @@ import { clock, clockView, onTick, seek, skipToEnd, stepEvent, togglePlay } from
 import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runSheet, setSpeed } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Parts } from './Parts.tsx'
-import { Icon, RequestGlyph } from './Symbol.tsx'
+import { BotGlyph, Icon, RequestGlyph } from './Symbol.tsx'
 
 const ORDER: ReqKind[] = ['read', 'write', 'static', 'job']
 const CHART_H = 40
@@ -90,7 +90,7 @@ function Timeline() {
         </svg>
         {level.events.map((ev, i) => (
           <span key={i} className="timeline__crash" style={{ left: at(ev.at) }}>
-            <span>{ev.type === 'fault' ? t.bench.fault : t.bench.crash}</span>
+            <span>{ev.type === 'fault' ? t.bench.fault : ev.type === 'slow' ? t.bench.slow : t.bench.crash}</span>
           </span>
         ))}
         {result &&
@@ -244,6 +244,7 @@ function Legend() {
   const level = useStore(game, levelOf)
   const t = useT()
   const kinds = ORDER.filter((k) => Object.values(level.traffic).some((streams) => streams.some((s) => s.kind === k)))
+  const bots = Object.values(level.traffic).some((streams) => streams.some((s) => s.bot))
   return (
     <div className="legend" role="group" aria-label={t.bench.legend}>
       <ul>
@@ -253,6 +254,12 @@ function Legend() {
             {wordsOf(t, level).requests[kind].one}
           </li>
         ))}
+        {bots && (
+          <li>
+            <BotGlyph />
+            {t.bench.bot}
+          </li>
+        )}
       </ul>
       <ul className="legend__key">
         <li>

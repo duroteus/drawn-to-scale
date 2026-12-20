@@ -27,8 +27,9 @@ export function meets(req: Requirement, value: number): boolean {
   return value <= req.max
 }
 
+/** O pedido entra na conta de um requisito? Os do robô nunca entram: ele não é cliente. */
 function matches(req: ReqRec, kinds: ReqKind[] | undefined): boolean {
-  return !kinds || kinds.includes(req.kind)
+  return !req.bot && (!kinds || kinds.includes(req.kind))
 }
 
 /** p95 pelo método do posto mais próximo, sobre uma lista já ordenada. */
@@ -64,7 +65,7 @@ function check(req: Requirement, run: SimRun, cost: number): Check {
   if (req.type === 'jobs') {
     // Das tarefas que o sistema aceitou, quantas ficaram prontas. Tarefa recusada
     // na entrada já pesa no requisito de pedidos atendidos, não aqui.
-    const jobs = run.reqs.filter((r) => r.kind === 'job')
+    const jobs = run.reqs.filter((r) => r.kind === 'job' && !r.bot)
     const accepted = jobs.filter((r) => r.ok)
     const done = accepted.filter((r) => r.jobDone != null).sort((a, b) => a.jobDone! - b.jobDone!)
     const none = jobs.length ? 0 : 1
@@ -120,6 +121,8 @@ function causes(run: SimRun): Cause[] {
     else map.set(key, { reason, node, count: 1, job })
   }
   for (const r of run.reqs) {
+    // Pedido de robô que deu erro não é perda: é o que se quer.
+    if (r.bot) continue
     if (!r.ok && r.reason) add(r.reason, r.at ?? r.where, false)
     else if (r.ok && r.jobFail) add(r.jobFail, r.jobAt ?? r.where, true)
   }
@@ -133,8 +136,8 @@ export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
     passed: checks.every((c) => c.pass),
     checks,
     causes: causes(run),
-    total: run.reqs.length,
-    ok: run.reqs.filter((r) => r.ok).length,
+    total: run.reqs.filter((r) => !r.bot).length,
+    ok: run.reqs.filter((r) => r.ok && !r.bot).length,
     cost,
   }
 }

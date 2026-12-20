@@ -193,6 +193,52 @@ const MODELS: Record<PieceKind, ReactNode> = {
       <Box o={[32, 37]} size={[9, 9, 7]} at={[4.5, 4.5, 20]} left={flap} />
     </>
   ),
+
+  // Um portão baixo: o medidor na frente conta quem passa, e em cima o caminho afunila.
+  limiter: (
+    <Box
+      o={[30, 27]}
+      size={[26, 20, 15]}
+      top={<path className="m-ink m-ink--bold" d="M3.5 3.5L12 8.6M3.5 16.5L12 11.4M12 10H23M19.6 6.8L23 10L19.6 13.2" />}
+      left={
+        <>
+          <circle className="m-ink" cx="9" cy="7.5" r="5.2" />
+          <path className="m-ink m-ink--bold" d="M9 7.5L12.4 10.6" />
+          <circle className="m-fill" cx="9" cy="7.5" r="1.2" />
+          <path className="m-ink" d="M17.5 5H22.5M17.5 8.5H22.5" />
+        </>
+      }
+      right={<circle className="m-led" cx="10" cy="7.5" r="1.6" />}
+    />
+  ),
+
+  // Uma chave de disjuntor em pé: a janela na frente, com a alavanca levantada.
+  breaker: (
+    <Box
+      o={[32, 36]}
+      size={[15, 13, 30]}
+      left={
+        <>
+          <path className="m-ink" d="M3.5 6.5H11.5V23.5H3.5Z" />
+          <path className="m-fill" d="M5.3 14.5H9.7V21.5H5.3Z" />
+          <path className="m-ink" d="M6 10H9" />
+        </>
+      }
+      right={<circle className="m-led" cx="6.5" cy="24.5" r="1.5" />}
+      top={<path className="m-ink" d="M4 6.5H11" />}
+    />
+  ),
+
+  // Uma nuvem com um cartão: um serviço que roda fora daqui, na casa de outra empresa.
+  partner: (
+    <>
+      <path className="m-body" d="M17 46h30a9.5 9.5 0 0 0 1.6-18.9A13 13 0 0 0 23.6 24.6A10.8 10.8 0 0 0 17 46z" />
+      <rect className="m-top" x="23" y="31.5" width="18" height="11" rx="1.6" />
+      <path className="m-fill" d="M23 34.4h18v2.6H23z" />
+      <rect className="m-ink" x="23" y="31.5" width="18" height="11" rx="1.6" />
+      <path className="m-ink" d="M26 39.8h5" />
+    </>
+  ),
 }
 
 /** O ponto do chão em que cada miniatura "pisa", pra posicionar numa cena maior. */
@@ -206,6 +252,9 @@ const GROUND: Record<PieceKind, V2> = {
   replica: [28, 46],
   queue: [32, 41.25],
   worker: [32, 46],
+  limiter: [32, 41.5],
+  breaker: [32, 46],
+  partner: [32, 46.5],
 }
 
 /** Sombra de contato de cada miniatura: [cx, cy, rx, ry]. Cai um pouco pra direita, longe da luz. */
@@ -219,6 +268,9 @@ const SHADOW: Record<PieceKind, [number, number, number, number]> = {
   replica: [33, 53.2, 23, 6],
   queue: [35, 53.4, 28, 6.4],
   worker: [35, 53.8, 20, 5.8],
+  limiter: [35, 53.4, 26, 6.4],
+  breaker: [35, 53.8, 17, 5.4],
+  partner: [34, 53.6, 23, 5],
 }
 
 /**

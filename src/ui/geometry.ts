@@ -31,6 +31,9 @@ const EXTENT: Record<PieceKind, [number, number]> = {
   replica: [31, 28],
   queue: [33, 14],
   worker: [24, 22],
+  limiter: [28, 20],
+  breaker: [20, 29],
+  partner: [27, 22],
 }
 
 /** Meia largura da miniatura: onde ficam as bolinhas de ligar. */

@@ -29,6 +29,17 @@ export function RequestGlyph({ kind, hollow = false }: { kind: ReqKind; hollow?:
   )
 }
 
+/** O pedido de robô, na legenda: um círculo na cor da tinta, com a anteninha que a animação desenha. */
+export function BotGlyph() {
+  return (
+    <svg className="glyph glyph--bot" width="14" height="16" viewBox="0 -2 14 16" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      <circle cx="7" cy="8.4" r="4.2" />
+      <path d="M7 3.6V1" />
+      <circle cx="7" cy="0" r="1.1" stroke="none" />
+    </svg>
+  )
+}
+
 /** Ícones dos controles. Desenhados aqui pra ter o mesmo traço dos símbolos das peças. */
 const ICONS = {
   play: <path d="M7 4.5v15l12-7.5z" fill="currentColor" />,

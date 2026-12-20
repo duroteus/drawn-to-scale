@@ -1,4 +1,4 @@
-import { SPEED, TIMING, balanceOf, cpuMs, hopMs, machineOf, memoryOf, sizeOf, specOf, usesMachine } from './pieces.ts'
+import { RESILIENCE, SPEED, TIMING, balanceOf, cpuMs, hopMs, machineOf, memoryOf, sizeOf, specOf, usesMachine } from './pieces.ts'
 import type { PieceSpec } from './pieces.ts'
 import { mulberry32, zipfSampler } from './rng.ts'
 import type {
@@ -39,7 +39,7 @@ import type {
  */
 
 type Reply = { ok: true; hit?: boolean } | { ok: false; reason: FailReason; at: number }
-type Msg = 'req' | 'get' | 'read' | 'write' | 'enqueue'
+type Msg = 'req' | 'get' | 'read' | 'write' | 'enqueue' | 'pay'
 
 const OK: Reply = { ok: true }
 const noop = () => {}
@@ -89,6 +89,16 @@ interface Rt {
   faulty: boolean
   /** Balanceador no menos conexões: quantos pedidos já mandou pra um servidor com defeito. */
   lured: number
+  /** Serviço de fora: está lento (responde certo, mas demora). */
+  slow: boolean
+  /** Disjuntor: 0 fechado (deixa passar), 1 aberto (recusa na hora), 2 testando com um pedido. */
+  trip: 0 | 1 | 2
+  /** Disjuntor: falhas seguidas, e até quando fica aberto. */
+  fails: number
+  openUntil: number
+  /** Limitador: fichas do robô (quantos pedidos ainda passam) e quando foram contadas. */
+  tokens: number
+  refilled: number
   epoch: number
   busy: number
   /** Modo avançado: memória ocupada e memória total, em MB (sem limite no modo básico). */
@@ -174,6 +184,8 @@ export interface Arrival {
   client: string
   kind: ReqKind
   key: number
+  /** Pedido de robô. */
+  bot?: boolean
 }
 
 export function rateAt(points: [number, number][], s: number): number {
@@ -209,7 +221,7 @@ export function arrivals(level: Level): Arrival[] {
       for (let t = 0; t < level.duration * 1000; t += step) {
         acc += (rateAt(s.rate, t / 1000) * step) / 1000 / burst
         while (acc >= next) {
-          for (let i = 0; i < burst; i++) out.push({ t, client, kind: s.kind, key: pick ? pick(rng) : 0 })
+          for (let i = 0; i < burst; i++) out.push({ t, client, kind: s.kind, key: pick ? pick(rng) : 0, ...(s.bot ? { bot: true } : {}) })
           next += 0.6 + rng() * 0.8
         }
       }
@@ -256,6 +268,12 @@ export function simulate(design: Design, level: Level): SimRun {
     visibleUp: true,
     faulty: false,
     lured: 0,
+    slow: false,
+    trip: 0,
+    fails: 0,
+    openUntil: 0,
+    tokens: specOf(node, packets).cap,
+    refilled: 0,
     epoch: 0,
     busy: 0,
     mem: 0,
@@ -298,9 +316,12 @@ export function simulate(design: Design, level: Level): SimRun {
 
   // ───────────── transporte ─────────────
 
+  /** A marca que os trechos de viagem de um pedido de robô levam, pra animação desenhar diferente. */
+  const robot = (req: ReqRec): { bot?: true } => (req.bot ? { bot: true } : {})
+
   function call(from: Rt, o: Out, msg: Msg, req: ReqRec, cb: (r: Reply) => void): void {
     const d = hopMs(from.kind, o.to.kind)
-    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub' })
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub', ...robot(req) })
     const ctx: Ctx = { req, msg, from, to: o.to, wire: o.wire, cb, dead: false, replied: false, cpu: false, mem: 0 }
     ag.after(d, () => receive(ctx))
   }
@@ -310,14 +331,14 @@ export function simulate(design: Design, level: Level): SimRun {
     ctx.replied = true
     const d = hopMs(ctx.from.kind, ctx.to.kind)
     const shape = !r.ok ? 'err' : ctx.msg === 'get' && !r.hit ? 'miss' : 'ok'
-    hops.push({ wire: ctx.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: ctx.req.id, kind: ctx.req.kind, shape })
+    hops.push({ wire: ctx.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: ctx.req.id, kind: ctx.req.kind, shape, ...robot(ctx.req) })
     ag.after(d, () => ctx.cb(r))
   }
 
   /** Aviso de mão única: não espera resposta (gravar no cache, replicar pro banco reserva). */
   function send(from: Rt, o: Out, req: ReqRec, onArrive: () => void): void {
     const d = hopMs(from.kind, o.to.kind)
-    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: 'aux' })
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: 'aux', ...robot(req) })
     ag.after(d, onArrive)
   }
 
@@ -360,6 +381,12 @@ export function simulate(design: Design, level: Level): SimRun {
         return dbRecv(node, ctx)
       case 'queue':
         return queueRecv(node, ctx)
+      case 'limiter':
+        return limiterRecv(node, ctx)
+      case 'breaker':
+        return breakerRecv(node, ctx)
+      case 'partner':
+        return partnerRecv(node, ctx)
       default:
         return refuse(ctx, 'no-handler')
     }
@@ -484,7 +511,16 @@ export function simulate(design: Design, level: Level): SimRun {
         readData(node, ctx, (r) => finish(node, ctx, r))
       } else if (req.kind === 'write') {
         yieldCpu(node, ctx)
-        writeData(node, req, (r) => finish(node, ctx, r))
+        if (!outside) return writeData(node, req, (r) => finish(node, ctx, r))
+        // Com um serviço de fora na prancha, a gravação depende dele: primeiro ele, depois o banco.
+        // Se houver disjuntor ligado, a chamada passa por ele.
+        const via = pick(node, 'breaker') ?? pick(node, 'partner')
+        if (!via) return finish(node, ctx, fail(node, 'no-partner'))
+        call(node, via, 'pay', req, (r) => {
+          if (ctx.dead) return
+          if (!r.ok) return finish(node, ctx, r)
+          writeData(node, req, (w) => finish(node, ctx, w))
+        })
       } else {
         const q = pick(node, 'queue')
         if (q) {
@@ -530,6 +566,108 @@ export function simulate(design: Design, level: Level): SimRun {
     const primary = pickPrimary(node)
     if (!primary) return done(noData(node))
     call(node, primary, 'write', req, done)
+  }
+
+  // ───────────── limitador, serviço de fora e disjuntor ─────────────
+
+  /** Há um serviço de fora no desenho: as gravações dependem dele. */
+  const outside = rts.some((r) => r.kind === 'partner')
+
+  /**
+   * O limitador conta os pedidos por endereço de origem. Cada cliente de verdade manda
+   * pouco e passa sempre. O robô é um endereço só mandando sem parar: passam `cap` por
+   * segundo, e o resto volta com erro dali mesmo, sem chegar aos servidores.
+   */
+  function limiterRecv(node: Rt, ctx: Ctx): void {
+    const origin = node.out.find((o) => (o.to.kind === 'lb' || o.to.kind === 'server') && o.to.visibleUp)
+    ag.after(node.spec.work, () => {
+      if (ctx.req.bot) {
+        const cap = node.spec.cap
+        node.tokens = Math.min(cap, node.tokens + ((ag.now - node.refilled) / 1000) * cap)
+        node.refilled = ag.now
+        if (node.tokens < 1) {
+          node.stats.rejected++
+          fx.push({ t: ag.now, node: node.i, type: 'reject' })
+          once(`limiting:${node.i}`, 'good', { code: 'limiting', node: node.i })
+          return reply(ctx, { ok: false, reason: 'limited', at: node.i })
+        }
+        node.tokens -= 1
+      }
+      if (!origin) return refuse(ctx, 'cdn-no-origin')
+      node.active.add(ctx)
+      call(node, origin, 'req', ctx.req, (r) => {
+        node.active.delete(ctx)
+        node.stats.done++
+        reply(ctx, r)
+      })
+    })
+  }
+
+  /** O serviço de fora responde sempre certo. Quando está lento, demora `RESILIENCE.stall`. */
+  function partnerRecv(node: Rt, ctx: Ctx): void {
+    node.active.add(ctx)
+    ag.after(node.slow ? RESILIENCE.stall : node.spec.work, () => {
+      node.active.delete(ctx)
+      node.stats.done++
+      reply(ctx, OK)
+    })
+  }
+
+  /**
+   * O disjuntor repassa a chamada pro serviço de fora, mas não espera pra sempre: passado
+   * `RESILIENCE.wait`, devolve erro e conta uma falha. Com `cap` falhas seguidas ele abre:
+   * recusa na hora, sem nem chamar, por `RESILIENCE.open`. Depois deixa um pedido só passar
+   * pra testar: se voltar bem, fecha; se não, abre de novo.
+   */
+  function breakerRecv(node: Rt, ctx: Ctx): void {
+    const partner = node.out.find((o) => o.to.kind === 'partner')
+    if (!partner) return refuse(ctx, 'no-partner')
+    if (node.trip === 1 && ag.now >= node.openUntil) node.trip = 2
+    else if (node.trip !== 0) {
+      // Aberto, ou já testando com outro pedido: este volta na hora.
+      node.stats.rejected++
+      fx.push({ t: ag.now, node: node.i, type: 'reject' })
+      return reply(ctx, { ok: false, reason: 'breaker-open', at: node.i })
+    }
+    const probing = node.trip === 2
+    let settled = false
+    const failed = (): void => {
+      node.fails++
+      if (probing || node.fails >= node.spec.cap) {
+        const first = node.trip !== 1 && !probing
+        node.trip = 1
+        node.openUntil = ag.now + RESILIENCE.open
+        if (first) {
+          fx.push({ t: ag.now, node: node.i, type: 'trip' })
+          emit('warn', { code: 'tripped', node: node.i, of: partner.to.i })
+        }
+      }
+    }
+    node.active.add(ctx)
+    ag.after(RESILIENCE.wait, () => {
+      if (settled) return
+      settled = true
+      node.active.delete(ctx)
+      node.stats.rejected++
+      failed()
+      fx.push({ t: ag.now, node: node.i, type: 'reject' })
+      reply(ctx, { ok: false, reason: 'breaker-timeout', at: node.i })
+    })
+    call(node, partner, 'pay', ctx.req, (r) => {
+      if (settled) return
+      settled = true
+      node.active.delete(ctx)
+      if (r.ok) {
+        node.fails = 0
+        node.stats.done++
+        if (probing) {
+          node.trip = 0
+          fx.push({ t: ag.now, node: node.i, type: 'recover' })
+          emit('good', { code: 'reset', node: node.i })
+        }
+      } else failed()
+      reply(ctx, r)
+    })
   }
 
   // ───────────── banco e réplica ─────────────
@@ -820,6 +958,21 @@ export function simulate(design: Design, level: Level): SimRun {
     emit('good', { code: 'fixed', node: node.i })
   }
 
+  /** O serviço de fora trava: continua respondendo certo, mas demora. */
+  function stall(node: Rt): void {
+    if (node.slow) return
+    node.slow = true
+    fx.push({ t: ag.now, node: node.i, type: 'fault' })
+    emit('bad', { code: 'slow', node: node.i })
+  }
+
+  function unstall(node: Rt): void {
+    if (!node.slow) return
+    node.slow = false
+    fx.push({ t: ag.now, node: node.i, type: 'recover' })
+    emit('good', { code: 'fast', node: node.i })
+  }
+
   function resolve(target: CrashTarget): Rt | undefined {
     if ('id' in target) return byId.get(target.id)
     const c = rts.filter((r) => r.kind === target.kind && r.up)
@@ -844,7 +997,7 @@ export function simulate(design: Design, level: Level): SimRun {
   function fire(a: Arrival): void {
     const client = byId.get(a.client)
     if (!client) return
-    const req: ReqRec = { id: reqs.length, kind: a.kind, client: client.i, key: a.key, t0: ag.now, t1: -1, ok: false, where: client.i }
+    const req: ReqRec = { id: reqs.length, kind: a.kind, client: client.i, key: a.key, t0: ag.now, t1: -1, ok: false, where: client.i, ...(a.bot ? { bot: true } : {}) }
     reqs.push(req)
     client.stats.received++
     const entry = client.out[0]
@@ -879,10 +1032,12 @@ export function simulate(design: Design, level: Level): SimRun {
       const k = f * n + r.i
       frames.busy[k] = r.busy
       frames.queue[k] = r.kind === 'queue' ? r.msgs.length : r.waiting.length
-      frames.up[k] = r.up ? (r.faulty ? 2 : 1) : 0
+      frames.up[k] = r.up ? (r.faulty ? 2 : r.slow ? 3 : 1) : 0
       frames.mem[k] = Math.min(65535, Math.round(r.mem))
       const looked = r.stats.hits + r.stats.misses
-      frames.aux[k] = r.kind === 'replica' ? (r.promoted ? 1 : 0) : looked ? r.stats.hits / looked : -1
+      if (r.kind === 'breaker') frames.aux[k] = r.trip === 1 ? 1 : r.trip === 2 ? 0.5 : 0
+      else if (r.kind === 'limiter') frames.aux[k] = r.stats.rejected
+      else frames.aux[k] = r.kind === 'replica' ? (r.promoted ? 1 : 0) : looked ? r.stats.hits / looked : -1
     }
   }
 
@@ -898,6 +1053,11 @@ export function simulate(design: Design, level: Level): SimRun {
       if (ev.type === 'fault') {
         fault(target)
         if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1000, () => mend(target))
+        return
+      }
+      if (ev.type === 'slow') {
+        stall(target)
+        if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1000, () => unstall(target))
         return
       }
       crash(target)

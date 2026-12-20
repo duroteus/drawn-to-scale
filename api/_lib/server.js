@@ -57,6 +57,11 @@ var PHOTOS = {
 	count: 10,
 	skew: .6
 };
+/** O robô varre o cardápio inteiro, item por item: quase nada do que ele pede está no cache. */
+var WHOLE_MENU = {
+	count: 400,
+	skew: 0
+};
 var LEVELS = [
 	{
 		id: "no-ar",
@@ -565,6 +570,163 @@ var LEVELS = [
 			p("server", 1, 480, 300, "A"),
 			p("db", 1, 920, 260)
 		], [[USERS$1, "server-1"], ["server-1", "db-1"]])
+	},
+	{
+		kind: "project",
+		id: "robo-na-porta",
+		tier: "senior",
+		number: 10,
+		seed: 173,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS$1]: [
+			{
+				kind: "read",
+				rate: [[0, 5]],
+				keys: MENU
+			},
+			{
+				kind: "write",
+				rate: [[0, 1]]
+			},
+			{
+				kind: "read",
+				rate: [
+					[0, 0],
+					[8, 0],
+					[9, 14],
+					[26, 14]
+				],
+				keys: WHOLE_MENU,
+				bot: true
+			}
+		] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 8,
+			tone: "calm"
+		}, {
+			from: 8,
+			to: 26,
+			tone: "chaos"
+		}],
+		requirements: [{
+			type: "success",
+			min: .98
+		}, {
+			type: "budget",
+			max: 720
+		}],
+		inventory: {
+			limiter: 1,
+			server: 3,
+			cdn: 1,
+			replica: 1
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("lb", 1, 380, 300),
+			p("server", 1, 580, 100, "A"),
+			p("server", 2, 580, 280, "B"),
+			p("server", 3, 580, 460, "C"),
+			p("cache", 1, 780, 40),
+			p("db", 1, 980, 300)
+		], [
+			[USERS$1, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["lb-1", "server-3"],
+			["server-1", "cache-1"],
+			["server-2", "cache-1"],
+			["server-3", "cache-1"],
+			["server-1", "db-1"],
+			["server-2", "db-1"],
+			["server-3", "db-1"]
+		])
+	},
+	{
+		kind: "project",
+		id: "parceiro-travou",
+		tier: "senior",
+		number: 11,
+		seed: 179,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS$1]: [{
+			kind: "read",
+			rate: [[0, 4]],
+			keys: MENU
+		}, {
+			kind: "write",
+			rate: [[0, 1.5]]
+		}] },
+		events: [{
+			at: 10,
+			type: "slow",
+			target: { id: "partner-1" },
+			recoverAfter: 6
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 10,
+				tone: "calm"
+			},
+			{
+				from: 10,
+				to: 16,
+				tone: "chaos"
+			},
+			{
+				from: 16,
+				to: 26,
+				tone: "calm"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .99,
+				kinds: ["read"]
+			},
+			{
+				type: "success",
+				min: .6,
+				kinds: ["write"]
+			},
+			{
+				type: "budget",
+				max: 620
+			}
+		],
+		inventory: {
+			breaker: 1,
+			server: 3,
+			cache: 1
+		},
+		resize: true,
+		preset: design([
+			p("client", 1, 40, 300),
+			p("lb", 1, 260, 300),
+			p("server", 1, 480, 100, "A"),
+			p("server", 2, 480, 280, "B"),
+			p("server", 3, 480, 460, "C"),
+			p("db", 1, 920, 440),
+			p("partner", 1, 920, 100)
+		], [
+			[USERS$1, "lb-1"],
+			["lb-1", "server-1"],
+			["lb-1", "server-2"],
+			["lb-1", "server-3"],
+			["server-1", "db-1"],
+			["server-2", "db-1"],
+			["server-3", "db-1"],
+			["server-1", "partner-1"],
+			["server-2", "partner-1"],
+			["server-3", "partner-1"]
+		])
 	}
 ];
 /**
@@ -1675,7 +1837,50 @@ var SPECS = {
 		cost: 80,
 		slots: 2,
 		jobMs: 2500
+	},
+	/** `cap`: quantos pedidos por segundo passam vindos de um mesmo endereço. */
+	limiter: {
+		...base,
+		kind: "limiter",
+		cost: 60,
+		work: 20,
+		cap: 2
+	},
+	/** `cap`: quantas falhas seguidas abrem o disjuntor. */
+	breaker: {
+		...base,
+		kind: "breaker",
+		cost: 50,
+		cap: 3
+	},
+	/** Serviço de outra empresa: não custa nada e não dá pra mexer. `work` é o tempo normal de resposta. */
+	partner: {
+		...base,
+		kind: "partner",
+		cost: 0,
+		work: 300
 	}
+};
+/** As peças que existiam antes das do fim do sênior, na ordem de `SPECS`. */
+var CLASSIC_KINDS = [
+	"client",
+	"cdn",
+	"lb",
+	"server",
+	"cache",
+	"db",
+	"replica",
+	"queue",
+	"worker"
+];
+/** Tempos do disjuntor e do serviço de fora, em ms. Separados de `TIMING` pelo mesmo motivo. */
+var RESILIENCE = {
+	/** Quanto o serviço de fora demora pra responder quando está lento. */
+	stall: 5e3,
+	/** Quanto o disjuntor espera uma resposta antes de desistir. */
+	wait: 1200,
+	/** Quanto o disjuntor fica aberto antes de deixar um pedido passar pra testar. */
+	open: 3e3
 };
 /** Tempos gerais do mundo, em ms. */
 var TIMING = {
@@ -1695,7 +1900,8 @@ var TIMING = {
 /** Tempo de viagem por um fio, em ms. Depende só dos tipos das pontas, não do desenho. */
 function hopMs(from, to) {
 	if (to === "cdn") return 120;
-	if (to === "cache") return 100;
+	if (to === "cache" || to === "breaker") return 100;
+	if (to === "partner") return 300;
 	if (from === "client" || from === "cdn") return 300;
 	return 200;
 }
@@ -1704,21 +1910,31 @@ var CAN_CALL = {
 	client: [
 		"cdn",
 		"lb",
-		"server"
+		"server",
+		"limiter"
 	],
-	cdn: ["lb", "server"],
+	cdn: [
+		"lb",
+		"server",
+		"limiter"
+	],
 	lb: ["server"],
 	server: [
 		"cache",
 		"db",
 		"replica",
-		"queue"
+		"queue",
+		"breaker",
+		"partner"
 	],
 	cache: [],
 	db: ["replica"],
 	replica: [],
 	queue: ["worker"],
-	worker: ["db"]
+	worker: ["db"],
+	limiter: ["lb", "server"],
+	breaker: ["partner"],
+	partner: []
 };
 /** Os tamanhos, do menor pro maior. Cada degrau dobra as vagas e a sala de espera. */
 var SIZES = [
@@ -2005,6 +2221,12 @@ function addWire(design, aId, bId) {
 		verdict
 	};
 }
+function removeWire(design, id) {
+	return {
+		nodes: design.nodes,
+		wires: design.wires.filter((w) => w.id !== id)
+	};
+}
 /** A peça num tamanho. O tamanho pequeno não fica escrito: é o de toda peça nova. */
 function withSize(node, size) {
 	const { size: _old, ...rest } = node;
@@ -2258,7 +2480,8 @@ function arrivals(level) {
 					t,
 					client,
 					kind: s.kind,
-					key: pick ? pick(rng) : 0
+					key: pick ? pick(rng) : 0,
+					...s.bot ? { bot: true } : {}
 				});
 				next += .6 + rng() * .8;
 			}
@@ -2309,6 +2532,12 @@ function simulate(design, level) {
 		visibleUp: true,
 		faulty: false,
 		lured: 0,
+		slow: false,
+		trip: 0,
+		fails: 0,
+		openUntil: 0,
+		tokens: specOf(node, packets).cap,
+		refilled: 0,
 		epoch: 0,
 		busy: 0,
 		mem: 0,
@@ -2351,6 +2580,8 @@ function simulate(design, level) {
 		noted.add(key);
 		emit(tone, body);
 	}
+	/** A marca que os trechos de viagem de um pedido de robô levam, pra animação desenhar diferente. */
+	const robot = (req) => req.bot ? { bot: true } : {};
 	function call(from, o, msg, req, cb) {
 		const d = hopMs(from.kind, o.to.kind);
 		hops.push({
@@ -2360,7 +2591,8 @@ function simulate(design, level) {
 			t1: ag.now + d,
 			req: req.id,
 			kind: req.kind,
-			shape: msg === "req" ? "req" : "sub"
+			shape: msg === "req" ? "req" : "sub",
+			...robot(req)
 		});
 		const ctx = {
 			req,
@@ -2388,7 +2620,8 @@ function simulate(design, level) {
 			t1: ag.now + d,
 			req: ctx.req.id,
 			kind: ctx.req.kind,
-			shape
+			shape,
+			...robot(ctx.req)
 		});
 		ag.after(d, () => ctx.cb(r));
 	}
@@ -2402,7 +2635,8 @@ function simulate(design, level) {
 			t1: ag.now + d,
 			req: req.id,
 			kind: req.kind,
-			shape: "aux"
+			shape: "aux",
+			...robot(req)
 		});
 		ag.after(d, onArrive);
 	}
@@ -2456,6 +2690,9 @@ function simulate(design, level) {
 			case "db":
 			case "replica": return dbRecv(node, ctx);
 			case "queue": return queueRecv(node, ctx);
+			case "limiter": return limiterRecv(node, ctx);
+			case "breaker": return breakerRecv(node, ctx);
+			case "partner": return partnerRecv(node, ctx);
 			default: return refuse(ctx, "no-handler");
 		}
 	}
@@ -2562,7 +2799,14 @@ function simulate(design, level) {
 				readData(node, ctx, (r) => finish(node, ctx, r));
 			} else if (req.kind === "write") {
 				yieldCpu(node, ctx);
-				writeData(node, req, (r) => finish(node, ctx, r));
+				if (!outside) return writeData(node, req, (r) => finish(node, ctx, r));
+				const via = pick(node, "breaker") ?? pick(node, "partner");
+				if (!via) return finish(node, ctx, fail(node, "no-partner"));
+				call(node, via, "pay", req, (r) => {
+					if (ctx.dead) return;
+					if (!r.ok) return finish(node, ctx, r);
+					writeData(node, req, (w) => finish(node, ctx, w));
+				});
 			} else {
 				const q = pick(node, "queue");
 				if (q) {
@@ -2602,6 +2846,143 @@ function simulate(design, level) {
 		const primary = pickPrimary(node);
 		if (!primary) return done(noData(node));
 		call(node, primary, "write", req, done);
+	}
+	/** Há um serviço de fora no desenho: as gravações dependem dele. */
+	const outside = rts.some((r) => r.kind === "partner");
+	/**
+	* O limitador conta os pedidos por endereço de origem. Cada cliente de verdade manda
+	* pouco e passa sempre. O robô é um endereço só mandando sem parar: passam `cap` por
+	* segundo, e o resto volta com erro dali mesmo, sem chegar aos servidores.
+	*/
+	function limiterRecv(node, ctx) {
+		const origin = node.out.find((o) => (o.to.kind === "lb" || o.to.kind === "server") && o.to.visibleUp);
+		ag.after(node.spec.work, () => {
+			if (ctx.req.bot) {
+				const cap = node.spec.cap;
+				node.tokens = Math.min(cap, node.tokens + (ag.now - node.refilled) / 1e3 * cap);
+				node.refilled = ag.now;
+				if (node.tokens < 1) {
+					node.stats.rejected++;
+					fx.push({
+						t: ag.now,
+						node: node.i,
+						type: "reject"
+					});
+					once(`limiting:${node.i}`, "good", {
+						code: "limiting",
+						node: node.i
+					});
+					return reply(ctx, {
+						ok: false,
+						reason: "limited",
+						at: node.i
+					});
+				}
+				node.tokens -= 1;
+			}
+			if (!origin) return refuse(ctx, "cdn-no-origin");
+			node.active.add(ctx);
+			call(node, origin, "req", ctx.req, (r) => {
+				node.active.delete(ctx);
+				node.stats.done++;
+				reply(ctx, r);
+			});
+		});
+	}
+	/** O serviço de fora responde sempre certo. Quando está lento, demora `RESILIENCE.stall`. */
+	function partnerRecv(node, ctx) {
+		node.active.add(ctx);
+		ag.after(node.slow ? RESILIENCE.stall : node.spec.work, () => {
+			node.active.delete(ctx);
+			node.stats.done++;
+			reply(ctx, OK);
+		});
+	}
+	/**
+	* O disjuntor repassa a chamada pro serviço de fora, mas não espera pra sempre: passado
+	* `RESILIENCE.wait`, devolve erro e conta uma falha. Com `cap` falhas seguidas ele abre:
+	* recusa na hora, sem nem chamar, por `RESILIENCE.open`. Depois deixa um pedido só passar
+	* pra testar: se voltar bem, fecha; se não, abre de novo.
+	*/
+	function breakerRecv(node, ctx) {
+		const partner = node.out.find((o) => o.to.kind === "partner");
+		if (!partner) return refuse(ctx, "no-partner");
+		if (node.trip === 1 && ag.now >= node.openUntil) node.trip = 2;
+		else if (node.trip !== 0) {
+			node.stats.rejected++;
+			fx.push({
+				t: ag.now,
+				node: node.i,
+				type: "reject"
+			});
+			return reply(ctx, {
+				ok: false,
+				reason: "breaker-open",
+				at: node.i
+			});
+		}
+		const probing = node.trip === 2;
+		let settled = false;
+		const failed = () => {
+			node.fails++;
+			if (probing || node.fails >= node.spec.cap) {
+				const first = node.trip !== 1 && !probing;
+				node.trip = 1;
+				node.openUntil = ag.now + RESILIENCE.open;
+				if (first) {
+					fx.push({
+						t: ag.now,
+						node: node.i,
+						type: "trip"
+					});
+					emit("warn", {
+						code: "tripped",
+						node: node.i,
+						of: partner.to.i
+					});
+				}
+			}
+		};
+		node.active.add(ctx);
+		ag.after(RESILIENCE.wait, () => {
+			if (settled) return;
+			settled = true;
+			node.active.delete(ctx);
+			node.stats.rejected++;
+			failed();
+			fx.push({
+				t: ag.now,
+				node: node.i,
+				type: "reject"
+			});
+			reply(ctx, {
+				ok: false,
+				reason: "breaker-timeout",
+				at: node.i
+			});
+		});
+		call(node, partner, "pay", ctx.req, (r) => {
+			if (settled) return;
+			settled = true;
+			node.active.delete(ctx);
+			if (r.ok) {
+				node.fails = 0;
+				node.stats.done++;
+				if (probing) {
+					node.trip = 0;
+					fx.push({
+						t: ag.now,
+						node: node.i,
+						type: "recover"
+					});
+					emit("good", {
+						code: "reset",
+						node: node.i
+					});
+				}
+			} else failed();
+			reply(ctx, r);
+		});
 	}
 	function dbRecv(node, ctx) {
 		const write = ctx.msg === "write";
@@ -2931,6 +3312,33 @@ function simulate(design, level) {
 			node: node.i
 		});
 	}
+	/** O serviço de fora trava: continua respondendo certo, mas demora. */
+	function stall(node) {
+		if (node.slow) return;
+		node.slow = true;
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type: "fault"
+		});
+		emit("bad", {
+			code: "slow",
+			node: node.i
+		});
+	}
+	function unstall(node) {
+		if (!node.slow) return;
+		node.slow = false;
+		fx.push({
+			t: ag.now,
+			node: node.i,
+			type: "recover"
+		});
+		emit("good", {
+			code: "fast",
+			node: node.i
+		});
+	}
 	function resolve(target) {
 		if ("id" in target) return byId.get(target.id);
 		const c = rts.filter((r) => r.kind === target.kind && r.up);
@@ -2959,7 +3367,8 @@ function simulate(design, level) {
 			t0: ag.now,
 			t1: -1,
 			ok: false,
-			where: client.i
+			where: client.i,
+			...a.bot ? { bot: true } : {}
 		};
 		reqs.push(req);
 		client.stats.received++;
@@ -3003,10 +3412,12 @@ function simulate(design, level) {
 			const k = f * n + r.i;
 			frames.busy[k] = r.busy;
 			frames.queue[k] = r.kind === "queue" ? r.msgs.length : r.waiting.length;
-			frames.up[k] = r.up ? r.faulty ? 2 : 1 : 0;
+			frames.up[k] = r.up ? r.faulty ? 2 : r.slow ? 3 : 1 : 0;
 			frames.mem[k] = Math.min(65535, Math.round(r.mem));
 			const looked = r.stats.hits + r.stats.misses;
-			frames.aux[k] = r.kind === "replica" ? r.promoted ? 1 : 0 : looked ? r.stats.hits / looked : -1;
+			if (r.kind === "breaker") frames.aux[k] = r.trip === 1 ? 1 : r.trip === 2 ? .5 : 0;
+			else if (r.kind === "limiter") frames.aux[k] = r.stats.rejected;
+			else frames.aux[k] = r.kind === "replica" ? r.promoted ? 1 : 0 : looked ? r.stats.hits / looked : -1;
 		}
 	}
 	level.phases.forEach((p, index) => {
@@ -3021,6 +3432,11 @@ function simulate(design, level) {
 		if (ev.type === "fault") {
 			fault(target);
 			if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1e3, () => mend(target));
+			return;
+		}
+		if (ev.type === "slow") {
+			stall(target);
+			if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1e3, () => unstall(target));
 			return;
 		}
 		crash(target);
@@ -3065,8 +3481,9 @@ function costOf(design, level) {
 	for (const node of design.nodes) total += specOf(node, level?.packets).cost;
 	return total;
 }
+/** O pedido entra na conta de um requisito? Os do robô nunca entram: ele não é cliente. */
 function matches(req, kinds) {
-	return !kinds || kinds.includes(req.kind);
+	return !req.bot && (!kinds || kinds.includes(req.kind));
 }
 /** p95 pelo método do posto mais próximo, sobre uma lista já ordenada. */
 function p95(sorted) {
@@ -3100,7 +3517,7 @@ function check(req, run, cost) {
 		};
 	}
 	if (req.type === "jobs") {
-		const jobs = run.reqs.filter((r) => r.kind === "job");
+		const jobs = run.reqs.filter((r) => r.kind === "job" && !r.bot);
 		const accepted = jobs.filter((r) => r.ok);
 		const done = accepted.filter((r) => r.jobDone != null).sort((a, b) => a.jobDone - b.jobDone);
 		const none = jobs.length ? 0 : 1;
@@ -3170,8 +3587,11 @@ function causes(run) {
 			job
 		});
 	};
-	for (const r of run.reqs) if (!r.ok && r.reason) add(r.reason, r.at ?? r.where, false);
-	else if (r.ok && r.jobFail) add(r.jobFail, r.jobAt ?? r.where, true);
+	for (const r of run.reqs) {
+		if (r.bot) continue;
+		if (!r.ok && r.reason) add(r.reason, r.at ?? r.where, false);
+		else if (r.ok && r.jobFail) add(r.jobFail, r.jobAt ?? r.where, true);
+	}
 	return [...map.values()].sort((a, b) => b.count - a.count);
 }
 function evaluate(run, design, level) {
@@ -3181,8 +3601,8 @@ function evaluate(run, design, level) {
 		passed: checks.every((c) => c.pass),
 		checks,
 		causes: causes(run),
-		total: run.reqs.length,
-		ok: run.reqs.filter((r) => r.ok).length,
+		total: run.reqs.filter((r) => !r.bot).length,
+		ok: run.reqs.filter((r) => r.ok && !r.bot).length,
 		cost
 	};
 }
@@ -3244,6 +3664,8 @@ function pointsOf(level, verdict) {
 * peças nem das pranchas, que já entram na versão sozinhos): toda nota antiga deixa de valer.
 */
 var ENGINE_VERSION = 1;
+/** As peças que entraram depois: só contam na versão das pranchas que usam alguma. */
+var SENIOR_KINDS = Object.keys(SPECS).filter((kind) => !CLASSIC_KINDS.includes(kind));
 /** FNV-1a de 32 bits, em hexadecimal: curto e estável, só pra saber se algo mudou. */
 function hash(text) {
 	let h = 0x811c9dc5;
@@ -3260,13 +3682,20 @@ function levelVersion(level) {
 		MACHINES,
 		SPEED
 	} : {};
+	const classic = Object.fromEntries(CLASSIC_KINDS.map((kind) => [kind, SPECS[kind]]));
+	const extra = SENIOR_KINDS.filter((kind) => level.inventory[kind] || level.preset.nodes.some((n) => n.kind === kind));
+	const senior = extra.length ? {
+		SENIOR: Object.fromEntries(extra.map((kind) => [kind, SPECS[kind]])),
+		RESILIENCE
+	} : {};
 	return hash(JSON.stringify({
 		engine: ENGINE_VERSION,
 		level,
-		SPECS,
+		SPECS: classic,
 		SIZE_COSTS,
 		TIMING,
-		...catalog
+		...catalog,
+		...senior
 	}));
 }
 /** As peças (com tamanho, máquina ou algoritmo) e as ligações, em ordem estável. Mover peça não muda a solução. */
@@ -3298,13 +3727,14 @@ function scoreDesign(levelId, raw) {
 	}
 	if (claimed !== fingerprint(design)) return null;
 	const res = runTest(design, level);
-	const served = res.reqs.filter((r) => r.ok);
+	const asked = res.reqs.filter((r) => !r.bot);
+	const served = asked.filter((r) => r.ok);
 	return {
 		levelId,
 		version: levelVersion(level),
 		passed: res.verdict.passed,
 		cost: res.verdict.cost,
-		success: res.reqs.length ? served.length / res.reqs.length : 1,
+		success: asked.length ? served.length / asked.length : 1,
 		p95: p95Of(served.map((r) => r.t1 - r.t0)),
 		pieces: design.nodes.length,
 		wires: design.wires.length,
@@ -3351,6 +3781,13 @@ var Draft = class {
 		const { design, verdict } = addWire(this.design, a, b);
 		if (!verdict.ok) throw new Error(`prancha ${this.level.id}: ${a} × ${b}: ${verdict.why.code}`);
 		this.design = design;
+		return this;
+	}
+	/** Tira a ligação entre duas peças. */
+	unwire(a, b) {
+		const wire = this.design.wires.find((w) => w.from === a && w.to === b || w.from === b && w.to === a);
+		if (!wire) throw new Error(`prancha ${this.level.id}: ${a} e ${b} não estão ligadas`);
+		this.design = removeWire(this.design, wire.id);
 		return this;
 	}
 	/** Modo avançado: põe a peça numa máquina do catálogo. */
@@ -3448,6 +3885,15 @@ var SOLUTIONS = {
 		d.wire("db-1", "replica-1").wire("server-3", "replica-1");
 	},
 	"dia-das-maes": (d) => capstone(d, {}),
+	"robo-na-porta": (d) => {
+		const limiter = d.add("limiter", 210, 300);
+		d.wire(USERS, limiter).wire(limiter, "lb-1");
+	},
+	"parceiro-travou": (d) => {
+		const breaker = d.add("breaker", 700, 100);
+		d.wire(breaker, "partner-1");
+		for (const s of d.ids("server")) d.unwire(s, "partner-1").wire(s, breaker);
+	},
 	laboratorio: (d) => {
 		const server = d.add("server", 480, 300);
 		const db = d.add("db", 920, 300);

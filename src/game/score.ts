@@ -1,6 +1,6 @@
 import { restore } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
-import { MACHINES, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pieces.ts'
+import { CLASSIC_KINDS, MACHINES, RESILIENCE, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pieces.ts'
 import type { Design } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import type { GameLevel } from './levels.ts'
@@ -11,6 +11,9 @@ import { pointsOf } from './points.ts'
  * peças nem das pranchas, que já entram na versão sozinhos): toda nota antiga deixa de valer.
  */
 const ENGINE_VERSION = 1
+
+/** As peças que entraram depois: só contam na versão das pranchas que usam alguma. */
+const SENIOR_KINDS = (Object.keys(SPECS) as (keyof typeof SPECS)[]).filter((kind) => !CLASSIC_KINDS.includes(kind))
 
 /** FNV-1a de 32 bits, em hexadecimal: curto e estável, só pra saber se algo mudou. */
 function hash(text: string): string {
@@ -27,7 +30,12 @@ function hash(text: string): string {
 export function levelVersion(level: GameLevel): string {
   // O catálogo de máquinas só entra na versão das pranchas que usam ele (modo avançado).
   const catalog = level.packets ? { MACHINES, SPEED } : {}
-  return hash(JSON.stringify({ engine: ENGINE_VERSION, level, SPECS, SIZE_COSTS, TIMING, ...catalog }))
+  // As peças do fim do sênior também: a prancha que não usa nenhuma fica com os números
+  // das peças de sempre, na mesma ordem, e a versão dela não muda quando entra peça nova.
+  const classic = Object.fromEntries(CLASSIC_KINDS.map((kind) => [kind, SPECS[kind]]))
+  const extra = SENIOR_KINDS.filter((kind) => level.inventory[kind] || level.preset.nodes.some((n) => n.kind === kind))
+  const senior = extra.length ? { SENIOR: Object.fromEntries(extra.map((kind) => [kind, SPECS[kind]])), RESILIENCE } : {}
+  return hash(JSON.stringify({ engine: ENGINE_VERSION, level, SPECS: classic, SIZE_COSTS, TIMING, ...catalog, ...senior }))
 }
 
 /** A versão atual de toda prancha e etapa. */
@@ -94,13 +102,15 @@ export function scoreDesign(levelId: string, raw: unknown): Score | null {
   if (claimed !== fingerprint(design)) return null
 
   const res = runTest(design, level)
-  const served = res.reqs.filter((r) => r.ok)
+  // Os pedidos de robô não são de cliente: ficam fora da conta.
+  const asked = res.reqs.filter((r) => !r.bot)
+  const served = asked.filter((r) => r.ok)
   return {
     levelId,
     version: levelVersion(level),
     passed: res.verdict.passed,
     cost: res.verdict.cost,
-    success: res.reqs.length ? served.length / res.reqs.length : 1,
+    success: asked.length ? served.length / asked.length : 1,
     p95: p95Of(served.map((r) => r.t1 - r.t0)),
     pieces: design.nodes.length,
     wires: design.wires.length,

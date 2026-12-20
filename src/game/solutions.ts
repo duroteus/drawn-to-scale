@@ -1,4 +1,4 @@
-import { addPiece, addWire, canAdd, resizePiece, setBalance, setMachine } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, removeWire, resizePiece, setBalance, setMachine } from '../engine/design.ts'
 import type { Balance, Design, Level, MachineId, PieceKind, Size } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 
@@ -27,6 +27,14 @@ export class Draft {
     const { design, verdict } = addWire(this.design, a, b)
     if (!verdict.ok) throw new Error(`prancha ${this.level.id}: ${a} × ${b}: ${verdict.why.code}`)
     this.design = design
+    return this
+  }
+
+  /** Tira a ligação entre duas peças. */
+  unwire(a: string, b: string): this {
+    const wire = this.design.wires.find((w) => (w.from === a && w.to === b) || (w.from === b && w.to === a))
+    if (!wire) throw new Error(`prancha ${this.level.id}: ${a} e ${b} não estão ligadas`)
+    this.design = removeWire(this.design, wire.id)
     return this
   }
 
@@ -129,6 +137,17 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.wire('db-1', 'replica-1').wire('server-3', 'replica-1')
   },
   'dia-das-maes': (d) => capstone(d, {}),
+  'robo-na-porta': (d) => {
+    // O limitador entra na frente do balanceador: o fio dos usuários troca de lugar.
+    const limiter = d.add('limiter', 210, 300)
+    d.wire(USERS, limiter).wire(limiter, 'lb-1')
+  },
+  'parceiro-travou': (d) => {
+    // O disjuntor entra no meio do caminho: cada servidor passa a chamar o parceiro por ele.
+    const breaker = d.add('breaker', 700, 100)
+    d.wire(breaker, 'partner-1')
+    for (const s of d.ids('server')) d.unwire(s, 'partner-1').wire(s, breaker)
+  },
   laboratorio: (d) => {
     // A conta: revelar pede 6 núcleos de worker (C4 + C2), o servidor e o banco, 2 cada.
     // E a memória: um álbum são 4 fotos de 600 MB de uma vez, 2,4 GB. Por isso o servidor

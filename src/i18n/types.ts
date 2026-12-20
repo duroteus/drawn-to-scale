@@ -203,6 +203,10 @@ export interface Messages {
     crash: string
     /** Marca na linha do tempo onde uma peça recebe a versão com defeito. */
     fault: string
+    /** Marca na linha do tempo onde um serviço de fora fica lento. */
+    slow: string
+    /** Na legenda: o pedido que vem de um robô. */
+    bot: string
     legend: string
     request: string
     reply: string
@@ -337,6 +341,12 @@ export interface Messages {
     down: string
     /** No ar, mas respondendo erro. */
     faulty: string
+    /** No ar, mas demorando pra responder. */
+    slow: string
+    /** O estado do disjuntor durante o ensaio. */
+    breaker: { closed: string; open: string; testing: string }
+    /** No limitador: quantos pedidos já cortou. */
+    cut(n: number): string
     load(busy: number, slots: number, waiting: number): string
     primary: string
     empty: string

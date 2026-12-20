@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { costAt, machineOf, memoryOf, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
+import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -30,7 +30,7 @@ function ordinal(n: number): string {
 const format = createFormat({ tag: 'en-US', money: (amount) => `$${amount}`, and: 'and', serialComma: true })
 const { money, seconds, rate } = format
 
-const { server, db, cache, queue, worker, lb } = SPECS
+const { server, db, cache, queue, worker, lb, limiter, breaker, partner } = SPECS
 
 /** 2500 → "2.5 seconds" · 1000 → "1 second" */
 function secs(ms: number): string {
@@ -103,6 +103,28 @@ const pieces: Record<PieceKind, PieceText> = {
     does: 'Pulls tasks from the queue and processes them at its own pace. When done, it saves the result to the database.',
     facts: () => [`Processes ${worker.slots} tasks at a time`, `Each task takes ${seconds(worker.jobMs)}`],
   },
+  limiter: {
+    label: 'Limiter',
+    name: 'Rate limiter',
+    does: 'Sits at the entrance and counts the requests from each address. Whoever sends too many gets an error right there, before reaching the servers.',
+    facts: () => [`Lets ${limiter.cap} requests per second through from each address`, 'A real customer sends few and always gets through'],
+  },
+  breaker: {
+    label: 'Breaker',
+    name: 'Circuit breaker',
+    does: "Sits between the server and an outside service. When the service stalls, it stops waiting and returns an error right away, so the server's slots are not held up.",
+    facts: () => [
+      `Waits ${seconds(RESILIENCE.wait)} for the answer`,
+      `After ${breaker.cap} failures in a row, it opens for ${seconds(RESILIENCE.open)}`,
+      'Then it lets one request through as a test',
+    ],
+  },
+  partner: {
+    label: 'Partner',
+    name: 'Partner',
+    does: 'A service run by another company, which the server calls before saving the order. It is not yours: you can not remove it or resize it.',
+    facts: () => [`Answers in ${seconds(partner.work)} when it is well`, `When it stalls, it takes ${seconds(RESILIENCE.stall)}`],
+  },
 }
 
 const name = namer(pieces)
@@ -149,6 +171,11 @@ export const whyNot: Record<string, string> = {
   [pairKey('db', 'queue')]: 'The queue hands tasks to the workers. The worker is the one that writes to the database.',
   [pairKey('replica', 'worker')]: 'The worker needs to write, and the replica only accepts reads. Connect the worker to the primary database.',
   [pairKey('replica', 'replica')]: 'A replica copies from the primary database, not from another replica.',
+  [pairKey('client', 'breaker')]: 'The breaker does not serve users. It sits between the server and the outside service.',
+  [pairKey('client', 'partner')]: 'Users do not talk to the partner. The server is the one that calls it.',
+  [pairKey('lb', 'breaker')]: LB_ONLY,
+  [pairKey('lb', 'partner')]: LB_ONLY,
+  [pairKey('breaker', 'db')]: 'The breaker protects the call to the outside service, not the database.',
 }
 
 function refusal(why: WireRefusal): string {
@@ -185,6 +212,16 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} got a broken release: it stays up but answers with an error right away. Nobody noticed.`
     case 'fixed':
       return `${The(at(ev.node))} is back on the good release.`
+    case 'slow':
+      return `${The(at(ev.node))} got slow: it still answers, but takes ${seconds(RESILIENCE.stall)}.`
+    case 'fast':
+      return `${The(at(ev.node))} is answering at its normal speed again.`
+    case 'tripped':
+      return `${The(at(ev.node))} opened: ${the(at(ev.of))} is not answering in time, so it started refusing right away and the server slots stay free.`
+    case 'reset':
+      return `${The(at(ev.node))} closed again: the test request came back fine.`
+    case 'limiting':
+      return `${The(at(ev.node))} started cutting the bot's excess.`
     case 'lured':
       return `${The(at(ev.node))} is sending extra requests to ${the(at(ev.to))}: a server that returns errors right away has few requests in progress and looks like the freest one.`
     case 'detected': {
@@ -233,6 +270,14 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} ran out of memory: the requests inside it take up all of it. It started refusing.`
     case 'fault':
       return `${N} is broken: it answers with an error right away.`
+    case 'limited':
+      return `${N} cut a request: too many came from the same address.`
+    case 'breaker-open':
+      return `${N} is open: it refuses right away, without calling the outside service.`
+    case 'breaker-timeout':
+      return `${N} gave up waiting for the outside service.`
+    case 'no-partner':
+      return node.kind === 'breaker' ? `${N} is not connected to any outside service.` : `${N} needs the outside service to save and is not connected to it.`
     case 'down':
       return `Requests are still arriving at ${the(node)}, which is down. Those are lost.`
     case 'db-down':
@@ -279,6 +324,14 @@ function cause(c: Cause, design: Design, words: Vocab): string {
       return `${N} refused ${requests}: its memory was all taken.`
     case 'fault':
       return `${N} answered ${requests} with an error: it was on the broken release.`
+    case 'limited':
+      return `${N} cut ${requests}: too many came from the same address.`
+    case 'breaker-open':
+      return `${N} refused ${requests} right away: it was open, protecting the servers.`
+    case 'breaker-timeout':
+      return `${N} gave up waiting for the outside service on ${requests}.`
+    case 'no-partner':
+      return `${N} had no way to call the outside service for ${requests}.`
     case 'down':
       return `${requests} ${one ? 'was' : 'were'} sent to ${the(node)} after it went down.`
     case 'db-down':
@@ -320,6 +373,14 @@ function mark(c: Cause): string {
       return `out of memory: ${c.count}`
     case 'fault':
       return `broken: ${c.count} errors`
+    case 'limited':
+      return `cut ${c.count}`
+    case 'breaker-open':
+      return `open: refused ${c.count}`
+    case 'breaker-timeout':
+      return `${c.count} unanswered`
+    case 'no-partner':
+      return 'no outside service'
     case 'down':
       return `${c.count} lost while down`
     case 'db-down':
@@ -716,6 +777,47 @@ const levels: Record<LevelId, LevelText> = {
     lesson: {
       title: 'The full design',
       body: 'No single part solves everything. Each one takes a kind of load off another: the CDN spares the servers, the cache spares the database, the queue spares whoever is waiting. Designing is finding the current bottleneck and knowing which part relieves it.',
+    },
+  },
+
+  'robo-na-porta': {
+    title: 'Bot at the door',
+    ask: 'Keep serving customers while a bot scrapes the menu.',
+    story: [
+      "A competitor set up a bot to copy BreadNow's prices. It asks for the whole menu, item by item, without stopping, all from the same address.",
+      'The cache does not help: the bot asks for exactly what nobody asks for. Each of its requests takes up a server and goes all the way to the database, and real customers are left without a slot.',
+      'Growing to take the bot does not fit the budget. And it is not even a customer: its requests do not count toward what the design has to serve.',
+    ],
+    scenario: `5 lookups and 1 order per second, the whole time. At 8 s the bot arrives: another 14 requests per second, from a single address.`,
+    phases: ['Normal day', 'The bot arrived'],
+    hints: [
+      'Run it as it is and watch the servers when the bot arrives: its requests are the ones with a little antenna.',
+      `A Rate limiter counts the requests from each address and lets only ${limiter.cap} per second through. A real customer never gets there; the bot goes way over.`,
+      'It has to sit at the entrance, before the load balancer: connect the users to it, and it to the load balancer. What is cut there never reaches the servers.',
+    ],
+    lesson: {
+      title: 'Not every request deserves an answer',
+      body: 'Capacity is for customers. When one address alone sends more than everyone else put together, the cheap answer is not to grow: it is to refuse at the door. The rate limiter counts by origin, which is why it does not get in the way of people really using the site. It also protects you from your own mistakes: a broken app that keeps asking without stopping looks like a bot, and gets the same treatment.',
+    },
+  },
+  'parceiro-travou': {
+    title: 'The partner stalled',
+    ask: 'Keep the menu up when payments stop answering.',
+    story: [
+      'BreadNow now charges cards inside the site. A payment partner does the charging: the server calls the partner and, once it confirms, saves the order.',
+      `Today the partner will be slow for a few seconds: instead of answering right away, it takes ${secs(RESILIENCE.stall)}. The server holds its slot while it waits, and the slots run out.`,
+      'While the partner is slow, orders will fail: there is no way around that. What must not happen is the menu going down with them.',
+    ],
+    scenario: '4 lookups and 1.5 orders per second. From 10 to 16 s, the payment partner is slow.',
+    phases: ['All normal', 'Partner slow', 'Partner back'],
+    hints: [
+      'Run it as it is and watch the server slots when the partner gets slow: they fill up with orders waiting, and the lookups are left out.',
+      `A Circuit breaker goes between the server and the partner. It waits only ${seconds(RESILIENCE.wait)} and, after ${breaker.cap} failures in a row, starts refusing right away, without even calling.`,
+      'Remove the wire from each server to the partner and connect the server to the breaker, and the breaker to the partner. The order fails fast and the slot goes back to whoever wants to see the menu.',
+    ],
+    lesson: {
+      title: 'Fail fast',
+      body: 'A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, stops calling for a while and tests now and then to see if the service is back. You lose the orders of those seconds, which were already lost, and save everything else.',
     },
   },
 
@@ -1129,7 +1231,7 @@ const TIERS_EN: Record<Tier, { name: string; about: string }> = {
   tutorial: { name: 'Tutorial', about: 'Build, connect, run the test and change the machine size.' },
   junior: { name: 'Junior', about: 'Grow: several machines behind a load balancer, and room for one to fail.' },
   pleno: { name: 'Mid-level', about: 'Take load off the bottleneck: cache, queue and CDN.' },
-  senior: { name: 'Senior', about: 'The database going down, and the full design.' },
+  senior: { name: 'Senior', about: 'The database going down, the full design, and the failures that come from outside.' },
 }
 
 /** O nível dentro de uma frase: "junior level", "mid level" (não "mid-level level"). */
@@ -1226,6 +1328,8 @@ export const en: Messages = {
     back: 'Back to drawing',
     crash: 'crash',
     fault: 'fault',
+    slow: 'stall',
+    bot: 'bot',
     legend: 'Request legend',
     request: 'request',
     reply: 'reply',
@@ -1334,6 +1438,9 @@ export const en: Messages = {
   piece: {
     down: 'down',
     faulty: 'broken',
+    slow: 'slow',
+    breaker: { closed: 'closed', open: 'open', testing: 'testing' },
+    cut: (n) => `cut ${n}`,
     load: (busy, slots, waiting) => `${busy} of ${slots} slots busy, ${waiting} waiting`,
     primary: 'primary',
     empty: 'empty',
@@ -1550,7 +1657,7 @@ export const en: Messages = {
       'Drag parts onto the sheet and connect them by pulling from the dot next to a part.',
       'Run the test. Requests travel through the drawing, and the reviewer marks in red pencil where they were lost.',
     ],
-    path: 'Nine sheets in four tiers, from tutorial to senior, plus classic interview cases. Stuck? Ask for a hint.',
+    path: 'Eleven sheets in four tiers, from tutorial to senior, plus classic interview cases. Stuck? Ask for a hint.',
     saved: 'Your progress is saved in this browser.',
     signIn: 'Signing in with GitHub is optional: it lets you see how others solved each sheet and keeps your progress in your account.',
     source: 'The game is free and open source.',
@@ -1594,7 +1701,7 @@ export const en: Messages = {
 
   index: {
     title: 'Sheets of the BreadNow project',
-    lead: 'Nine sheets in four tiers, from the first page going live to the busiest day of the year.',
+    lead: 'Eleven sheets in four tiers, from the first page going live to the day the partner stalls.',
     close: 'Close',
     lockedUntil: (number) => `get ${number} approved first`,
     approved: (cost) => `approved${cost ? ` at ${cost}` : ''}`,

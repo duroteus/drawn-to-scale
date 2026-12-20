@@ -363,6 +363,84 @@ describe('atalhos reprovam pelo motivo certo', () => {
   })
 })
 
+describe('as peças do fim do sênior', () => {
+  it('10: como veio, o robô ocupa os servidores e os clientes ficam sem resposta', () => {
+    const { res, design } = attempt('robo-na-porta', () => {})
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toMatch(/^overload@server/)
+  })
+
+  it('10: o robô não é cliente: os pedidos dele ficam fora da conta', () => {
+    const { res } = attempt('robo-na-porta', (d) => {
+      const limiter = d.add('limiter', 210, 300)
+      d.wire(USERS, limiter).wire(limiter, 'lb-1')
+    })
+    expect(res.verdict.passed).toBe(true)
+    expect(res.verdict.total).toBe(res.reqs.filter((r) => !r.bot).length)
+    expect(res.reqs.filter((r) => r.bot && r.reason === 'limited').length).toBeGreaterThan(150)
+  })
+
+  it('10: limitador solto na folha não corta nada', () => {
+    const { res } = attempt('robo-na-porta', (d) => void d.add('limiter', 210, 300))
+    expect(failed(res)).toEqual(['success'])
+  })
+
+  it('10: crescer pra aguentar o robô não cabe no orçamento', () => {
+    const { res } = attempt('robo-na-porta', (d) => {
+      for (const y of [20, 200, 380]) {
+        const s = d.add('server', 760, y)
+        d.wire('lb-1', s).wire(s, 'db-1').wire(s, 'cache-1')
+      }
+      d.resize('db-1', 2)
+    })
+    expect(failed(res)).toContain('budget')
+  })
+
+  it('11: como veio, o parceiro lento prende as vagas e as consultas caem junto', () => {
+    const { res, design } = attempt('parceiro-travou', () => {})
+    expect(failed(res)).toEqual(['success'])
+    const reads = res.reqs.filter((r) => r.kind === 'read')
+    expect(reads.filter((r) => r.ok).length / reads.length).toBeLessThan(0.97)
+    expect(res.verdict.causes.map((c) => `${c.reason}@${design.nodes[c.node].kind}`)).toContain('timeout@partner')
+  })
+
+  it('11: com o disjuntor, as consultas passam todas e as compras voltam depois', () => {
+    const level = levelById('parceiro-travou')
+    const res = runTest(solve(level), level)
+    const share = (kind: 'read' | 'write') => {
+      const mine = res.reqs.filter((r) => r.kind === kind)
+      return mine.filter((r) => r.ok).length / mine.length
+    }
+    expect(share('read')).toBeGreaterThanOrEqual(0.99)
+    expect(share('write')).toBeGreaterThan(0.6)
+    expect(share('write')).toBeLessThan(0.9)
+    expect(res.events.map((e) => e.code)).toEqual(expect.arrayContaining(['slow', 'tripped', 'fast', 'reset']))
+  })
+
+  it('11: disjuntor ligado só no parceiro, com os servidores ainda chamando direto, não protege nada', () => {
+    const { res } = attempt('parceiro-travou', (d) => void d.wire(d.add('breaker', 700, 100), 'partner-1'))
+    expect(failed(res)).toEqual(['success'])
+  })
+
+  it('11: tirar o parceiro do caminho não é saída: sem ele não há compra', () => {
+    const { res } = attempt('parceiro-travou', (d) => {
+      for (const s of d.ids('server')) d.unwire(s, 'partner-1')
+    })
+    expect(failed(res)).toEqual(['success'])
+    expect(res.reqs.filter((r) => r.kind === 'write').every((r) => !r.ok)).toBe(true)
+  })
+
+  it('11: mais servidores sem disjuntor não cabem no orçamento', () => {
+    const { res } = attempt('parceiro-travou', (d) => {
+      for (const y of [20, 200]) {
+        const s = d.add('server', 700, y)
+        d.wire('lb-1', s).wire(s, 'db-1').wire(s, 'partner-1')
+      }
+    })
+    expect(failed(res)).toContain('budget')
+  })
+})
+
 describe('entrevista: encurtador de links', () => {
   it('1: um servidor só não aguenta', () => {
     const { res, design } = attempt('encurtador-1', (d) => {

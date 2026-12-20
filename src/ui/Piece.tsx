@@ -17,6 +17,8 @@ interface Live {
   up: boolean
   /** No ar, mas com a versão com defeito: respondendo erro. */
   faulty: boolean
+  /** No ar, mas demorando pra responder (serviço de fora travado). */
+  slow: boolean
   aux: number
   /** Modo avançado: memória ocupada, em MB. */
   mem: number
@@ -29,7 +31,7 @@ function useLive(index: number): Live | null {
   if (!result || frame < 0) return null
   const { frames } = result
   const k = frame * frames.n + index
-  return { busy: frames.busy[k], waiting: frames.queue[k], up: frames.up[k] !== 0, faulty: frames.up[k] === 2, aux: frames.aux[k], mem: frames.mem[k] }
+  return { busy: frames.busy[k], waiting: frames.queue[k], up: frames.up[k] !== 0, faulty: frames.up[k] === 2, slow: frames.up[k] === 3, aux: frames.aux[k], mem: frames.mem[k] }
 }
 
 /**
@@ -53,6 +55,11 @@ function Status({ node, live, packets }: { node: PieceNode; live: Live; packets:
   const t = useT()
   if (!live.up) return <span className="token__meta">{t.piece.down}</span>
   if (live.faulty) return <span className="token__meta">{t.piece.faulty}</span>
+  if (live.slow) return <span className="token__meta">{t.piece.slow}</span>
+  if (node.kind === 'breaker') {
+    return <span className="token__meta">{live.aux === 1 ? t.piece.breaker.open : live.aux > 0 ? t.piece.breaker.testing : t.piece.breaker.closed}</span>
+  }
+  if (node.kind === 'limiter') return <span className="token__meta">{live.aux > 0 ? t.piece.cut(live.aux) : <>&nbsp;</>}</span>
   // Modo avançado: o balanceador mostra o algoritmo que está valendo.
   if (packets && node.kind === 'lb') return <span className="token__meta">{t.balance.short[balanceOf(node)]}</span>
   // Modo avançado: os núcleos ocupados e, ao lado, quanto da memória está tomada.
@@ -127,7 +134,9 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
       ? live.mem >= memoryOf(machine) * 0.95
       : Number.isFinite(spec.slots) && spec.queue > 0 && live.busy >= spec.slots && live.waiting >= spec.queue)
   const down = live !== null && !live.up
-  const faulty = live !== null && live.faulty
+  const faulty = live !== null && (live.faulty || live.slow)
+  // Disjuntor aberto: a peça avisa, em vermelho, que está recusando.
+  const tripped = live !== null && node.kind === 'breaker' && live.aux === 1
   // Modo avançado: o algoritmo do balanceador vai escrito embaixo dele, no lugar do preço fixo.
   const balance = packets && node.kind === 'lb' ? t.balance.short[balanceOf(node)] : null
 
@@ -191,7 +200,7 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   if (drop) classes.push(`is-drop-${drop}`)
   if (full) classes.push('is-full')
   if (down) classes.push('is-down')
-  if (faulty) classes.push('is-faulty')
+  if (faulty || tripped) classes.push('is-faulty')
 
   return (
     <div

@@ -120,7 +120,7 @@ Shortcuts: `Ctrl/⌘+Z` undoes, `Ctrl/⌘+Shift+Z` redoes, `Delete` removes the 
 
 ## The sheets
 
-Nine of them, in four tiers. Each tier brings new parts, and only opens after the previous one.
+Eleven of them, in four tiers. Each tier brings new parts, and only opens after the previous one.
 
 | Tier | # | Sheet | What it teaches |
 | --- | --- | --- | --- |
@@ -133,6 +133,8 @@ Nine of them, in four tiers. Each tier brings new parts, and only opens after th
 | | 7 | Bread photos in 4K | A CDN for static files |
 | Senior | 8 | The database stumbled | Replicas and failover |
 | | 9 | Mother's Day | Everything together, on a tight budget |
+| | 10 | Bot at the door | Rate limiter: refusing a bot's excess at the entrance |
+| | 11 | The partner stalled | Circuit breaker: a slow outside service must not stall the whole site |
 
 Machine sizes cost: server $100 / 220 / 500, database $200 / 440 / 1,000, replica $160 / 350 / 800 (`SIZE_COSTS` in `src/engine/pieces.ts`). The load balancer sends to each server in proportion to its size.
 
@@ -154,7 +156,7 @@ To create a case: the steps in `CASES` and the math in `ESTIMATES` (`src/game/le
 
 ## Advanced mode
 
-It opens for players who approved all nine sheets. These are standalone challenges, each from a different client, where you can do the math before testing:
+It opens for players who approved all eleven sheets. These are standalone challenges, each from a different client, where you can do the math before testing:
 
 - **Machine catalogue.** Instead of the S, M and L sizes, servers, databases, caches and workers run on a machine picked from a catalogue: three families (general, compute and memory), from 1 to 8 cores. Each core handles one packet at a time, and every packet inside the machine takes up memory.
 - **Packets with weight.** Each sheet gives the size (MB) and the memory of each kind of request. The spec sheet, inside the game, lists the catalogue and how much one core of each part can handle.
@@ -220,6 +222,7 @@ Sheet texts quote the parts' numbers straight from `SPECS`, so they never drift 
 1. Numbers in `SPECS` and allowed connections in `CAN_CALL` (`src/engine/pieces.ts`).
 2. Its behavior when it receives a call, in `simulate.ts`.
 3. Its name, description and failure sentences in `src/i18n/pt.ts` and `en.ts`; its spot on the sheet in `src/game/catalog.ts`; its miniature in `src/ui/art.tsx`.
+4. Put the part after the others in `SPECS`, outside `CLASSIC_KINDS`: that way it only enters the version of the sheets that use it, and the gallery of the others does not start over (`levelVersion` in `src/game/score.ts`; a test in `src/engine/senior.test.ts` checks the sheets that are already live).
 
 ## License
 

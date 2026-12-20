@@ -27,6 +27,8 @@ export const PAR: Record<Exclude<LevelId, AdvancedId>, number> = {
   'foto-de-pao': 410,
   'banco-tropecou': 700,
   'dia-das-maes': 890,
+  'robo-na-porta': 660,
+  'parceiro-travou': 590,
   'encurtador-1': 420,
   'encurtador-2': 600,
   'encurtador-3': 580,

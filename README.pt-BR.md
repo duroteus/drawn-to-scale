@@ -120,7 +120,7 @@ Atalhos: `Ctrl/⌘+Z` desfaz, `Ctrl/⌘+Shift+Z` refaz, `Delete` tira a peça ou
 
 ## As pranchas
 
-São nove, em quatro níveis. Cada nível traz peças novas, e só abre depois do anterior.
+São onze, em quatro níveis. Cada nível traz peças novas, e só abre depois do anterior.
 
 | Nível | Nº | Prancha | O que ensina |
 | --- | --- | --- | --- |
@@ -133,6 +133,8 @@ São nove, em quatro níveis. Cada nível traz peças novas, e só abre depois d
 | | 7 | Foto de pão em 4K | CDN pra arquivo estático |
 | Sênior | 8 | O banco tropeçou | Réplica e failover |
 | | 9 | Dia das Mães | Tudo junto, com orçamento justo |
+| | 10 | Robô na porta | Limitador de taxa: recusar na entrada o excesso de um robô |
+| | 11 | O parceiro travou | Disjuntor: um serviço de fora lento não pode travar o site inteiro |
 
 Os tamanhos de máquina custam: servidor R$ 100 / 220 / 500, banco R$ 200 / 440 / 1.000, réplica R$ 160 / 350 / 800 (`SIZE_COSTS` em `src/engine/pieces.ts`). O balanceador manda pra cada servidor na proporção do tamanho dele.
 
@@ -154,7 +156,7 @@ Pra criar um caso: as etapas em `CASES` e as contas em `ESTIMATES` (`src/game/le
 
 ## Modo avançado
 
-Abre pra quem aprovou as nove pranchas. São desafios soltos, cada um de um cliente diferente, em que dá pra fazer a conta antes de testar:
+Abre pra quem aprovou as onze pranchas. São desafios soltos, cada um de um cliente diferente, em que dá pra fazer a conta antes de testar:
 
 - **Catálogo de máquinas.** No lugar dos tamanhos P, M e G, servidor, banco, cache e worker rodam numa máquina escolhida num catálogo: três famílias (geral, computação e memória), de 1 a 8 núcleos. Cada núcleo atende um pacote por vez, e todo pacote dentro da máquina ocupa memória.
 - **Pacotes com peso.** Cada prancha diz o tamanho (MB) e a memória de cada tipo de pedido. A ficha técnica, dentro do jogo, traz o catálogo e quanto um núcleo de cada peça dá conta.
@@ -220,6 +222,7 @@ Os textos das pranchas citam os números das peças direto de `SPECS`, pra não 
 1. Números em `SPECS` e ligações permitidas em `CAN_CALL` (`src/engine/pieces.ts`).
 2. O comportamento dela ao receber uma chamada, em `simulate.ts`.
 3. Nome, descrição e as frases de falha dela em `src/i18n/pt.ts` e `en.ts`; lugar na folha em `src/game/catalog.ts`; miniatura em `src/ui/art.tsx`.
+4. Ponha a peça depois das outras em `SPECS`, fora de `CLASSIC_KINDS`: assim ela só entra na versão das pranchas que usam ela, e a galeria das outras não recomeça (`levelVersion` em `src/game/score.ts`; um teste em `src/engine/senior.test.ts` confere as pranchas que já estão no ar).
 
 ## Licença
 

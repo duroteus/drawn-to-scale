@@ -18,6 +18,12 @@ export type PieceKind =
   | 'replica'
   | 'queue'
   | 'worker'
+  /** Limitador de taxa: fica na entrada e corta o excesso de quem manda pedido demais. */
+  | 'limiter'
+  /** Disjuntor: fica entre o servidor e um serviço de fora, e para de esperar quando ele trava. */
+  | 'breaker'
+  /** Serviço de fora (de outra empresa): o servidor chama, mas não manda nele. */
+  | 'partner'
 
 /** O que os usuários pedem. */
 export type ReqKind = 'read' | 'write' | 'static' | 'job'
@@ -103,6 +109,11 @@ export interface Stream {
    * tempo de resposta.
    */
   burst?: number
+  /**
+   * Pedidos de um robô: saem todos do mesmo endereço, sem parar. Não são clientes: não
+   * contam nos requisitos nem no total de pedidos. O limitador de taxa corta o excesso deles.
+   */
+  bot?: boolean
 }
 
 export type CrashTarget = { id: string } | { kind: PieceKind; pick: 'busiest' | 'first' }
@@ -114,8 +125,9 @@ export interface ScenarioEvent {
    * crash: a peça sai do ar, e os vizinhos percebem depois de um tempo.
    * fault: a peça continua no ar, mas responde tudo com erro na hora (subiu uma versão
    * com defeito). Como ela responde, quem chama não percebe que ela está ruim.
+   * slow: a peça continua respondendo certo, mas demora muito (um serviço de fora travado).
    */
-  type: 'crash' | 'fault'
+  type: 'crash' | 'fault' | 'slow'
   target: CrashTarget
   /** Volta ao normal depois de tantos segundos. Ausente: não volta durante o ensaio. */
   recoverAfter?: number
@@ -172,6 +184,10 @@ export type FailReason =
   | 'overload' // a peça estava lotada e recusou
   | 'memory' // modo avançado: a máquina ficou sem memória e recusou
   | 'fault' // a peça está com defeito: respondeu com erro na hora
+  | 'limited' // o limitador de taxa cortou: pedido demais do mesmo endereço
+  | 'breaker-open' // o disjuntor está aberto: recusou na hora, sem chamar o serviço de fora
+  | 'breaker-timeout' // o disjuntor desistiu de esperar o serviço de fora
+  | 'no-partner' // o servidor precisa do serviço de fora e não está ligado nele
   | 'no-db' // servidor sem banco ligado
   | 'db-down' // servidor tem banco, mas nenhum respondendo
   | 'lb-empty' // balanceador sem servidores ligados
@@ -195,6 +211,8 @@ export interface Hop {
   req: number
   kind: ReqKind
   shape: HopShape
+  /** O pedido é de um robô: a animação desenha diferente. */
+  bot?: boolean
 }
 
 /**
@@ -203,7 +221,7 @@ export interface Hop {
  */
 export type HopShape = 'req' | 'sub' | 'ok' | 'err' | 'miss' | 'aux'
 
-export type FxType = 'reject' | 'lost' | 'timeout' | 'crash' | 'recover' | 'fault'
+export type FxType = 'reject' | 'lost' | 'timeout' | 'crash' | 'recover' | 'fault' | 'trip'
 
 /** Efeito pontual numa peça (um X vermelho quando ela recusa um pedido, etc.). */
 export interface Fx {
@@ -227,6 +245,16 @@ export type SimEventBody =
   | { code: 'fixed'; node: number }
   /** O balanceador `node`, no menos conexões, está mandando pedidos a mais pra peça com defeito `to`. */
   | { code: 'lured'; node: number; to: number }
+  /** O serviço de fora ficou lento. */
+  | { code: 'slow'; node: number }
+  /** O serviço de fora voltou a responder no tempo normal. */
+  | { code: 'fast'; node: number }
+  /** O disjuntor abriu: passa a recusar na hora, sem chamar o serviço `of`. */
+  | { code: 'tripped'; node: number; of: number }
+  /** O disjuntor fechou de novo: o serviço voltou a responder. */
+  | { code: 'reset'; node: number }
+  /** O limitador começou a cortar o excesso do robô. */
+  | { code: 'limiting'; node: number }
   | { code: 'detected'; node: number; by: number[] }
   | { code: 'promoted'; node: number; from: number }
   | { code: 'cache-warm'; node: number }
@@ -239,6 +267,8 @@ export interface ReqRec {
   kind: ReqKind
   /** Índice da peça "Usuários" que mandou. */
   client: number
+  /** Pedido de robô: não conta como cliente. */
+  bot?: boolean
   key: number
   t0: number
   /** Quando o usuário recebeu a resposta final (ou desistiu). -1 enquanto pendente. */
@@ -274,9 +304,12 @@ export interface Frames {
   n: number
   busy: Uint16Array
   queue: Uint16Array
-  /** 0: fora do ar. 1: no ar. 2: no ar, mas com defeito (respondendo erro). */
+  /** 0: fora do ar. 1: no ar. 2: no ar, mas com defeito (respondendo erro). 3: no ar, mas lento. */
   up: Uint8Array
-  /** Cache/CDN: taxa de acerto acumulada (0..1, ou -1 sem consultas). Réplica: 1 se promovida. */
+  /**
+   * Cache/CDN: taxa de acerto acumulada (0..1, ou -1 sem consultas). Réplica: 1 se promovida.
+   * Disjuntor: 0 fechado, 1 aberto, 0,5 testando. Limitador: quantos pedidos já cortou.
+   */
   aux: Float32Array
   /** Modo avançado: memória ocupada, em MB. */
   mem: Uint16Array

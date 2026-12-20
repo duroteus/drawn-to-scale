@@ -30,6 +30,9 @@ const COLUMN: Record<PieceKind, 0 | 1 | 2 | 3> = {
   db: 3,
   replica: 3,
   worker: 3,
+  limiter: 0,
+  breaker: 2,
+  partner: 3,
 }
 
 const WITH_LB = [0, 140, 280, 420] as const
@@ -51,6 +54,9 @@ const NARROW_Y: Record<PieceKind, number> = {
   replica: 420,
   queue: 460,
   worker: 460,
+  limiter: 460,
+  breaker: 140,
+  partner: 180,
 }
 
 /** Onde uma peça pousa quando o jogador só clica pra acrescentar (e onde aparece o fantasma dela). */

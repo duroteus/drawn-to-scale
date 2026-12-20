@@ -38,7 +38,28 @@ export const SPECS: Record<PieceKind, PieceSpec> = {
   replica: { ...base, kind: 'replica', cost: 160, slots: 3, queue: 3, readMs: 300, writeMs: 450 },
   queue: { ...base, kind: 'queue', cost: 30, cap: 80 },
   worker: { ...base, kind: 'worker', cost: 80, slots: 2, jobMs: 2500 },
+  // As peças do fim do nível sênior. Ficam depois das outras, e fora da versão das pranchas
+  // que não usam elas (ver `levelVersion`): acrescentar peça não pode recomeçar galeria.
+  /** `cap`: quantos pedidos por segundo passam vindos de um mesmo endereço. */
+  limiter: { ...base, kind: 'limiter', cost: 60, work: 20, cap: 2 },
+  /** `cap`: quantas falhas seguidas abrem o disjuntor. */
+  breaker: { ...base, kind: 'breaker', cost: 50, cap: 3 },
+  /** Serviço de outra empresa: não custa nada e não dá pra mexer. `work` é o tempo normal de resposta. */
+  partner: { ...base, kind: 'partner', cost: 0, work: 300 },
 }
+
+/** As peças que existiam antes das do fim do sênior, na ordem de `SPECS`. */
+export const CLASSIC_KINDS: readonly PieceKind[] = ['client', 'cdn', 'lb', 'server', 'cache', 'db', 'replica', 'queue', 'worker']
+
+/** Tempos do disjuntor e do serviço de fora, em ms. Separados de `TIMING` pelo mesmo motivo. */
+export const RESILIENCE = {
+  /** Quanto o serviço de fora demora pra responder quando está lento. */
+  stall: 5000,
+  /** Quanto o disjuntor espera uma resposta antes de desistir. */
+  wait: 1200,
+  /** Quanto o disjuntor fica aberto antes de deixar um pedido passar pra testar. */
+  open: 3000,
+} as const
 
 /** Tempos gerais do mundo, em ms. */
 export const TIMING = {
@@ -59,22 +80,26 @@ export const TIMING = {
 /** Tempo de viagem por um fio, em ms. Depende só dos tipos das pontas, não do desenho. */
 export function hopMs(from: PieceKind, to: PieceKind): number {
   if (to === 'cdn') return 120 // a CDN fica perto do usuário
-  if (to === 'cache') return 100 // o cache fica colado no servidor
+  if (to === 'cache' || to === 'breaker') return 100 // o cache e o disjuntor ficam colados no servidor
+  if (to === 'partner') return 300 // o serviço de fora fica na internet
   if (from === 'client' || from === 'cdn') return 300 // internet
   return 200 // rede interna
 }
 
 /** Quem pode chamar quem. A direção do fio sai daqui: nunca existem os dois sentidos. */
 export const CAN_CALL: Record<PieceKind, PieceKind[]> = {
-  client: ['cdn', 'lb', 'server'],
-  cdn: ['lb', 'server'],
+  client: ['cdn', 'lb', 'server', 'limiter'],
+  cdn: ['lb', 'server', 'limiter'],
   lb: ['server'],
-  server: ['cache', 'db', 'replica', 'queue'],
+  server: ['cache', 'db', 'replica', 'queue', 'breaker', 'partner'],
   cache: [],
   db: ['replica'],
   replica: [],
   queue: ['worker'],
   worker: ['db'],
+  limiter: ['lb', 'server'],
+  breaker: ['partner'],
+  partner: [],
 }
 
 // ───────────── tamanhos de máquina ─────────────

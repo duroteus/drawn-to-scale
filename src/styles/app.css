@@ -1667,6 +1667,11 @@
   color: var(--job);
 }
 
+/* O pedido de robô: na cor da tinta, que nenhum pedido de cliente usa. */
+.glyph--bot {
+  color: var(--ink);
+}
+
 .timeline {
   grid-area: timeline;
   position: relative;

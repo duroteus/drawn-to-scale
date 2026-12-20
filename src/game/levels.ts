@@ -23,6 +23,8 @@ export const PROJECT_IDS = [
   'foto-de-pao',
   'banco-tropecou',
   'dia-das-maes',
+  'robo-na-porta',
+  'parceiro-travou',
 ] as const
 
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
@@ -123,6 +125,8 @@ const MENU = { count: 40, skew: 1.15 }
 const FLIGHTS = { count: 6, skew: 0.8 }
 /** São sempre as mesmas dez fotos. */
 const PHOTOS = { count: 10, skew: 0.6 }
+/** O robô varre o cardápio inteiro, item por item: quase nada do que ele pede está no cache. */
+const WHOLE_MENU = { count: 400, skew: 0 }
 
 export const LEVELS: ProjectLevel[] = [
   {
@@ -399,6 +403,118 @@ export const LEVELS: ProjectLevel[] = [
     preset: design(
       [p('client', 1, 40, 300), p('server', 1, 480, 300, 'A'), p('db', 1, 920, 260)],
       [[USERS, 'server-1'], ['server-1', 'db-1']],
+    ),
+  },
+  {
+    // Robô na porta: um robô varre o cardápio inteiro, 14 pedidos por segundo saindo de um
+    // endereço só. Quase nada do que ele pede está no cache, então cai tudo nos servidores
+    // e no banco, e os clientes ficam sem resposta. Crescer pra aguentar o robô não cabe no
+    // orçamento: o limitador de taxa, na entrada, corta o excesso dele por R$ 60.
+    kind: 'project',
+    id: 'robo-na-porta',
+    tier: 'senior',
+    number: 10,
+    seed: 173,
+    duration: 26,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 5]], keys: MENU },
+        { kind: 'write', rate: [[0, 1]] },
+        { kind: 'read', rate: [[0, 0], [8, 0], [9, 14], [26, 14]], keys: WHOLE_MENU, bot: true },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 8, tone: 'calm' },
+      { from: 8, to: 26, tone: 'chaos' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.98 },
+      { type: 'budget', max: 720 },
+    ],
+    inventory: { limiter: 1, server: 3, cdn: 1, replica: 1 },
+    resize: true,
+    // A entrada fica mais pra direita que nas outras pranchas: sobra lugar pro limitador
+    // entre os usuários e o balanceador.
+    preset: design(
+      [
+        p('client', 1, 40, 300),
+        p('lb', 1, 380, 300),
+        p('server', 1, 580, 100, 'A'),
+        p('server', 2, 580, 280, 'B'),
+        p('server', 3, 580, 460, 'C'),
+        p('cache', 1, 780, 40),
+        p('db', 1, 980, 300),
+      ],
+      [
+        [USERS, 'lb-1'],
+        ['lb-1', 'server-1'],
+        ['lb-1', 'server-2'],
+        ['lb-1', 'server-3'],
+        ['server-1', 'cache-1'],
+        ['server-2', 'cache-1'],
+        ['server-3', 'cache-1'],
+        ['server-1', 'db-1'],
+        ['server-2', 'db-1'],
+        ['server-3', 'db-1'],
+      ],
+    ),
+  },
+  {
+    // O parceiro travou: toda compra passa pelo parceiro de pagamento antes de ser gravada.
+    // Aos 10 s ele fica lento, e cada compra prende uma vaga do servidor por 5 s. As vagas
+    // acabam, e até quem só queria ver o cardápio fica sem resposta. O disjuntor para de
+    // esperar: a compra falha rápido e o resto do site continua no ar.
+    kind: 'project',
+    id: 'parceiro-travou',
+    tier: 'senior',
+    number: 11,
+    seed: 179,
+    duration: 26,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 4]], keys: MENU },
+        { kind: 'write', rate: [[0, 1.5]] },
+      ],
+    },
+    events: [{ at: 10, type: 'slow', target: { id: 'partner-1' }, recoverAfter: 6 }],
+    phases: [
+      { from: 0, to: 10, tone: 'calm' },
+      { from: 10, to: 16, tone: 'chaos' },
+      { from: 16, to: 26, tone: 'calm' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99, kinds: ['read'] },
+      // Enquanto o parceiro está lento as compras falham mesmo: o que se pede é que voltem depois.
+      { type: 'success', min: 0.6, kinds: ['write'] },
+      { type: 'budget', max: 620 },
+    ],
+    inventory: { breaker: 1, server: 3, cache: 1 },
+    resize: true,
+    preset: design(
+      [
+        p('client', 1, 40, 300),
+        p('lb', 1, 260, 300),
+        p('server', 1, 480, 100, 'A'),
+        p('server', 2, 480, 280, 'B'),
+        p('server', 3, 480, 460, 'C'),
+        p('db', 1, 920, 440),
+        p('partner', 1, 920, 100),
+      ],
+      [
+        [USERS, 'lb-1'],
+        ['lb-1', 'server-1'],
+        ['lb-1', 'server-2'],
+        ['lb-1', 'server-3'],
+        ['server-1', 'db-1'],
+        ['server-2', 'db-1'],
+        ['server-3', 'db-1'],
+        ['server-1', 'partner-1'],
+        ['server-2', 'partner-1'],
+        ['server-3', 'partner-1'],
+      ],
     ),
   },
 ]

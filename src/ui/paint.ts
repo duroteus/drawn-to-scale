@@ -97,12 +97,29 @@ function cross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, c
   ctx.stroke()
 }
 
+/** A anteninha em cima do pedido de robô: um traço curto com uma bolinha na ponta. */
+function antenna(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.beginPath()
+  ctx.moveTo(x, y - r - 0.5)
+  ctx.lineTo(x, y - r - 4)
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(x, y - r - 5, 1.5, 0, Math.PI * 2)
+  ctx.fillStyle = color
+  ctx.fill()
+}
+
 function packet(ctx: CanvasRenderingContext2D, h: Hop, p: Pt, pal: Palette): void {
-  const color = pal.kinds[h.kind]
+  // Pedido de robô: a mesma forma, na cor da tinta e com uma anteninha.
+  const color = h.bot ? pal.ink : pal.kinds[h.kind]
   if (h.shape === 'err') {
     cross(ctx, p.x, p.y, 4, pal.pencil, pal.paper)
     return
   }
+  if (h.bot && (h.shape === 'req' || h.shape === 'ok')) antenna(ctx, p.x, p.y, h.shape === 'req' ? 5.6 : 4.9, color)
   ctx.lineJoin = 'round'
   if (h.shape === 'req' || h.shape === 'sub') {
     outline(ctx, h.kind, p.x, p.y, h.shape === 'req' ? 5.6 : 4)
@@ -139,7 +156,7 @@ function effect(ctx: CanvasRenderingContext2D, fx: Fx, age: number, design: Desi
   if (!node) return
   const fade = 1 - age
   const c = center(node)
-  if (fx.type === 'crash' || fx.type === 'recover' || fx.type === 'fault') {
+  if (fx.type === 'crash' || fx.type === 'recover' || fx.type === 'fault' || fx.type === 'trip') {
     // Um anel que se abre a partir da miniatura.
     ctx.globalAlpha = fade
     ctx.beginPath()
