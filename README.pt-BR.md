@@ -23,10 +23,12 @@ Não tem servidor nem banco: é um site estático. O progresso e os desenhos fic
 
 ## Soluções e conta (opcional)
 
-Não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o próprio jogo (veja "Como se joga"), e quem entra com o GitHub ganha duas coisas:
+Nas pranchas do projeto e nas entrevistas não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o próprio jogo (veja "Como se joga"), e quem entra com o GitHub ganha duas coisas:
 
 - **As soluções dos outros.** Depois de resolver uma prancha, dá pra ver quanto custaram as soluções de todo mundo (um histograma, com a sua marcada) e como elas foram desenhadas. Desenhos iguais aparecem uma vez só, com quantas pessoas chegaram neles. Como copiar não tira nada de ninguém, trapacear não compensa.
 - **O progresso na conta.** O que foi jogado num aparelho continua no outro. Ao entrar, o progresso do aparelho e o da conta se juntam: nenhuma aprovação se perde, e em cada prancha fica a mais barata.
+
+No modo avançado é diferente: lá a medalha sai da posição entre as notas de quem jogou (veja "Modo avançado").
 
 Sem entrar, o jogo é o mesmo. E num build sem o login configurado, essa parte simplesmente não existe.
 
@@ -148,6 +150,28 @@ Cada caso segue o roteiro de uma entrevista: o enunciado com os números, **as c
 
 Pra criar um caso: as etapas em `CASES` e as contas em `ESTIMATES` (`src/game/levels.ts`), os textos em `levels` e `cases` dos dois idiomas, e a solução de referência de cada etapa em `src/game/solutions.ts`. Cada sistema dá o nome dele aos pedidos (no encurtador, "acesso" e "link novo"), e a narração e o laudo usam esse nome.
 
+## Modo avançado
+
+Abre pra quem aprovou as nove pranchas. São desafios soltos, cada um de um cliente diferente, em que dá pra fazer a conta antes de testar:
+
+- **Catálogo de máquinas.** No lugar dos tamanhos P, M e G, servidor, banco, cache e worker rodam numa máquina escolhida num catálogo: três famílias (geral, computação e memória), de 1 a 8 núcleos. Cada núcleo atende um pacote por vez, e todo pacote dentro da máquina ocupa memória.
+- **Pacotes com peso.** Cada prancha diz o tamanho (MB) e a memória de cada tipo de pedido. A ficha técnica, dentro do jogo, traz o catálogo e quanto um núcleo de cada peça dá conta.
+- **Pedidos em rajada.** Em algumas pranchas os pedidos chegam em lotes, e quem tem núcleo livre responde na hora.
+- **Algoritmo do balanceador.** O jogador escolhe como o balanceador distribui os pedidos: rodízio, rodízio ponderado (pelos núcleos) ou menos conexões.
+- **Nota.** O projeto aprovado ganha uma nota de 0 a 100. O tempo de resposta e o custo viram pontos (no limite da prancha vale 0, na metade dele vale 50), e cada prancha diz quanto cada um pesa (`src/game/points.ts`).
+
+| Nº | Prancha | Tempo · custo | O que ensina |
+| --- | --- | --- | --- |
+| 1 | Laboratório de fotos | 30 · 70 | Dimensionar pela conta: núcleos e memória, com as fotos chegando em álbuns |
+| 2 | Portão de embarque | 70 · 30 | Folga é tempo de resposta: consultas em rajada e um servidor que cai |
+| 3 | Dia de matrícula | 40 · 60 | Máquinas de tamanhos diferentes: rodízio simples contra ponderado |
+| 4 | Último dia | 50 · 50 | Pedidos leves e pesados misturados: rodízio contra menos conexões |
+| 5 | Deploy de sexta | 50 · 50 | Um servidor que erra rápido: o ponto fraco do menos conexões |
+
+**Medalha pela posição.** Aqui a medalha sai da comparação com o que as outras pessoas mandaram: ouro pros 10% de maior nota (o primeiro lugar sempre leva), prata até 35% e bronze pro resto que passou (`src/game/rank.ts`). Ela pode mudar quando alguém manda coisa melhor. A galeria dessas pranchas mostra a classificação com as notas e não mostra os desenhos. Uma solução de referência do jogo aparece como marca na lista, sem ocupar lugar. No perfil, aberto pelo campo Desenhista do carimbo, quem entrou vê a nota, a posição e a medalha atual em cada desafio.
+
+Pra criar uma prancha avançada: um item em `ADVANCED` (`src/game/levels.ts`) com os pacotes (`packets`) e os pesos (`weights`), os textos nos dois idiomas, a solução de referência e testes que travem o que ela promete (veja `src/game/points.test.ts` e `src/game/balance.test.ts`).
+
 ## Como está organizado
 
 ```
@@ -159,9 +183,11 @@ src/
     design.ts     regras de edição do desenho (ligar, mover, marcar, validar)
   game/       o conteúdo, sem texto
     levels.ts     as pranchas, como dados
+    points.ts     a nota das pranchas do modo avançado
+    rank.ts       a medalha pela posição entre as notas
     solutions.ts  soluções de referência (só os testes usam)
     catalog.ts    onde cada peça pousa na folha e em que ordem aparece na lista
-  online/     login (GitHub), galeria de soluções e progresso na conta; desligado sem o login
+  online/     login (GitHub), galeria de soluções, classificação, perfil e progresso na conta; desligado sem o login
   i18n/       tudo que o jogo diz, em cada idioma
     detect.ts     a regra de qual idioma abrir
     locale.ts     o idioma em uso e a troca pela chave PT / EN

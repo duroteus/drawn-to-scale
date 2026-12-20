@@ -23,10 +23,12 @@ There's no server and no database: it's a static site. Progress and drawings are
 
 ## Solutions and account (optional)
 
-There's no ranking and no competition. Every approved sheet earns a medal against the game itself (see "How to play"), and players who sign in with GitHub get two things:
+On the project sheets and the interviews there's no ranking and no competition. Every approved sheet earns a medal against the game itself (see "How to play"), and players who sign in with GitHub get two things:
 
 - **Other people's solutions.** After solving a sheet, you can see what everyone's solutions cost (a histogram, with yours marked) and how they were drawn. Identical drawings show up once, with how many people arrived at them. Since copying takes nothing from anyone, cheating doesn't pay.
 - **Progress in the account.** What you played on one device carries over to another. On sign-in, the device's progress and the account's are merged: no approval is lost, and each sheet keeps the cheapest one.
+
+Advanced mode is different: there the medal comes from your position among the scores of everyone who played (see "Advanced mode").
 
 Without signing in, the game is the same. And in a build without sign-in configured, this part simply doesn't exist.
 
@@ -148,6 +150,28 @@ Each case follows the script of an interview: the prompt with its numbers, **the
 
 To create a case: the steps in `CASES` and the math in `ESTIMATES` (`src/game/levels.ts`), the texts in `levels` and `cases` for both languages, and the reference solution for each step in `src/game/solutions.ts`. Each system gives its requests its own name (in the shortener, "redirect" and "new link"), and the narration and the report use that name.
 
+## Advanced mode
+
+It opens for players who approved all nine sheets. These are standalone challenges, each from a different client, where you can do the math before testing:
+
+- **Machine catalogue.** Instead of the S, M and L sizes, servers, databases, caches and workers run on a machine picked from a catalogue: three families (general, compute and memory), from 1 to 8 cores. Each core handles one packet at a time, and every packet inside the machine takes up memory.
+- **Packets with weight.** Each sheet gives the size (MB) and the memory of each kind of request. The spec sheet, inside the game, lists the catalogue and how much one core of each part can handle.
+- **Bursts.** On some sheets the requests arrive in batches, and whoever has a free core answers right away.
+- **Load balancer algorithm.** The player chooses how the load balancer splits the requests: round robin, weighted round robin (by cores) or least connections.
+- **Score.** An approved design gets a score from 0 to 100. Response time and cost become points (0 at the sheet's limit, 50 at half of it), and each sheet says how much each one weighs (`src/game/points.ts`).
+
+| # | Sheet | Time · cost | What it teaches |
+| --- | --- | --- | --- |
+| 1 | Photo lab | 30 · 70 | Sizing by the numbers: cores and memory, with photos arriving in albums |
+| 2 | Boarding gate | 70 · 30 | Headroom is response time: lookups in bursts and a server that goes down |
+| 3 | Enrollment day | 40 · 60 | Machines of different sizes: plain round robin against weighted |
+| 4 | Deadline day | 50 · 50 | Light and heavy requests mixed: round robin against least connections |
+| 5 | Friday deploy | 50 · 50 | A server that fails fast: the weak spot of least connections |
+
+**A medal by position.** Here the medal comes from comparing with what other people sent: gold for the top 10% of scores (first place always gets it), silver up to 35% and bronze for everyone else who passed (`src/game/rank.ts`). It can change when someone sends something better. The gallery of these sheets shows the standings with the scores and does not show the drawings. A reference solution from the game appears as a mark on the list, without taking a place. In the profile, opened from the Drawn by field of the title block, signed-in players see their score, position and current medal on each challenge.
+
+To create an advanced sheet: an item in `ADVANCED` (`src/game/levels.ts`) with the packets (`packets`) and the weights (`weights`), the texts in both languages, the reference solution and tests that lock in what it promises (see `src/game/points.test.ts` and `src/game/balance.test.ts`).
+
 ## How it's organized
 
 ```
@@ -159,9 +183,11 @@ src/
     design.ts     drawing edit rules (connect, move, tag, validate)
   game/       the content, no text
     levels.ts     the sheets, as data
+    points.ts     the score of the advanced mode sheets
+    rank.ts       the medal by position among the scores
     solutions.ts  reference solutions (only the tests use them)
     catalog.ts    where each part lands on the sheet and in what order it appears in the list
-  online/     sign-in (GitHub), solutions gallery and progress in the account; off without sign-in
+  online/     sign-in (GitHub), solutions gallery, standings, profile and progress in the account; off without sign-in
   i18n/       everything the game says, in each language
     detect.ts     the rule for which language to open
     locale.ts     the current language and the PT / EN switch
