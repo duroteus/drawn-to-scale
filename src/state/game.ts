@@ -7,7 +7,7 @@ import { CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
 import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
-import { online, onSignIn, pullSave, pushSave, submit } from '../online/online.ts'
+import { onSignIn, online, pullSave, pushSave, sendPending, submit } from '../online/online.ts'
 import { fingerprint } from '../game/score.ts'
 import { SAVE_REV, mergeSaves, staleStart } from './merge.ts'
 import type { Saved } from './merge.ts'
@@ -199,9 +199,8 @@ onSignIn(async () => {
     }
   }
   synced = await pushSave(snapshot(game.get()))
-  for (const [levelId, p] of Object.entries(game.get().progress)) {
-    if (p.passed && p.best) void submit(levelId, p.best, true)
-  }
+  // Só o que a galeria ainda não tem desta conta, e poucas de cada vez (ver online/pending.ts).
+  void sendPending(Object.entries(game.get().progress).flatMap(([levelId, p]): [string, Design][] => (p.passed && p.best ? [[levelId, p.best]] : [])))
 })
 
 /** Sobe o progresso pra conta, alguns segundos depois da última mudança. */

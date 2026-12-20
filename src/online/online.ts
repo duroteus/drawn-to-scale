@@ -1,5 +1,6 @@
 import type { Design } from '../engine/types.ts'
 import { createStore } from '../state/store.ts'
+import { markOf, pendingOf } from './pending.ts'
 import type { LevelOnline } from './stats.ts'
 
 export type { Author, GalleryEntry, LevelOnline } from './stats.ts'
@@ -119,25 +120,80 @@ export async function loadLevel(levelId: string): Promise<void> {
   }
 }
 
+// ───────────── o que já foi pra galeria ─────────────
+
+const SENT_KEY = 'prancheta:sent'
+
+/**
+ * O que esta conta já resolveu com a galeria, neste aparelho: folha → marca do envio
+ * (ver pending.ts). Fica guardado entre visitas. Outra conta no mesmo aparelho começa do zero.
+ */
+function doneOf(player: string): Record<string, string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SENT_KEY) ?? 'null') as { player?: unknown; done?: unknown } | null
+    if (saved?.player === player && saved.done && typeof saved.done === 'object') return saved.done as Record<string, string>
+  } catch {
+    // Sem armazenamento, ou dado corrompido: é como se nada tivesse sido mandado.
+  }
+  return {}
+}
+
+function remember(player: string, levelId: string, mark: string): void {
+  try {
+    localStorage.setItem(SENT_KEY, JSON.stringify({ player, done: { ...doneOf(player), [levelId]: mark } }))
+  } catch {
+    // Sem armazenamento: na próxima visita o envio é refeito, e o servidor só mantém o que já tem.
+  }
+}
+
 /**
  * Manda uma solução aprovada pra galeria. Só vale pra quem entrou; quem joga como
  * visitante segue sem galeria. O servidor devolve o resultado que ele mesmo calculou.
+ * Devolve como o envio terminou (`null` pra quem não entrou).
  */
-export async function submit(levelId: string, design: Design, quiet = false): Promise<void> {
-  if (!ONLINE || !online.get().player) return
+export async function submit(levelId: string, design: Design, quiet = false): Promise<Exclude<Sent['state'], 'sending'> | null> {
+  const player = online.get().player
+  if (!ONLINE || !player) return null
   if (!quiet) online.set((s) => ({ ...s, sent: { levelId, state: 'sending' } }))
-  let sent: Sent
+  let sent: Exclude<Sent, { state: 'sending' }>
+  // O servidor deu a palavra final sobre este desenho: guardou, manteve o que já tinha, ou
+  // recusou porque ele não vale pra folha. Mandar de novo não muda nada.
+  let settled = false
   try {
     const res = await api('submit', { method: 'POST', body: JSON.stringify({ levelId, design }) })
     const data = (await res.json().catch(() => null)) as { saved?: boolean; score?: { cost: number } } | null
     if (res.status === 429) sent = { levelId, state: 'too-many' }
     else if (!res.ok || !data?.score) sent = { levelId, state: 'failed' }
     else sent = { levelId, state: data.saved ? 'saved' : 'kept', cost: data.score.cost }
+    settled = Boolean(res.ok && data?.score) || res.status === 422
   } catch {
     sent = { levelId, state: 'failed' }
   }
+  if (settled) {
+    const mark = markOf(levelId, design)
+    if (mark) remember(player.id, levelId, mark)
+  }
   if (!quiet) online.set((s) => ({ ...s, sent }))
   await loadLevel(levelId)
+  return sent.state
+}
+
+/**
+ * Leva pra galeria as melhores soluções guardadas que a conta ainda não tem: as feitas
+ * como visitante, ou em outro aparelho. Pula o que já foi mandado e o desenho que não
+ * vale mais pra folha de hoje. Manda uma de cada vez, poucas por visita, pra nunca chegar
+ * perto do limite de envios por minuto do servidor: o resto vai na próxima.
+ */
+export async function sendPending(bests: [levelId: string, design: Design][]): Promise<void> {
+  const player = online.get().player
+  if (!ONLINE || !player) return
+  const { send, drop } = pendingOf(bests, doneOf(player.id))
+  for (const p of drop) remember(player.id, p.levelId, p.mark)
+  for (const p of send) {
+    // Saiu da conta no meio, ou o servidor pediu calma: o resto fica pra próxima visita.
+    if (online.get().player?.id !== player.id) return
+    if ((await submit(p.levelId, p.design, true)) === 'too-many') return
+  }
 }
 
 // ───────────── progresso na conta ─────────────
