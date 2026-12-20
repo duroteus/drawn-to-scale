@@ -6,7 +6,8 @@ import { HintCard } from './Hint.tsx'
 import { Icon } from './Symbol.tsx'
 
 /**
- * O botão "Instalar", no carimbo da prancha. Onde o navegador sabe instalar (Chrome, Edge,
+ * O botão "Instalar", no carimbo da prancha, ao lado do GitHub e do LinkedIn: só o ícone, com
+ * o nome ao passar o cursor e pra leitor de tela. Onde o navegador sabe instalar (Chrome, Edge,
  * Android), abre a janela dele. No iPhone e no iPad, mostra o caminho pelo menu
  * Compartilhar. Onde não dá, ou com o jogo já aberto como app, não aparece.
  */
@@ -34,14 +35,14 @@ export function InstallButton() {
       <button
         ref={button}
         type="button"
-        className="install pressable"
+        className="social__link pressable"
         title={t.block.installHint}
         aria-expanded={way === 'ios' ? steps : undefined}
         aria-describedby={steps ? id : undefined}
         onClick={() => (way === 'prompt' ? void promptInstall() : setSteps((open) => !open))}
       >
-        <Icon name="install" size={15} />
-        <span className="install__label">{t.block.install}</span>
+        <Icon name="install" size={16} />
+        <span className="sr-only">{t.block.install}</span>
       </button>
       {steps && (
         <HintCard id={id} anchor={() => button.current?.getBoundingClientRect() ?? null} order={['above', 'left', 'below']} onClose={() => setSteps(false)}>

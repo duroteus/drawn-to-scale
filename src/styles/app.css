@@ -1927,60 +1927,38 @@
   flex: none;
   flex-direction: column;
   gap: 5px;
-  align-items: flex-end;
+  /* A chave de idioma estica até a largura da fileira de ícones: as duas linhas fecham juntas. */
+  align-items: stretch;
+}
+
+.block__side .lang button {
+  flex: 1;
 }
 
 .social {
   display: flex;
   gap: 4px;
+  justify-content: flex-end;
 }
 
+/* Instalar, GitHub e LinkedIn: caixinhas da mesma altura e do mesmo papel da chave de idioma. */
 .social__link {
   display: grid;
   place-items: center;
   width: 26px;
-  height: 22px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  color: var(--ink-2);
-}
-
-/* "Instalar": do tamanho dos ícones ao lado, mas com o nome escrito, porque um ícone só não diz o que faz. */
-.install {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  height: 22px;
-  padding: 0 7px 0 5px;
+  height: 26px;
+  padding: 0;
   border: 1px solid var(--rule);
   border-radius: 3px;
   background: var(--paper-hi);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 620;
+  box-shadow: var(--elev-button);
+  color: var(--ink-2);
   cursor: pointer;
 }
 
-.install:hover {
+.social__link:hover {
   border-color: var(--ink);
-}
-
-/* No celular, só o ícone, do tamanho dos outros dois. O nome continua pra leitor de tela. */
-@media (max-width: 900px) {
-  .install {
-    justify-content: center;
-    width: 26px;
-    padding: 0;
-  }
-
-  .install__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+  color: var(--ink);
 }
 
 .install__steps {
@@ -1989,12 +1967,6 @@
   margin: 0;
   padding-left: 18px;
   list-style: decimal;
-}
-
-.social__link:hover {
-  border-color: var(--rule);
-  background: var(--paper-hi);
-  color: var(--ink);
 }
 
 .block__fields {
@@ -2861,8 +2833,8 @@
   }
 
   .social__link {
-    width: 30px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
   }
 
   .block__fields {
@@ -2977,7 +2949,7 @@
     align-content: center;
     align-items: center;
     gap: 5px 6px;
-    padding: 7px 10px 8px 12px;
+    padding: 7px 12px 8px;
   }
 
   .block__side {
@@ -2991,11 +2963,7 @@
 
   .social {
     justify-self: end;
-    gap: 2px;
-  }
-
-  .social__link {
-    width: 24px;
+    gap: 4px;
   }
 
   .block__nav {
@@ -3083,11 +3051,13 @@
 
   .social {
     grid-area: 2 / 1;
-    padding: 0 0 4px 7px;
+    justify-content: flex-start;
+    padding: 0 0 5px 12px;
   }
 
   .social__link {
-    height: 20px;
+    width: 24px;
+    height: 22px;
   }
 
   .lang {
