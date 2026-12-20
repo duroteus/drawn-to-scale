@@ -2577,6 +2577,23 @@
 
 /* ───────────── o apoio pelo cartão ───────────── */
 
+/* O confete da doação: um popover na camada de cima, do tamanho da janela, que não recebe o
+   cursor. Tira o que o navegador põe por padrão num popover (borda, fundo, margem). */
+.confetti {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
 .donate {
   max-width: min(520px, 96vw);
 }

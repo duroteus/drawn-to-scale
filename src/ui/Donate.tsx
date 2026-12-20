@@ -6,6 +6,7 @@ import { CURRENCIES, DONATION, currencySign, donationMoney, validAmount } from '
 import type { Currency } from '../online/donation.ts'
 import { useStore } from '../state/store.ts'
 import { donateOpen } from '../state/ui.ts'
+import { Confetti } from './Confetti.tsx'
 import { Icon } from './Symbol.tsx'
 import { Vignette } from './art.tsx'
 
@@ -269,6 +270,8 @@ function Dialog() {
 
         {step === 'done' && (
           <>
+            {/* Doação confirmada: confete pela tela. Só aqui, porque só o cartão confirma o pagamento. */}
+            <Confetti />
             <p className="donate__thanks">{t.donate.done}</p>
             <footer className="donate__foot">
               <button type="button" className="btn btn--main pressable" onClick={close}>
