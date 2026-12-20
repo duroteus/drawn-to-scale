@@ -1965,6 +1965,24 @@
   border-color: var(--ink);
 }
 
+/* No celular, só o ícone, do tamanho dos outros dois. O nome continua pra leitor de tela. */
+@media (max-width: 900px) {
+  .install {
+    justify-content: center;
+    width: 26px;
+    padding: 0;
+  }
+
+  .install__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .install__steps {
   display: grid;
   gap: 3px;

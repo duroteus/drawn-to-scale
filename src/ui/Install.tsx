@@ -41,7 +41,7 @@ export function InstallButton() {
         onClick={() => (way === 'prompt' ? void promptInstall() : setSteps((open) => !open))}
       >
         <Icon name="install" size={15} />
-        {t.block.install}
+        <span className="install__label">{t.block.install}</span>
       </button>
       {steps && (
         <HintCard id={id} anchor={() => button.current?.getBoundingClientRect() ?? null} order={['above', 'left', 'below']} onClose={() => setSteps(false)}>
