@@ -1496,6 +1496,12 @@ export const en: Messages = {
     language: 'Language',
     github: "The game's code on GitHub",
     linkedin: 'Gustavo Aragão on LinkedIn',
+    install: 'Install',
+    installHint: 'Install the game as an app: it opens from your home screen and plays offline.',
+    installIos: {
+      title: 'To install it on iPhone or iPad:',
+      steps: ['In Safari, tap Share (the square with an arrow pointing up).', 'Choose "Add to Home Screen".', 'Tap "Add".'],
+    },
     interview: 'Interview',
     stage: 'Step',
   },

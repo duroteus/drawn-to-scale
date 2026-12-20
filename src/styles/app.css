@@ -1945,6 +1945,34 @@
   color: var(--ink-2);
 }
 
+/* "Instalar": do tamanho dos ícones ao lado, mas com o nome escrito, porque um ícone só não diz o que faz. */
+.install {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px 0 5px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-hi);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 620;
+  cursor: pointer;
+}
+
+.install:hover {
+  border-color: var(--ink);
+}
+
+.install__steps {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: decimal;
+}
+
 .social__link:hover {
   border-color: var(--rule);
   background: var(--paper-hi);

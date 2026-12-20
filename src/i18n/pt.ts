@@ -1534,6 +1534,12 @@ export const pt: Messages = {
     language: 'Idioma',
     github: 'Código do jogo no GitHub',
     linkedin: 'Gustavo Aragão no LinkedIn',
+    install: 'Instalar',
+    installHint: 'Instalar o jogo como app: abre direto da tela inicial e joga sem internet.',
+    installIos: {
+      title: 'Pra instalar no iPhone ou iPad:',
+      steps: ['No Safari, toque em Compartilhar (o quadrado com a seta pra cima).', 'Escolha "Adicionar à Tela de Início".', 'Toque em "Adicionar".'],
+    },
     interview: 'Entrevista',
     stage: 'Etapa',
   },

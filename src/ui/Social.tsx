@@ -1,5 +1,6 @@
 import { useT } from '../i18n/index.ts'
 import { LINKEDIN, REPO } from '../links.ts'
+import { InstallButton } from './Install.tsx'
 
 /** A marca do GitHub, na tinta da folha. */
 export function GitHubMark({ size = 15 }: { size?: number }) {
@@ -18,6 +19,7 @@ export function Social() {
   const t = useT()
   return (
     <div className="social">
+      <InstallButton />
       <a className="social__link pressable" href={REPO} target="_blank" rel="noreferrer" title={t.block.github}>
         <GitHubMark size={15} />
         <span className="sr-only">{t.block.github}</span>

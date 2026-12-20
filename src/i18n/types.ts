@@ -375,6 +375,11 @@ export interface Messages {
     language: string
     github: string
     linkedin: string
+    /** O botão de instalar o jogo como app, e a explicação dele. */
+    install: string
+    installHint: string
+    /** No iPhone e no iPad: o caminho pelo menu, passo a passo. */
+    installIos: { title: string; steps: string[] }
     /** Os campos do carimbo quando a folha é de uma entrevista. */
     interview: string
     stage: string
