@@ -3,7 +3,8 @@ import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { CaseId, LevelId, Tier } from '../game/levels.ts'
-import { cap, count, createFormat, namer, pairKey, requirementValue } from './shared.ts'
+import type { Reach, Remedy, Scope } from '../game/scope.ts'
+import { cap, count, createFormat, dataOf, namer, pairKey, requirementValue, sharesReads } from './shared.ts'
 import type { CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -342,6 +343,189 @@ function mark(c: Cause): string {
       return `${c.count} ${c.count === 1 ? 'parada' : 'paradas'} aqui`
     case 'no-handler':
       return 'não atende isso'
+  }
+}
+
+/**
+ * A dica de cada causa: por que isso acontece, em poucas frases. Os números vêm do motor, e
+ * o texto muda com o desenho quando o desenho muda a explicação (tem réplica? tem worker?).
+ */
+function explain(c: Cause, design: Design): string {
+  const node = design.nodes[c.node]
+  switch (c.reason) {
+    case 'no-entry':
+      return 'Todo pedido sai dos usuários por um fio. Sem nenhum fio saindo deles, o pedido se perde antes de chegar em qualquer peça.'
+    case 'no-db':
+      return 'Pra ler ou gravar dados, o servidor precisa de um banco ligado nele. Sem banco, ele responde com erro na hora.'
+    case 'overload': {
+      const spec = specOf(node)
+      if (!Number.isFinite(spec.slots) || !spec.queue) return 'Chegou mais do que a peça consegue atender ao mesmo tempo. O que passa do limite é recusado na hora.'
+      const what = node.kind === 'server' ? 'pedidos' : 'operações'
+      return `${The(node)} atende ${spec.slots} ${what} de cada vez e deixa mais ${spec.queue} na espera. O que chega com tudo isso ocupado é recusado na hora.`
+    }
+    case 'down':
+      return `Quando uma peça cai, o que estava dentro dela se perde. E os vizinhos levam ${secs(TIMING.detect)} pra perceber a queda: até lá, continuam mandando pedidos pra ela.`
+    case 'db-down': {
+      if (node.kind === 'worker') {
+        return `O worker só termina uma tarefa quando grava o resultado no banco. Com o banco fora do ar, ele tenta ${TIMING.attempts} vezes e desiste.`
+      }
+      const data = dataOf(design, node)
+      if (!data.primary) {
+        return `Gravação só entra pelo banco principal, e ${the(node)} está ligado só na réplica. Ela responde leitura, mas não aceita gravar.`
+      }
+      if (data.heir) {
+        return `Depois que ${the(node)} percebe a queda do banco, as leituras vão pra réplica. As gravações só voltam quando ela assume o lugar do principal, ${secs(TIMING.failover)} depois da queda. Nesse intervalo, cada gravação volta com erro.`
+      }
+      return `Depois que ${the(node)} percebe a queda do banco, não tem outro pra usar: responde com erro na hora, até o banco voltar.`
+    }
+    case 'lb-empty':
+      return 'O balanceador não atende nada sozinho: só repassa pros servidores ligados nele. Sem nenhum servidor, todo pedido volta com erro.'
+    case 'lb-no-healthy':
+      return 'Todos os servidores ligados no balanceador estavam fora do ar ao mesmo tempo. Sem nenhum no ar, ele recusa o que chega até um deles voltar.'
+    case 'cdn-no-origin':
+      return 'A CDN só guarda arquivos. O que ela ainda não guardou, e todo pedido que não é arquivo, ela busca na origem: um servidor ou balanceador ligado nela. Sem origem no ar, o pedido volta com erro.'
+    case 'replica-empty':
+      return 'A réplica é uma cópia: os dados chegam pelo fio que vem do banco principal. Sem esse fio ela está vazia, e toda leitura volta com erro.'
+    case 'replica-readonly':
+      return 'A réplica só responde leitura. Gravar é com o banco principal, a não ser que ele caia e ela assuma o lugar dele.'
+    case 'queue-full':
+      return `A fila guarda até ${queue.cap} tarefas. Quando elas chegam mais rápido do que os workers puxam, a fila enche e recusa as que vierem.`
+    case 'timeout':
+      return `Cada usuário espera ${secs(TIMING.patience)} pela resposta e desiste. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e esta foi a última peça onde chegaram. É aqui que a espera ficou longa demais.`
+    case 'worker-no-db':
+      return `O worker só termina uma tarefa quando grava o resultado num banco. Sem banco ligado nele, ele tenta ${TIMING.attempts} vezes e desiste: o trabalho se perde.`
+    case 'job-stuck':
+      if (node.kind !== 'queue') {
+        return 'A tarefa foi aceita, mas ainda estava sendo processada quando o ensaio acabou. Chegou mais trabalho do que dava pra terminar a tempo.'
+      }
+      return design.wires.some((w) => w.from === node.id)
+        ? `As tarefas entraram na fila mais rápido do que os workers deram conta. Cada worker faz ${worker.slots} de cada vez e leva ${secs(worker.jobMs)} em cada uma: o que sobrou na fila no fim do ensaio não foi processado.`
+        : 'A fila só guarda as tarefas: quem processa são os workers ligados nela. Sem nenhum worker, elas ficam paradas até o fim.'
+    case 'no-handler':
+      return 'Essa peça não sabe o que fazer com esse tipo de pedido.'
+  }
+}
+
+/** O aviso sobre as saídas do conselho que a prancha não tem: se vêm mais adiante, ou se não vêm. */
+function missing(items: Remedy[], scope: Scope): string {
+  const kinds = (reach: Reach) => items.filter((item): item is PieceKind => item !== 'resize' && scope.has(item) === reach)
+  const names = (list: PieceKind[]) => cap(format.list(list.map((kind) => the({ kind, tag: '' }))))
+  const later = kinds('later')
+  const never = kinds('never')
+  const size = items.includes('resize') ? scope.has('resize') : 'here'
+  const out: string[] = []
+  if (later.length) {
+    const one = later.length === 1
+    out.push(`${names(later)} ${one ? 'não está' : 'não estão'} nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar ${one ? 'essa peça' : 'essas peças'}.`)
+  }
+  if (never.length) out.push(`${names(never)} ${never.length === 1 ? 'não está' : 'não estão'} entre as peças desta prancha.`)
+  if (size === 'later') out.push('Trocar o tamanho da máquina é algo que entra mais adiante no jogo.')
+  if (size === 'never') out.push('Nesta prancha não dá pra trocar o tamanho das máquinas.')
+  return out.join(' ')
+}
+
+/** Um servidor sem vaga: ou ganha mais vagas, ou perde trabalho. O que tirar dele depende do que o ensaio manda. */
+function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
+  const needs: Remedy[] = ['resize', 'lb']
+  const less: string[] = []
+  if (scope.sends('read')) {
+    needs.push('cache')
+    less.push('um cache responde as leituras repetidas sem ir ao banco')
+  }
+  if (scope.sends('static')) {
+    needs.push('cdn')
+    less.push('uma CDN entrega os arquivos sem passar pelo servidor')
+  }
+  if (scope.sends('job')) {
+    needs.push('queue', 'worker')
+    less.push('uma fila com workers tira as tarefas pesadas de dentro dele')
+  }
+  const more = 'Pra evitar, dá pra dar mais vagas ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.'
+  return { fix: less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more, needs }
+}
+
+/**
+ * O conselho de cada causa: o que evitaria aquilo. Fala só do que serve na situação (não
+ * sugere fila onde não tem tarefa pesada) e diz a verdade quando não dá pra zerar a perda.
+ */
+function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: string } {
+  const node = design.nodes[c.node]
+  const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
+  const unavoidable = 'Não dá pra zerar: a queda sempre leva o que estava dentro da peça.'
+  switch (c.reason) {
+    case 'no-entry':
+      return say('Pra evitar, puxe um fio dos usuários até a peça que vai receber os pedidos.')
+    case 'no-db':
+      return say('Pra evitar, puxe um fio do servidor até um banco.', ['db'])
+    case 'overload':
+    case 'timeout': {
+      if (node.kind === 'server') {
+        const { fix, needs } = relieveServer(scope)
+        return say(fix, needs)
+      }
+      if (node.kind === 'db' || node.kind === 'replica') {
+        const ways = ['uma máquina maior tem mais vagas']
+        const needs: Remedy[] = ['resize']
+        if (scope.sends('read')) {
+          ways.push('um cache responde as leituras repetidas sem chegar nele', 'uma réplica divide as leituras com o banco principal')
+          needs.push('cache', 'replica')
+        }
+        return say(`Pra evitar, dá pra aliviar o banco: ${format.list(ways)}.`, needs)
+      }
+      return say('Pra evitar, essa parte do desenho precisa de menos espera: mais vagas, ou menos pedidos chegando nela.')
+    }
+    case 'down':
+      if (node.kind === 'server') {
+        return say(`${unavoidable} Dá pra diminuir: com mais servidores atrás de um balanceador, cada um carrega menos pedidos, e os outros seguem atendendo.`, ['lb'])
+      }
+      if (node.kind === 'db' && sharesReads(design, node)) {
+        return say(
+          `${unavoidable} A réplica ligada no banco e nos servidores já diminui a perda: as leituras se dividem entre os dois, então menos pedidos estavam no principal na hora da queda.`,
+        )
+      }
+      if (node.kind === 'db') {
+        return say(
+          `${unavoidable} Dá pra diminuir: com uma réplica ligada no banco e nos servidores, as leituras se dividem entre os dois, e menos pedidos estão no principal na hora em que ele cai.`,
+          ['replica'],
+        )
+      }
+      return say(`${unavoidable} O que diminui a perda é ter outra peça igual dividindo o trabalho com ela.`)
+    case 'db-down': {
+      if (node.kind === 'worker') {
+        return say('O worker só fala com o banco principal, então não tem desvio: as tarefas só voltam a ser gravadas quando o banco volta.')
+      }
+      const data = dataOf(design, node)
+      if (!data.primary) return say(`Pra evitar, ligue ${the(node)} também no banco principal: é por ele que as gravações entram.`, ['db'])
+      if (data.heir) {
+        return say('Não dá pra zerar com estas peças: a troca leva esse tempo. A réplica ligada no banco e no servidor é o que deixa a perda pequena assim.')
+      }
+      return say(
+        `Pra evitar, o banco precisa de quem assuma: uma réplica ligada nele (pra copiar os dados) e ${inThe(node)} (pra ele ter a quem recorrer). Ela responde as leituras e, ${secs(TIMING.failover)} depois da queda, assume as gravações.`,
+        ['replica'],
+      )
+    }
+    case 'lb-empty':
+      return say('Pra evitar, puxe um fio do balanceador até cada servidor que vai atender.')
+    case 'lb-no-healthy':
+      return say('Pra evitar, o balanceador precisa de mais de um servidor: enquanto um estiver no ar, os pedidos continuam sendo atendidos.')
+    case 'cdn-no-origin':
+      return say('Pra evitar, puxe um fio da CDN até um servidor ou um balanceador.')
+    case 'replica-empty':
+      return say('Pra evitar, puxe um fio do banco principal até a réplica: é por ele que a cópia chega.', ['db'])
+    case 'replica-readonly':
+      return say('Pra evitar, ligue o servidor no banco principal: é por ele que as gravações entram.', ['db'])
+    case 'queue-full':
+      return say('Pra evitar, a fila precisa esvaziar no ritmo em que enche: mais workers puxando dela.', ['worker'])
+    case 'worker-no-db':
+      return say('Pra evitar, puxe um fio do worker até o banco.', ['db'])
+    case 'job-stuck':
+      if (node.kind === 'server') {
+        return say('Pra evitar, uma fila com workers tira as tarefas pesadas de dentro do servidor: ele anota a tarefa e libera a vaga na hora.', ['queue', 'worker'])
+      }
+      if (node.kind === 'queue' && !design.wires.some((w) => w.from === node.id)) return say('Pra evitar, ligue pelo menos um worker na fila.', ['worker'])
+      return say(`Pra evitar, ponha mais workers puxando da mesma fila: cada um a mais processa ${worker.slots} tarefas de cada vez.`, ['worker'])
+    case 'no-handler':
+      return say('')
   }
 }
 
@@ -687,6 +871,8 @@ export const pt: Messages = {
   event,
   cause,
   mark,
+  explain,
+  advise,
   idle(nodes) {
     const names = cap(format.list(nodes.map(the)))
     return nodes.length === 1 ? `${names} não recebeu nenhum pedido.` : `${names} não receberam nenhum pedido.`

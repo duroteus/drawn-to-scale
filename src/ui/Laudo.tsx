@@ -6,6 +6,8 @@ import { replay } from '../state/clock.ts'
 import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Hero } from './art.tsx'
+import { CauseTip } from './CauseTip.tsx'
+import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
 import { PAR, medalOf } from '../game/medals.ts'
 
@@ -55,8 +57,11 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       )}
       {(causes.length > 0 || idle.length > 0) && (
         <ul className={`laudo__causes pencil${verdict.passed ? ' is-tolerated' : ''}`}>
+          {/* Cada linha tem uma dica: passando o cursor, ela explica por que aquilo acontece e o que evitaria. */}
           {causes.map((c, i) => (
-            <li key={i}>{t.cause(c, design, wordsOf(t, level).requests)}</li>
+            <Hint key={i} tag="li" tip={<CauseTip cause={c} design={design} />}>
+              {t.cause(c, design, wordsOf(t, level).requests)}
+            </Hint>
           ))}
           {idle.length > 0 && <li>{t.idle(idle)}</li>}
         </ul>

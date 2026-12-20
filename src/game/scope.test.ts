@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { CASES, LEVELS, levelById } from './levels.ts'
+import { scopeOf } from './scope.ts'
+
+describe('o que cada prancha põe na mão do jogador', () => {
+  it('na primeira prancha só tem servidor e banco: o resto vem mais adiante', () => {
+    const level = LEVELS[0]
+    const scope = scopeOf(level, level.preset)
+    expect(scope.has('server')).toBe('here')
+    expect(scope.has('db')).toBe('here')
+    for (const later of ['lb', 'cache', 'queue', 'worker', 'cdn', 'replica', 'resize'] as const) {
+      expect(scope.has(later), later).toBe('later')
+    }
+  })
+
+  it('peça que já vem desenhada conta, mesmo sem ter outra pra acrescentar', () => {
+    const level = levelById('banco-tropecou')
+    expect(level.inventory).toEqual({})
+    const scope = scopeOf(level, level.preset)
+    expect(scope.has('replica')).toBe('here')
+    expect(scope.has('lb')).toBe('here')
+    // O cache não está nesta, mas volta na prancha seguinte.
+    expect(scope.has('cache')).toBe('later')
+  })
+
+  it('na última prancha, o que ela não tem não vem mais', () => {
+    const last = LEVELS[LEVELS.length - 1]
+    const scope = scopeOf(last, last.preset)
+    for (const kind of ['cdn', 'lb', 'server', 'db', 'replica', 'cache', 'queue', 'worker'] as const) {
+      expect(scope.has(kind), kind).not.toBe('later')
+    }
+  })
+
+  it('uma peça posta pelo jogador também conta', () => {
+    const level = LEVELS[0]
+    const withLb = { ...level.preset, nodes: [...level.preset.nodes, { id: 'lb-9', kind: 'lb' as const, tag: '', x: 0, y: 0 }] }
+    expect(scopeOf(level, withLb).has('lb')).toBe('here')
+  })
+
+  it('as etapas de uma entrevista dividem as mesmas peças: nada fica pra depois', () => {
+    for (const stages of Object.values(CASES)) {
+      const scope = scopeOf(stages[0], stages[0].preset)
+      for (const kind of ['cdn', 'lb', 'server', 'db', 'replica', 'cache', 'queue', 'worker', 'resize'] as const) {
+        expect(scope.has(kind), kind).not.toBe('later')
+      }
+    }
+  })
+
+  it('sabe que tipos de pedido o ensaio manda', () => {
+    const first = scopeOf(LEVELS[0], LEVELS[0].preset)
+    expect(first.sends('read')).toBe(true)
+    expect(first.sends('job')).toBe(false)
+    const invoices = levelById('nota-fiscal')
+    expect(scopeOf(invoices, invoices.preset).sends('job')).toBe(true)
+  })
+})

@@ -3,6 +3,7 @@ import type { PieceSpec } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Medal } from '../game/medals.ts'
+import type { Scope } from '../game/scope.ts'
 import type { Locale } from './detect.ts'
 
 /**
@@ -151,6 +152,17 @@ export interface Messages {
   cause(cause: Cause, design: Design, requests: Vocab): string
   /** A mesma causa, do jeito que o revisor rabisca no desenho. */
   mark(cause: Cause): string
+  /**
+   * O que a causa quer dizer: por que isso acontece, com os números do motor. É o texto da
+   * dica que aparece ao passar o cursor num recado do desenho ou numa linha do laudo.
+   */
+  explain(cause: Cause, design: Design): string
+  /**
+   * A segunda parte da dica: o que evitaria aquilo (`fix`). Quando a saída passa por uma
+   * peça que a prancha não tem, `note` diz isso, e que ela aparece mais adiante no jogo.
+   * Qualquer um dos dois pode vir vazio.
+   */
+  advise(cause: Cause, design: Design, scope: Scope): { fix: string; note: string }
   /** Peças que passaram o ensaio inteiro sem receber nada: ou estão soltas, ou sobrando. */
   idle(nodes: PieceRef[]): string
   notice(notice: Notice): string

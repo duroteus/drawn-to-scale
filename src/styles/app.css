@@ -490,10 +490,76 @@
   margin-top: 7px;
 }
 
-/* No laudo de um projeto aprovado, a lista das perdas vai a grafite, como as anotações no desenho. */
+/* No laudo de um projeto aprovado, a lista das perdas vai em amarelo de aviso, como as anotações no desenho. */
 .laudo__causes.is-tolerated {
+  color: var(--warn-ink);
+}
+
+/* Cada linha abre uma dica. O sublinhado pontilhado aparece só ao passar o cursor. */
+.laudo__causes .hinted {
+  cursor: help;
+  text-decoration: underline dotted transparent 1.5px;
+  text-underline-offset: 3px;
+}
+
+.laudo__causes .hinted:hover,
+.laudo__causes .hinted:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+/* ───────────── dica flutuante ───────────── */
+
+/* O cartão da dica: fica direto na página, em posição fixa, calculada pelo componente. É texto
+   de explicação, então vai na letra normal do jogo, não na letra a lápis do recado. */
+.hint {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  display: grid;
+  gap: 9px;
+  width: max-content;
+  max-width: min(330px, calc(100vw - 16px));
+  padding: 9px 12px 10px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--paper-hi);
+  box-shadow:
+    0 2px 6px rgb(var(--shade) / 0.16),
+    0 12px 26px rgb(var(--shade) / 0.16);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 440;
+  line-height: 1.42;
+  pointer-events: none;
+}
+
+/* Uma causa: o que aconteceu, por que acontece e o que evitaria, um embaixo do outro. */
+.hint__case {
+  display: grid;
+  gap: 5px;
+}
+
+.hint__case + .hint__case {
+  padding-top: 9px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.hint strong {
+  font-weight: 700;
+}
+
+/* O aviso de que a peça sugerida não está nesta prancha: informação de apoio, mais apagada. */
+.hint small {
   color: var(--ink-2);
-  font-weight: 560;
+  font-size: inherit;
+}
+
+/* A última linha, num projeto aprovado: diz que aquilo coube no tolerado. Na cor do carimbo. */
+.hint em {
+  color: var(--stamp-ok);
+  font-style: normal;
+  font-weight: 620;
 }
 
 /* A lição: um bilhete preso na folha. Tem sombra porque é um papel por cima do outro. */
@@ -1289,16 +1355,60 @@
   stroke-linejoin: round;
 }
 
-/* Projeto aprovado: as perdas couberam no tolerado. O revisor anota a grafite, mais fino,
+/* Projeto aprovado: as perdas couberam no tolerado. O revisor anota em amarelo de aviso,
    sem o vermelho de quem pede correção. */
 .markup--passed .mark__loop {
-  stroke: var(--ink-2);
-  stroke-width: 1.6;
+  stroke: var(--warn);
+  stroke-width: 2.1;
 }
 
 .markup--passed .mark__note {
-  fill: var(--ink-2);
-  font-weight: 640;
+  fill: var(--warn-ink);
+  font-weight: 700;
+}
+
+/* Por cima do desenho, a área de cada anotação: um retângulo no círculo e, em cada recado,
+   o mesmo texto, invisível e com a mesma letra, pra ocupar o mesmo espaço. Nada disso recebe
+   o cursor (a peça embaixo continua de clicar e arrastar): serve pra medir onde a anotação
+   está e pro teclado ter onde parar. */
+.marktips {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.marktip {
+  --wash: 196 38 31;
+}
+
+.marktips--passed .marktip {
+  --wash: 163 136 42;
+}
+
+.marktip__loop {
+  position: absolute;
+}
+
+.marktip__note {
+  --casl: 1;
+  --slnt: -11;
+  --crsv: 1;
+  position: absolute;
+  margin: -3px -5px;
+  padding: 3px 5px;
+  border-radius: 3px;
+  color: transparent;
+  font-size: 15px;
+  font-weight: 720;
+  line-height: 17px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Com a dica aberta, o recado ganha uma passada de marca-texto na cor dele. */
+.marktip.is-open .marktip__note {
+  background: rgb(var(--wash) / 0.16);
 }
 
 /* ───────────── bancada de ensaio ───────────── */

@@ -4,6 +4,8 @@ import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, FailReason, PieceKind, PieceNode, Requirement, SimEvent } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS } from '../game/levels.ts'
+import { scopeOf } from '../game/scope.ts'
+import type { Reach, Scope } from '../game/scope.ts'
 import { solve } from '../game/solutions.ts'
 import { LOCALES } from './detect.ts'
 import type { Locale } from './detect.ts'
@@ -29,6 +31,25 @@ const everything: Design = {
   wires: [{ id: 'queue-1>worker-A', from: 'queue-1', to: 'worker-A' }],
 }
 const at = (kind: PieceKind) => KIND_ORDER.indexOf(kind)
+
+/** Uma prancha de mentira: tudo no mesmo lugar (`reach`), mandando os tipos de pedido dados. */
+const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind) })
+const SCOPES: Scope[] = [scope('here', 'read', 'write', 'static', 'job'), scope('later', 'read', 'write', 'static', 'job'), scope('never'), scope('later')]
+
+/** Um servidor médio com banco, réplica, fila e worker, pra ver a dica mudar conforme as ligações. */
+const hinted = (() => {
+  const server: PieceNode = { ...piece('server', 'A'), size: 2 }
+  const [db, replica, queue, worker] = [piece('db'), piece('replica'), piece('queue'), piece('worker', 'A')]
+  const nodes = [piece('client'), server, db, replica, queue, worker]
+  const wire = (from: PieceNode, to: PieceNode) => ({ id: `${from.id}>${to.id}`, from: from.id, to: to.id })
+  const sheet = (...wires: [PieceNode, PieceNode][]): Design => ({ nodes, wires: wires.map(([a, b]) => wire(a, b)) })
+  return {
+    alone: sheet([server, db]),
+    failover: sheet([server, db], [server, replica], [db, replica]),
+    onlyReplica: sheet([server, replica], [db, replica]),
+    pulled: sheet([queue, worker]),
+  }
+})()
 
 /** Todos os textos soltos de um idioma, com o caminho de cada um. Funções ficam de fora. */
 function* strings(value: unknown, path = ''): Generator<[string, string]> {
@@ -343,6 +364,14 @@ describe('narração e laudo', () => {
             const cause: Cause = { reason, node, count, job: reason === 'job-stuck' }
             sound(ALL[code].cause(cause, everything, ALL[code].requests), `${code}: ${reason} em ${KIND_ORDER[node]} × ${count}`)
             sound(ALL[code].mark(cause), `${code}: marca ${reason}`)
+            sound(ALL[code].explain(cause, everything), `${code}: dica ${reason} em ${KIND_ORDER[node]}`)
+            for (const where of SCOPES) {
+              const { fix, note } = ALL[code].advise(cause, everything, where)
+              // Só "a peça não sabe atender isso" fica sem conselho: não é coisa que o desenho conserte.
+              if (reason === 'no-handler') expect(fix, `${code}: conselho ${reason}`).toBe('')
+              else sound(fix, `${code}: conselho ${reason} em ${KIND_ORDER[node]}`)
+              if (note) sound(note, `${code}: aviso ${reason} em ${KIND_ORDER[node]}`)
+            }
           }
         }
       }
@@ -370,6 +399,10 @@ describe('narração e laudo', () => {
           for (const cause of res.verdict.causes) {
             sound(t.cause(cause, design, words.requests), `${code}: ${cause.reason}`)
             sound(t.mark(cause), `${code}: marca ${cause.reason}`)
+            sound(t.explain(cause, design), `${code}: dica ${cause.reason}`)
+            const { fix, note } = t.advise(cause, design, scopeOf(level, design))
+            sound(fix, `${code}: conselho ${cause.reason}`)
+            if (note) sound(note, `${code}: aviso ${cause.reason}`)
           }
           if (idle.length) sound(t.idle(idle), `${code}: peças paradas`)
           for (const check of res.verdict.checks) {
@@ -482,6 +515,63 @@ describe('português', () => {
     expect(pt.mark(cause('no-db', 1, 3))).toBe('sem banco')
   })
 
+  it('explica o caso na dica, com os números do motor e conforme as ligações', () => {
+    const { alone, failover, onlyReplica, pulled } = hinted
+    expect(pt.explain(cause('overload', 1, 9), alone)).toBe(
+      'O Servidor A atende 6 pedidos de cada vez e deixa mais 6 na espera. O que chega com tudo isso ocupado é recusado na hora.',
+    )
+    expect(pt.explain(cause('overload', 2, 9), alone)).toContain('O Banco atende 3 operações de cada vez')
+    expect(pt.explain(cause('down', 2, 5), alone)).toContain('levam 1 segundo pra perceber a queda')
+    expect(pt.explain(cause('timeout', 1, 4), alone)).toContain('espera 6 segundos pela resposta')
+    expect(pt.explain(cause('db-down', 1, 2), alone)).toBe(
+      'Depois que o Servidor A percebe a queda do banco, não tem outro pra usar: responde com erro na hora, até o banco voltar.',
+    )
+    expect(pt.explain(cause('db-down', 1, 2), failover)).toContain('2,5 segundos depois da queda')
+    expect(pt.explain(cause('db-down', 1, 2), onlyReplica)).toContain('o Servidor A está ligado só na réplica')
+    expect(pt.explain(cause('db-down', 5, 2), alone)).toContain('tenta 3 vezes e desiste')
+    expect(pt.explain(cause('job-stuck', 4, 3, true), alone)).toContain('Sem nenhum worker')
+    expect(pt.explain(cause('job-stuck', 4, 3, true), pulled)).toContain('Cada worker faz 2 de cada vez e leva 2,5 segundos em cada uma')
+    expect(pt.explain(cause('job-stuck', 5, 1, true), pulled)).toContain('ainda estava sendo processada')
+    expect(pt.explain(cause('queue-full', 4, 8), pulled)).toContain('guarda até 80 tarefas')
+  })
+
+  it('diz o que evitaria, só com o que serve no ensaio', () => {
+    const { alone, failover, pulled } = hinted
+    const reads = scope('here', 'read')
+    expect(pt.advise(cause('overload', 1, 9), alone, reads)).toEqual({
+      fix: 'Pra evitar, dá pra dar mais vagas ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador. Também ajuda tirar trabalho dele: um cache responde as leituras repetidas sem ir ao banco.',
+      note: '',
+    })
+    // Sem tarefa pesada no ensaio, não sugere fila; com tarefa, sugere.
+    expect(pt.advise(cause('timeout', 1, 2), alone, reads).fix).not.toContain('fila')
+    expect(pt.advise(cause('timeout', 1, 2), alone, scope('here', 'read', 'job')).fix).toContain('uma fila com workers tira as tarefas pesadas')
+    expect(pt.advise(cause('overload', 2, 4), alone, reads).fix).toBe(
+      'Pra evitar, dá pra aliviar o banco: uma máquina maior tem mais vagas, um cache responde as leituras repetidas sem chegar nele e uma réplica divide as leituras com o banco principal.',
+    )
+    expect(pt.advise(cause('job-stuck', 4, 3, true), alone, reads).fix).toBe('Pra evitar, ligue pelo menos um worker na fila.')
+    expect(pt.advise(cause('job-stuck', 4, 3, true), pulled, reads).fix).toContain('cada um a mais processa 2 tarefas de cada vez')
+    expect(pt.advise(cause('db-down', 1, 2), alone, reads).fix).toContain('2,5 segundos depois da queda, assume as gravações')
+    // Com a réplica já ligada direito, a verdade é que não dá pra zerar.
+    expect(pt.advise(cause('db-down', 1, 2), failover, reads).fix).toMatch(/^Não dá pra zerar com estas peças/)
+    expect(pt.advise(cause('down', 2, 5), failover, reads).fix).toMatch(/^Não dá pra zerar: a queda sempre leva/)
+    // Réplica já dividindo as leituras: a dica reconhece, em vez de sugerir o que está feito.
+    expect(pt.advise(cause('down', 2, 5), failover, reads).fix).toContain('já diminui a perda')
+    expect(pt.advise(cause('down', 2, 5), alone, reads).fix).toContain('Dá pra diminuir: com uma réplica ligada no banco e nos servidores')
+  })
+
+  it('avisa quando a saída é uma peça que a prancha não tem', () => {
+    const { alone } = hinted
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read' })
+    expect(pt.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
+      'O Cache não está nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar essa peça.',
+    )
+    expect(pt.advise(cause('overload', 1, 9), alone, only()).note).toBe(
+      'O Balanceador e o Cache não estão nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar essas peças. Trocar o tamanho da máquina é algo que entra mais adiante no jogo.',
+    )
+    expect(pt.advise(cause('db-down', 1, 2), alone, scope('never')).note).toBe('A Réplica não está entre as peças desta prancha.')
+    expect(pt.advise(cause('db-down', 1, 2), alone, scope('here')).note).toBe('')
+  })
+
   it('narra o começo de cada fase com o rótulo dela', () => {
     const phases = pt.levels['pane-as-seis'].phases
     expect(pt.event({ t: 10_000, tone: 'warn', code: 'phase', index: 1 }, design, { phases, requests: pt.requests })).toBe('Um servidor a menos.')
@@ -550,6 +640,60 @@ describe('inglês', () => {
     expect(en.cause(cause('timeout', 1, 3), design, en.requests)).toBe('3 users gave up after 6 s. The requests were stuck at Server A.')
     expect(en.report.lost(1, 30)).toBe('1 of 30 requests was lost.')
     expect(en.report.lost(5, 30)).toBe('5 of 30 requests were lost.')
+  })
+
+  it('explains the case in the hint, with the engine numbers and following the wiring', () => {
+    const { alone, failover, onlyReplica, pulled } = hinted
+    expect(en.explain(cause('overload', 1, 9), alone)).toBe(
+      'Server A handles 6 requests at a time and keeps 6 more in the waiting line. Anything that arrives with all of that taken is refused right away.',
+    )
+    expect(en.explain(cause('overload', 2, 9), alone)).toContain('The Database handles 3 operations at a time')
+    expect(en.explain(cause('down', 2, 5), alone)).toContain('take 1 second to notice')
+    expect(en.explain(cause('timeout', 1, 4), alone)).toContain('waits 6 seconds for the answer')
+    expect(en.explain(cause('db-down', 1, 2), alone)).toBe(
+      'Once Server A notices the database is down, it has no other one to use: it answers with an error right away, until the database comes back.',
+    )
+    expect(en.explain(cause('db-down', 1, 2), failover)).toContain('2.5 seconds after the crash')
+    expect(en.explain(cause('db-down', 1, 2), onlyReplica)).toContain('Server A is connected to the replica alone')
+    expect(en.explain(cause('db-down', 5, 2), alone)).toContain('tries 3 times and gives up')
+    expect(en.explain(cause('job-stuck', 4, 3, true), alone)).toContain('With no worker')
+    expect(en.explain(cause('job-stuck', 4, 3, true), pulled)).toContain('Each worker does 2 at a time and takes 2.5 seconds on each')
+    expect(en.explain(cause('job-stuck', 5, 1, true), pulled)).toContain('still being processed')
+    expect(en.explain(cause('queue-full', 4, 8), pulled)).toContain('holds up to 80 tasks')
+  })
+
+  it('says what would avoid it, using only what fits the test', () => {
+    const { alone, failover, pulled } = hinted
+    const reads = scope('here', 'read')
+    expect(en.advise(cause('overload', 1, 9), alone, reads)).toEqual({
+      fix: 'To avoid it, give the server more slots: a bigger machine, or more servers behind a load balancer. Taking work off the server helps too: a cache answers repeated reads without going to the database.',
+      note: '',
+    })
+    expect(en.advise(cause('timeout', 1, 2), alone, reads).fix).not.toContain('queue')
+    expect(en.advise(cause('timeout', 1, 2), alone, scope('here', 'read', 'job')).fix).toContain('a queue with workers takes the heavy tasks out of it')
+    expect(en.advise(cause('overload', 2, 4), alone, reads).fix).toBe(
+      'To avoid it, take load off the database: a bigger machine has more slots, a cache answers repeated reads without reaching it, and a replica shares the reads with the main database.',
+    )
+    expect(en.advise(cause('job-stuck', 4, 3, true), alone, reads).fix).toBe('To avoid it, connect at least one worker to the queue.')
+    expect(en.advise(cause('job-stuck', 4, 3, true), pulled, reads).fix).toContain('each extra one processes 2 tasks at a time')
+    expect(en.advise(cause('db-down', 1, 2), alone, reads).fix).toContain('2.5 seconds after the crash, takes the writes too')
+    expect(en.advise(cause('db-down', 1, 2), failover, reads).fix).toMatch(/^It can't go to zero with these parts/)
+    expect(en.advise(cause('down', 2, 5), failover, reads).fix).toMatch(/^It can't go to zero: a crash always takes/)
+    expect(en.advise(cause('down', 2, 5), failover, reads).fix).toContain('already shrinks the loss')
+    expect(en.advise(cause('down', 2, 5), alone, reads).fix).toContain('It can get smaller: with a replica connected to the database and to the servers')
+  })
+
+  it('says so when the way out is a part the sheet does not have', () => {
+    const { alone } = hinted
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read' })
+    expect(en.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
+      "The Cache isn't on this sheet. Later in the game you'll find situations where you can use this part.",
+    )
+    expect(en.advise(cause('overload', 1, 9), alone, only()).note).toBe(
+      "The Balancer and the Cache aren't on this sheet. Later in the game you'll find situations where you can use these parts. Changing the machine size comes in later in the game.",
+    )
+    expect(en.advise(cause('db-down', 1, 2), alone, scope('never')).note).toBe("The Replica isn't among this sheet's parts.")
+    expect(en.advise(cause('db-down', 1, 2), alone, scope('here')).note).toBe('')
   })
 
   it('narra o começo de cada fase com o rótulo dela', () => {

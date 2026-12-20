@@ -226,6 +226,11 @@
   animation-delay: calc(480ms + var(--i) * 140ms);
 }
 
+/* A dica do recado: só aparece, rápido, sem se mexer. */
+.hint {
+  animation: ui-fade 120ms ease-out backwards;
+}
+
 /* ── entrar ── */
 
 .notes__top {

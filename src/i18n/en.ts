@@ -3,7 +3,8 @@ import { SPECS, TIMING, costAt, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { CaseId, LevelId, Tier } from '../game/levels.ts'
-import { cap, count, createFormat, namer, pairKey, requirementValue } from './shared.ts'
+import type { Reach, Remedy, Scope } from '../game/scope.ts'
+import { cap, count, createFormat, dataOf, namer, pairKey, requirementValue, sharesReads } from './shared.ts'
 import type { CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -318,6 +319,179 @@ function mark(c: Cause): string {
       return `${c.count} stuck here`
     case 'no-handler':
       return "can't handle this"
+  }
+}
+
+function explain(c: Cause, design: Design): string {
+  const node = design.nodes[c.node]
+  switch (c.reason) {
+    case 'no-entry':
+      return 'Every request leaves the users through a wire. With no wire coming out of them, the request is lost before it reaches any part.'
+    case 'no-db':
+      return 'To read or save data, the server needs a database connected to it. Without one, it answers with an error right away.'
+    case 'overload': {
+      const spec = specOf(node)
+      if (!Number.isFinite(spec.slots) || !spec.queue) return 'More came in than the part can handle at once. Anything over the limit is refused right away.'
+      const what = node.kind === 'server' ? 'requests' : 'operations'
+      return `${The(node)} handles ${spec.slots} ${what} at a time and keeps ${spec.queue} more in the waiting line. Anything that arrives with all of that taken is refused right away.`
+    }
+    case 'down':
+      return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs(TIMING.detect)} to notice: until then, they keep sending requests to it.`
+    case 'db-down': {
+      if (node.kind === 'worker') {
+        return `The worker only finishes a task when it saves the result to the database. With the database down, it tries ${TIMING.attempts} times and gives up.`
+      }
+      const data = dataOf(design, node)
+      if (!data.primary) {
+        return `Writes only go in through the main database, and ${the(node)} is connected to the replica alone. The replica answers reads, but it doesn't accept writes.`
+      }
+      if (data.heir) {
+        return `Once ${the(node)} notices the database is down, reads go to the replica. Writes only come back when the replica takes over as the main database, ${secs(TIMING.failover)} after the crash. In that gap, every write comes back with an error.`
+      }
+      return `Once ${the(node)} notices the database is down, it has no other one to use: it answers with an error right away, until the database comes back.`
+    }
+    case 'lb-empty':
+      return "The load balancer doesn't answer anything on its own: it only passes requests on to the servers connected to it. With no server, every request comes back with an error."
+    case 'lb-no-healthy':
+      return 'Every server connected to the load balancer was down at the same time. With none up, it refuses whatever arrives until one of them comes back.'
+    case 'cdn-no-origin':
+      return "The CDN only keeps files. Anything it hasn't kept yet, and every request that isn't a file, it fetches from the origin: a server or a load balancer connected to it. With no origin up, the request comes back with an error."
+    case 'replica-empty':
+      return 'The replica is a copy: the data arrives through the wire coming from the main database. Without that wire it is empty, and every read comes back with an error.'
+    case 'replica-readonly':
+      return 'The replica only answers reads. Writes belong to the main database, unless it goes down and the replica takes over.'
+    case 'queue-full':
+      return `The queue holds up to ${queue.cap} tasks. When they arrive faster than the workers pull them, the queue fills up and refuses the ones that follow.`
+    case 'timeout':
+      return `Each user waits ${secs(TIMING.patience)} for the answer and gives up. No part refused these requests: they were left waiting, and this is the last part they reached. This is where the wait got too long.`
+    case 'worker-no-db':
+      return `The worker only finishes a task when it saves the result to a database. With no database connected to it, it tries ${TIMING.attempts} times and gives up: the work is lost.`
+    case 'job-stuck':
+      if (node.kind !== 'queue') {
+        return 'The task was accepted, but it was still being processed when the test ended. More work came in than could be finished in time.'
+      }
+      return design.wires.some((w) => w.from === node.id)
+        ? `Tasks came into the queue faster than the workers could handle. Each worker does ${worker.slots} at a time and takes ${secs(worker.jobMs)} on each: whatever was left in the queue when the test ended was never processed.`
+        : 'The queue only holds the tasks: the workers connected to it do the processing. With no worker, the tasks sit there until the end.'
+    case 'no-handler':
+      return "This part doesn't know what to do with this kind of request."
+  }
+}
+
+function missing(items: Remedy[], scope: Scope): string {
+  const kinds = (reach: Reach) => items.filter((item): item is PieceKind => item !== 'resize' && scope.has(item) === reach)
+  const names = (list: PieceKind[]) => cap(format.list(list.map((kind) => the({ kind, tag: '' }))))
+  const later = kinds('later')
+  const never = kinds('never')
+  const size = items.includes('resize') ? scope.has('resize') : 'here'
+  const out: string[] = []
+  if (later.length) {
+    const one = later.length === 1
+    out.push(`${names(later)} ${one ? "isn't" : "aren't"} on this sheet. Later in the game you'll find situations where you can use ${one ? 'this part' : 'these parts'}.`)
+  }
+  if (never.length) out.push(`${names(never)} ${never.length === 1 ? "isn't" : "aren't"} among this sheet's parts.`)
+  if (size === 'later') out.push('Changing the machine size comes in later in the game.')
+  if (size === 'never') out.push("On this sheet you can't change the machine size.")
+  return out.join(' ')
+}
+
+function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
+  const needs: Remedy[] = ['resize', 'lb']
+  const less: string[] = []
+  if (scope.sends('read')) {
+    needs.push('cache')
+    less.push('a cache answers repeated reads without going to the database')
+  }
+  if (scope.sends('static')) {
+    needs.push('cdn')
+    less.push('a CDN delivers the files without going through the server')
+  }
+  if (scope.sends('job')) {
+    needs.push('queue', 'worker')
+    less.push('a queue with workers takes the heavy tasks out of it')
+  }
+  const more = 'To avoid it, give the server more slots: a bigger machine, or more servers behind a load balancer.'
+  return { fix: less.length ? `${more} Taking work off the server helps too: ${format.list(less)}.` : more, needs }
+}
+
+function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: string } {
+  const node = design.nodes[c.node]
+  const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
+  const unavoidable = "It can't go to zero: a crash always takes whatever was inside the part."
+  switch (c.reason) {
+    case 'no-entry':
+      return say('To avoid it, pull a wire from the users to the part that will take the requests.')
+    case 'no-db':
+      return say('To avoid it, pull a wire from the server to a database.', ['db'])
+    case 'overload':
+    case 'timeout': {
+      if (node.kind === 'server') {
+        const { fix, needs } = relieveServer(scope)
+        return say(fix, needs)
+      }
+      if (node.kind === 'db' || node.kind === 'replica') {
+        const ways = ['a bigger machine has more slots']
+        const needs: Remedy[] = ['resize']
+        if (scope.sends('read')) {
+          ways.push('a cache answers repeated reads without reaching it', 'a replica shares the reads with the main database')
+          needs.push('cache', 'replica')
+        }
+        return say(`To avoid it, take load off the database: ${format.list(ways)}.`, needs)
+      }
+      return say('To avoid it, this part of the design needs less waiting: more slots, or fewer requests reaching it.')
+    }
+    case 'down':
+      if (node.kind === 'server') {
+        return say(`${unavoidable} It can get smaller: with more servers behind a load balancer, each one carries fewer requests, and the others keep answering.`, ['lb'])
+      }
+      if (node.kind === 'db' && sharesReads(design, node)) {
+        return say(
+          `${unavoidable} The replica connected to the database and to the servers already shrinks the loss: reads are shared between the two, so fewer requests were in the main database when it went down.`,
+        )
+      }
+      if (node.kind === 'db') {
+        return say(
+          `${unavoidable} It can get smaller: with a replica connected to the database and to the servers, reads are shared between the two, so fewer requests are in the main database when it goes down.`,
+          ['replica'],
+        )
+      }
+      return say(`${unavoidable} What shrinks the loss is another part of the same kind sharing the work with it.`)
+    case 'db-down': {
+      if (node.kind === 'worker') {
+        return say('The worker only talks to the main database, so there is no detour: tasks are saved again only when the database comes back.')
+      }
+      const data = dataOf(design, node)
+      if (!data.primary) return say(`To avoid it, connect ${the(node)} to the main database too: writes go in through it.`, ['db'])
+      if (data.heir) {
+        return say("It can't go to zero with these parts: the switch takes that long. The replica connected to the database and to the server is what keeps the loss this small.")
+      }
+      return say(
+        `To avoid it, the database needs something to take over: a replica connected to it (to copy the data) and to ${the(node)} (so it has somewhere to turn). The replica answers reads and, ${secs(TIMING.failover)} after the crash, takes the writes too.`,
+        ['replica'],
+      )
+    }
+    case 'lb-empty':
+      return say('To avoid it, pull a wire from the load balancer to each server that will answer.')
+    case 'lb-no-healthy':
+      return say('To avoid it, the load balancer needs more than one server: as long as one is up, requests keep being answered.')
+    case 'cdn-no-origin':
+      return say('To avoid it, pull a wire from the CDN to a server or a load balancer.')
+    case 'replica-empty':
+      return say('To avoid it, pull a wire from the main database to the replica: the copy arrives through it.', ['db'])
+    case 'replica-readonly':
+      return say('To avoid it, connect the server to the main database: writes go in through it.', ['db'])
+    case 'queue-full':
+      return say('To avoid it, the queue has to empty as fast as it fills: more workers pulling from it.', ['worker'])
+    case 'worker-no-db':
+      return say('To avoid it, pull a wire from the worker to the database.', ['db'])
+    case 'job-stuck':
+      if (node.kind === 'server') {
+        return say('To avoid it, a queue with workers takes the heavy tasks out of the server: it writes the task down and frees the slot right away.', ['queue', 'worker'])
+      }
+      if (node.kind === 'queue' && !design.wires.some((w) => w.from === node.id)) return say('To avoid it, connect at least one worker to the queue.', ['worker'])
+      return say(`To avoid it, put more workers on the same queue: each extra one processes ${worker.slots} tasks at a time.`, ['worker'])
+    case 'no-handler':
+      return say('')
   }
 }
 
@@ -657,6 +831,8 @@ export const en: Messages = {
   event,
   cause,
   mark,
+  explain,
+  advise,
   idle: (nodes) => `${cap(format.list(nodes.map(the)))} didn't get a single request.`,
   notice(n) {
     switch (n.type) {

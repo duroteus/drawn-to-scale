@@ -1,9 +1,36 @@
-import type { PieceKind, Requirement } from '../engine/types.ts'
+import type { Design, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
 import type { Format, PieceRef, PieceText } from './types.ts'
 
 /** O que os idiomas têm em comum: como arredondar um número não muda com a língua. */
 
 export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/**
+ * Onde uma peça guarda dados, pelo desenho: `primary` se ela está ligada num banco principal,
+ * `heir` se está ligada numa réplica que copia de um banco (a que assume quando ele cai).
+ * A explicação de "ficou sem banco" muda conforme isso.
+ */
+export function dataOf(design: Design, node: PieceNode): { primary: boolean; heir: boolean } {
+  const kindOf = (id: string) => design.nodes.find((n) => n.id === id)?.kind
+  const outs = design.wires.filter((w) => w.from === node.id).map((w) => w.to)
+  const copies = (id: string) => design.wires.some((w) => w.to === id && kindOf(w.from) === 'db')
+  return {
+    primary: outs.some((id) => kindOf(id) === 'db'),
+    heir: outs.some((id) => kindOf(id) === 'replica' && copies(id)),
+  }
+}
+
+/**
+ * O banco já divide as leituras com uma réplica? Precisa de uma réplica copiando dele e de
+ * alguma peça ligada nos dois. Quando sim, a dica não sugere o que já está feito.
+ */
+export function sharesReads(design: Design, db: PieceNode): boolean {
+  const kindOf = (id: string) => design.nodes.find((n) => n.id === id)?.kind
+  const callers = (id: string) => design.wires.filter((w) => w.to === id).map((w) => w.from)
+  const mine = callers(db.id)
+  const replicas = design.wires.filter((w) => w.from === db.id && kindOf(w.to) === 'replica').map((w) => w.to)
+  return replicas.some((replica) => callers(replica).some((from) => from !== db.id && mine.includes(from)))
+}
 
 /** "1 pedido", "3 pedidos" */
 export function count(n: number, one: string, many: string): string {

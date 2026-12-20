@@ -1,0 +1,38 @@
+import type { Design, Level, PieceKind, ReqKind } from '../engine/types.ts'
+import { trackOf } from './levels.ts'
+import type { GameLevel } from './levels.ts'
+
+/** Uma saída que a dica do revisor pode sugerir: uma peça, ou trocar a máquina por uma maior. */
+export type Remedy = PieceKind | 'resize'
+
+/** Onde essa saída está pra quem joga a prancha: nela, só mais adiante no jogo, ou em nenhuma das duas. */
+export type Reach = 'here' | 'later' | 'never'
+
+/**
+ * O que a prancha põe na mão do jogador. A dica usa isto pra sugerir o que serve nela e,
+ * quando a saída é uma peça que ainda não apareceu, avisar que ela vem mais adiante.
+ */
+export interface Scope {
+  has(item: Remedy): Reach
+  /** O ensaio manda pedidos desse tipo? Não adianta sugerir fila onde não tem tarefa pesada. */
+  sends(kind: ReqKind): boolean
+}
+
+function offers(level: Level, drawn: Design, item: Remedy): boolean {
+  if (item === 'resize') return level.resize === true
+  return (level.inventory[item] ?? 0) > 0 || drawn.nodes.some((n) => n.kind === item)
+}
+
+/**
+ * `design` é o desenho ensaiado: uma peça que já está nele conta como disponível, mesmo que
+ * a prancha não deixe acrescentar outra. "Mais adiante" são as folhas seguintes da mesma
+ * trilha: as próximas pranchas do projeto, ou as próximas etapas da mesma entrevista.
+ */
+export function scopeOf(level: GameLevel, design: Design): Scope {
+  const ahead = trackOf(level).slice(level.number)
+  const streams = Object.values(level.traffic).flat()
+  return {
+    has: (item) => (offers(level, design, item) ? 'here' : ahead.some((l) => offers(l, l.preset, item)) ? 'later' : 'never'),
+    sends: (kind) => streams.some((s) => s.kind === kind),
+  }
+}
