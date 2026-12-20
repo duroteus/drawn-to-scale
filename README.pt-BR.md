@@ -23,16 +23,16 @@ Não tem servidor nem banco: é um site estático. O progresso e os desenhos fic
 
 ## Soluções e conta (opcional)
 
-Não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o próprio jogo (veja "Como se joga"), e quem entra com GitHub ou Google ganha duas coisas:
+Não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o próprio jogo (veja "Como se joga"), e quem entra com o GitHub ganha duas coisas:
 
 - **As soluções dos outros.** Depois de resolver uma prancha, dá pra ver quanto custaram as soluções de todo mundo (um histograma, com a sua marcada) e como elas foram desenhadas. Desenhos iguais aparecem uma vez só, com quantas pessoas chegaram neles. Como copiar não tira nada de ninguém, trapacear não compensa.
 - **O progresso na conta.** O que foi jogado num aparelho continua no outro. Ao entrar, o progresso do aparelho e o da conta se juntam: nenhuma aprovação se perde, e em cada prancha fica a mais barata.
 
-Sem entrar, o jogo é o mesmo. E num build sem a chave do Clerk, essa parte simplesmente não existe.
+Sem entrar, o jogo é o mesmo. E num build sem o login configurado, essa parte simplesmente não existe.
 
-**Como é feito.** O login é do [Clerk](https://clerk.com) (GitHub e Google), o banco é um Postgres ([Neon](https://neon.com), em produção) e o resto é a API do próprio site: três funções da Vercel em `api/`, com o código em `server/api.ts`. O navegador nunca fala com o banco.
+**Como é feito.** O login é com o GitHub, feito pelo próprio site, sem serviço no meio (`server/auth.ts`). O site só pede os dados públicos da pessoa (id, nome e foto), não guarda o token do GitHub e mantém a sessão num cookie assinado que o JavaScript da página não lê. O banco é um Postgres ([Neon](https://neon.com), em produção) e o resto é a API do próprio site: funções da Vercel em `api/`, com o código em `server/api.ts`. O navegador nunca fala com o banco.
 
-**Como o custo é conferido.** O navegador nunca manda custo nem resultado: manda só o desenho. A rota `/api/submit` roda o ensaio de novo, com o mesmo motor do jogo, e grava o que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um resultado inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. Quem é quem sai do token do Clerk, conferido no servidor. Cada pessoa pode mandar até 10 soluções por minuto. O desenho de outra pessoa só sai do servidor pra quem já resolveu a mesma prancha.
+**Como o custo é conferido.** O navegador nunca manda custo nem resultado: manda só o desenho. A rota `/api/submit` roda o ensaio de novo, com o mesmo motor do jogo, e grava o que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um resultado inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. Quem é quem sai da sessão, conferida no servidor, e pedidos que mudam algo só valem vindos do próprio site. Cada pessoa pode mandar até 10 soluções por minuto. O desenho de outra pessoa só sai do servidor pra quem já resolveu a mesma prancha.
 
 Cada solução guarda a versão da prancha (`levelVersion` em `src/game/score.ts`). Se uma prancha mudar (tráfego, requisitos, preço das peças), a galeria dela recomeça, e desenhos antigos não se misturam com os novos.
 
@@ -45,19 +45,19 @@ Precisa do Docker. No desenvolvimento, o próprio `npm run dev` responde `/api/*
 ```bash
 npm run db:start     # sobe um Postgres no Docker (porta 64432)
 npm run db:migrate   # cria as tabelas (roda as migrations de db/migrations)
-DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # entra como "ana", sem Clerk
+DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # entra como "ana", sem GitHub
 npm run db:stop
 ```
 
-O `.env.development.local` (fora do repositório) precisa de `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. Com `DEV_AUTH=1`, o servidor aceita quem o navegador disser que é (pelo cabeçalho `x-dev-user`): isso só funciona fora da Vercel e serve pra testar a galeria com vários jogadores sem conta de verdade. Pra testar o login de verdade, use `VITE_CLERK_PUBLISHABLE_KEY` e `CLERK_SECRET_KEY` de uma instância de desenvolvimento do Clerk, sem `DEV_AUTH`.
+O `.env.development.local` (fora do repositório) precisa de `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. Com `DEV_AUTH=1`, o servidor aceita quem o navegador disser que é (pelo cabeçalho `x-dev-user`): isso só funciona fora da Vercel e serve pra testar a galeria com vários jogadores sem conta de verdade. Pra testar o login de verdade, crie um segundo OAuth App no GitHub com a callback `http://localhost:5173/api/auth/callback` (troque a porta se usar outra) e ponha `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET` dele no `.env.development.local`, sem `DEV_AUTH`.
 
 ### Pôr no ar
 
 1. Na Vercel, em **Storage**, crie um banco **Neon**. Ele já põe a `DATABASE_URL` no projeto.
 2. Crie as tabelas: `DATABASE_URL=<a do Neon> npm run db:migrate`. O mesmo comando serve depois, a cada mudança no banco: ele roda só as migrations que o banco ainda não tem.
-3. Crie uma aplicação no **Clerk** (pelo Marketplace da Vercel ou em clerk.com), com login por **GitHub** e **Google**. A instância de desenvolvimento já funciona com as credenciais de teste do próprio Clerk. Na de produção, cada provedor pede um app OAuth seu, e o Clerk pede alguns registros de DNS no domínio.
-4. Na Vercel, em **Environment Variables**: `CLERK_SECRET_KEY` (a chave secreta) e `VITE_CLERK_PUBLISHABLE_KEY` (a pública, a mesma que o Clerk mostra como publishable key). Se o site tiver outro endereço além de `drawntoscale.dev`, ponha todos em `APP_ORIGINS`, separados por vírgula.
-5. Faça o deploy de novo.
+3. No GitHub, em **Settings → Developer settings → OAuth Apps → New OAuth App**, crie um app com a **Homepage URL** `https://www.drawntoscale.dev` e a **Authorization callback URL** `https://www.drawntoscale.dev/api/auth/callback`. Depois, gere um **client secret**. O login funciona só no endereço da callback.
+4. Na Vercel, em **Environment Variables**: `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET` (este como Secret). Se o site tiver outro endereço além de `drawntoscale.dev`, ponha todos em `APP_ORIGINS`, separados por vírgula.
+5. Faça o deploy de novo: o build vê as duas variáveis e liga a parte online.
 
 ### Contar visitas
 
@@ -161,7 +161,7 @@ src/
     levels.ts     as pranchas, como dados
     solutions.ts  soluções de referência (só os testes usam)
     catalog.ts    onde cada peça pousa na folha e em que ordem aparece na lista
-  online/     login (Clerk), galeria de soluções e progresso na conta; desligado sem a chave
+  online/     login (GitHub), galeria de soluções e progresso na conta; desligado sem o login
   i18n/       tudo que o jogo diz, em cada idioma
     detect.ts     a regra de qual idioma abrir
     locale.ts     o idioma em uso e a troca pela chave PT / EN

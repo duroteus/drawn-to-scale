@@ -1,4 +1,3 @@
-import type { Clerk } from '@clerk/clerk-js'
 import type { Design } from '../engine/types.ts'
 import { createStore } from '../state/store.ts'
 import type { LevelOnline } from './stats.ts'
@@ -6,31 +5,30 @@ import type { LevelOnline } from './stats.ts'
 export type { Author, GalleryEntry, LevelOnline } from './stats.ts'
 
 /**
- * O lado online do jogo: entrar com GitHub ou Google, a galeria de soluções e o
- * progresso guardado na conta. É opcional de ponta a ponta. Sem a chave do Clerk no
- * build (VITE_CLERK_PUBLISHABLE_KEY), nada daqui aparece e o jogo funciona igual. Sem
- * entrar, também: só não vê a galeria.
+ * O lado online do jogo: entrar com o GitHub, a galeria de soluções e o progresso
+ * guardado na conta. É opcional de ponta a ponta. Num build sem o login configurado
+ * (GITHUB_CLIENT_ID e GITHUB_CLIENT_SECRET, ver vite.config.ts), nada daqui aparece e o
+ * jogo funciona igual. Sem entrar, também: só não vê a galeria.
  *
  * Não há ranking. Quem resolve uma prancha vê quanto custaram as soluções dos outros e
  * como elas foram desenhadas. Copiar não tira nada de ninguém, então não há o que
  * trapacear.
  *
- * O login é do Clerk; o resto passa pela API do próprio site (server/api.ts). O
- * navegador nunca manda custo nem resultado: manda o desenho, e o servidor roda o
- * ensaio de novo pra calcular.
+ * Tudo passa pela API do próprio site (server/api.ts), login incluído: a sessão fica
+ * num cookie que esta página não lê. O navegador nunca manda custo nem resultado: manda
+ * o desenho, e o servidor roda o ensaio de novo pra calcular.
  */
 
-const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
+/** O build sabe se o servidor tem o login do GitHub configurado (vite.config.ts). */
+const LOGIN = import.meta.env.VITE_LOGIN === '1'
 /**
- * Só no desenvolvimento: entra direto com este id, sem Clerk (o servidor precisa de
+ * Só no desenvolvimento: entra direto com este id, sem GitHub (o servidor precisa de
  * DEV_AUTH=1). Serve pra jogar e testar a parte online sem uma conta de verdade.
  */
 const DEV_USER = import.meta.env.DEV ? (import.meta.env.VITE_DEV_USER as string | undefined) : undefined
 
 /** A parte online existe neste build? */
-export const ONLINE = Boolean(CLERK_KEY || DEV_USER)
-
-export type Provider = 'github' | 'google'
+export const ONLINE = Boolean(LOGIN || DEV_USER)
 
 export interface Player {
   id: string
@@ -54,45 +52,6 @@ export const online = createStore<OnlineState>({ player: null, levels: {}, sent:
 
 // ───────────── login ─────────────
 
-/** O parâmetro que marca a volta do GitHub ou do Google, pro Clerk terminar o login. */
-const CALLBACK = 'entrando'
-
-let clerk: Promise<Clerk> | null = null
-
-/** O Clerk, carregado só quando a parte online existe (fica fora do pacote principal). */
-function loadClerk(): Promise<Clerk> | null {
-  if (!CLERK_KEY) return null
-  clerk ??= import('@clerk/clerk-js').then(async ({ Clerk }) => {
-    const c = new Clerk(CLERK_KEY)
-    await c.load()
-    c.addListener(({ user }) => setPlayer(user ? playerOf(user) : null))
-    const url = new URL(location.href)
-    if (url.searchParams.has(CALLBACK)) {
-      url.searchParams.delete(CALLBACK)
-      const home = url.pathname + url.search
-      // Termina o login e tira o parâmetro do endereço, sem recarregar a página.
-      await c.handleRedirectCallback({ signInFallbackRedirectUrl: home, signUpFallbackRedirectUrl: home }, async (to) => {
-        history.replaceState(null, '', to.startsWith('http') ? new URL(to).pathname + new URL(to).search : to)
-      })
-    }
-    setPlayer(c.user ? playerOf(c.user) : null)
-    return c
-  })
-  return clerk
-}
-
-type ClerkUser = NonNullable<Clerk['user']>
-
-function playerOf(user: ClerkUser): Player {
-  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
-  const email = user.primaryEmailAddress?.emailAddress
-  return {
-    id: user.id,
-    name: text(user.fullName) ?? text(user.username) ?? text(user.firstName) ?? text(email?.split('@')[0]) ?? '',
-    avatar: text(user.imageUrl),
-  }
-}
-
 function setPlayer(player: Player | null): void {
   const was = online.get().player
   if (was?.id === player?.id && was?.name === player?.name && was?.avatar === player?.avatar) return
@@ -106,28 +65,29 @@ export function onSignIn(fn: () => void): void {
   whenSignedIn = fn
 }
 
-/** Começa a sessão (e termina o login que voltou do GitHub ou do Google, se for o caso). */
+/** Descobre quem está jogando: a sessão, se houver, veio da volta do GitHub. */
 export function startOnline(): void {
   if (DEV_USER) {
     setPlayer({ id: DEV_USER, name: DEV_USER, avatar: null })
     return
   }
-  void loadClerk()
+  if (!LOGIN) return
+  void fetch('/api/auth/me')
+    .then((res) => (res.ok ? (res.json() as Promise<{ player: Player | null }>) : null))
+    .then((data) => setPlayer(data?.player ?? null))
+    .catch(() => {
+      // Sem rede: segue como visitante.
+    })
 }
 
-export async function signIn(provider: Provider): Promise<void> {
-  const c = await loadClerk()
-  if (!c?.client) return
-  const back = new URL(location.href)
-  back.hash = ''
-  const home = back.toString()
-  back.searchParams.set(CALLBACK, '1')
-  await c.client.signIn.authenticateWithRedirect({ strategy: `oauth_${provider}`, redirectUrl: back.toString(), redirectUrlComplete: home })
+/** Vai pro GitHub e volta pra esta mesma página, já com a sessão. */
+export function signIn(): void {
+  if (!LOGIN) return
+  location.assign(`/api/auth/start?back=${encodeURIComponent(location.pathname + location.search)}`)
 }
 
 export async function signOut(): Promise<void> {
-  const c = await loadClerk()
-  await c?.signOut()
+  if (LOGIN) await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null)
   setPlayer(null)
 }
 
@@ -137,11 +97,8 @@ export async function signOut(): Promise<void> {
 async function api(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body) headers.set('content-type', 'application/json')
+  // A sessão vai sozinha, no cookie.
   if (DEV_USER) headers.set('x-dev-user', DEV_USER)
-  else {
-    const token = await (await loadClerk())?.session?.getToken()
-    if (token) headers.set('authorization', `Bearer ${token}`)
-  }
   return fetch(`/api/${path}`, { ...init, headers })
 }
 

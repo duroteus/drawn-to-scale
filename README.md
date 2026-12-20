@@ -23,16 +23,16 @@ There's no server and no database: it's a static site. Progress and drawings are
 
 ## Solutions and account (optional)
 
-There's no ranking and no competition. Every approved sheet earns a medal against the game itself (see "How to play"), and players who sign in with GitHub or Google get two things:
+There's no ranking and no competition. Every approved sheet earns a medal against the game itself (see "How to play"), and players who sign in with GitHub get two things:
 
 - **Other people's solutions.** After solving a sheet, you can see what everyone's solutions cost (a histogram, with yours marked) and how they were drawn. Identical drawings show up once, with how many people arrived at them. Since copying takes nothing from anyone, cheating doesn't pay.
 - **Progress in the account.** What you played on one device carries over to another. On sign-in, the device's progress and the account's are merged: no approval is lost, and each sheet keeps the cheapest one.
 
-Without signing in, the game is the same. And in a build without the Clerk key, this part simply doesn't exist.
+Without signing in, the game is the same. And in a build without sign-in configured, this part simply doesn't exist.
 
-**How it's built.** Sign-in is [Clerk](https://clerk.com) (GitHub and Google), the database is Postgres ([Neon](https://neon.com), in production) and the rest is the site's own API: three Vercel Functions in `api/`, with the code in `server/api.ts`. The browser never talks to the database.
+**How it's built.** Sign-in is with GitHub, done by the site itself, with no service in between (`server/auth.ts`). The site only asks for the person's public data (id, name and picture), doesn't keep the GitHub token, and holds the session in a signed cookie that the page's JavaScript can't read. The database is Postgres ([Neon](https://neon.com), in production) and the rest is the site's own API: Vercel Functions in `api/`, with the code in `server/api.ts`. The browser never talks to the database.
 
-**How the cost is checked.** The browser never sends a cost or a result: it only sends the drawing. The `/api/submit` route runs the test again, with the same engine as the game, and stores what it calculated itself. Since the test is deterministic, you can't send a made-up result, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. Who is who comes from the Clerk token, checked on the server. Each person can send up to 10 solutions a minute. Someone else's drawing only leaves the server for players who have solved the same sheet.
+**How the cost is checked.** The browser never sends a cost or a result: it only sends the drawing. The `/api/submit` route runs the test again, with the same engine as the game, and stores what it calculated itself. Since the test is deterministic, you can't send a made-up result, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. Who is who comes from the session, checked on the server, and requests that change something only count when they come from the site itself. Each person can send up to 10 solutions a minute. Someone else's drawing only leaves the server for players who have solved the same sheet.
 
 Each solution stores the sheet's version (`levelVersion` in `src/game/score.ts`). If a sheet changes (traffic, requirements, part prices), its gallery starts over, and old drawings don't mix with new ones.
 
@@ -45,19 +45,19 @@ Requires Docker. In development, `npm run dev` itself answers `/api/*` with the 
 ```bash
 npm run db:start     # starts Postgres in Docker (port 64432)
 npm run db:migrate   # creates the tables (runs the migrations in db/migrations)
-DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # signs in as "ana", without Clerk
+DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # signs in as "ana", without GitHub
 npm run db:stop
 ```
 
-`.env.development.local` (not in the repository) needs `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. With `DEV_AUTH=1`, the server accepts whoever the browser says it is (through the `x-dev-user` header): this only works outside Vercel and is meant for testing the gallery with several players without real accounts. To test real sign-in, use `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from a Clerk development instance, without `DEV_AUTH`.
+`.env.development.local` (not in the repository) needs `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. With `DEV_AUTH=1`, the server accepts whoever the browser says it is (through the `x-dev-user` header): this only works outside Vercel and is meant for testing the gallery with several players without real accounts. To test real sign-in, create a second OAuth App on GitHub with the callback `http://localhost:5173/api/auth/callback` (change the port if you use another) and put its `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env.development.local`, without `DEV_AUTH`.
 
 ### Going live
 
 1. On Vercel, under **Storage**, create a **Neon** database. It adds `DATABASE_URL` to the project.
 2. Create the tables: `DATABASE_URL=<Neon's> npm run db:migrate`. The same command is used later, on every change to the database: it runs only the migrations the database does not have yet.
-3. Create a **Clerk** application (through the Vercel Marketplace or at clerk.com), with **GitHub** and **Google** sign-in. The development instance already works with Clerk's own test credentials. In production, each provider needs your own OAuth app, and Clerk asks for a few DNS records on the domain.
-4. On Vercel, under **Environment Variables**: `CLERK_SECRET_KEY` (the secret key) and `VITE_CLERK_PUBLISHABLE_KEY` (the public one, the same Clerk shows as the publishable key). If the site has addresses other than `drawntoscale.dev`, list them all in `APP_ORIGINS`, separated by commas.
-5. Deploy again.
+3. On GitHub, under **Settings → Developer settings → OAuth Apps → New OAuth App**, create an app with the **Homepage URL** `https://www.drawntoscale.dev` and the **Authorization callback URL** `https://www.drawntoscale.dev/api/auth/callback`. Then generate a **client secret**. Sign-in only works on the callback's address.
+4. On Vercel, under **Environment Variables**: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (the latter as a Secret). If the site has addresses other than `drawntoscale.dev`, list them all in `APP_ORIGINS`, separated by commas.
+5. Deploy again: the build sees both variables and turns the online part on.
 
 ### Counting visits
 
@@ -161,7 +161,7 @@ src/
     levels.ts     the sheets, as data
     solutions.ts  reference solutions (only the tests use them)
     catalog.ts    where each part lands on the sheet and in what order it appears in the list
-  online/     sign-in (Clerk), solutions gallery and progress in the account; off without the key
+  online/     sign-in (GitHub), solutions gallery and progress in the account; off without sign-in
   i18n/       everything the game says, in each language
     detect.ts     the rule for which language to open
     locale.ts     the current language and the PT / EN switch

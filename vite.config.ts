@@ -52,7 +52,11 @@ export default defineConfig(({ command, mode }) => {
     base: './',
     plugins: [react(), devApi()],
     // A Vercel avisa o build de que é ela: só lá o site conta as visitas (src/main.tsx).
-    define: { 'import.meta.env.VITE_ON_VERCEL': JSON.stringify(process.env.VERCEL ?? '') },
+    // E se o servidor tem o login do GitHub: sem ele, a parte online nem aparece (src/online/online.ts).
+    define: {
+      'import.meta.env.VITE_ON_VERCEL': JSON.stringify(process.env.VERCEL ?? ''),
+      'import.meta.env.VITE_LOGIN': JSON.stringify(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET ? '1' : ''),
+    },
     test: {
       environment: 'node',
       include: ['src/**/*.test.ts', 'server/**/*.test.ts'],

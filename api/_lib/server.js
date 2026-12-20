@@ -1,7 +1,6 @@
-import { createClerkClient } from "@clerk/backend";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { attachDatabasePool } from "@vercel/functions";
 import pg from "pg";
-import { createHash } from "node:crypto";
 // src/game/levels.ts
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
 var CASE_IDS = ["encurtador"];
@@ -2085,53 +2084,6 @@ function groupGallery(rows, me) {
 	}
 	return [...byPrint.values()].sort((a, b) => a.cost - b.cost || b.authors.length - a.authors.length);
 }
-// server/auth.ts
-/**
-* Quem está pedindo. O navegador manda o token de sessão do Clerk no cabeçalho
-* Authorization, e o Clerk confere a assinatura. Nada do que o jogador manda no corpo
-* do pedido decide quem ele é.
-*
-* Só no desenvolvimento, com DEV_AUTH=1 e fora da Vercel, dá pra dizer quem é pelo
-* cabeçalho `x-dev-user`: assim o jogo e os testes rodam sem uma conta no Clerk.
-*/
-var DEV = process.env.DEV_AUTH === "1" && !process.env.VERCEL;
-/** De onde o jogo pode chamar a API (proteção contra pedidos forjados de outros sites). */
-var ORIGINS = (process.env.APP_ORIGINS ?? "https://www.drawntoscale.dev,https://drawntoscale.dev,https://drawn-to-scale.vercel.app").split(",").map((o) => o.trim()).filter(Boolean);
-var client = null;
-function clerk() {
-	client ??= createClerkClient({
-		secretKey: process.env.CLERK_SECRET_KEY,
-		publishableKey: process.env.CLERK_PUBLISHABLE_KEY ?? process.env.VITE_CLERK_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-	});
-	return client;
-}
-/** O id de quem fez o pedido, ou `null` se ninguém entrou. */
-async function whoIs(req) {
-	if (DEV) {
-		const id = req.headers.get("x-dev-user")?.trim();
-		return id ? id.slice(0, 64) : null;
-	}
-	if (!process.env.CLERK_SECRET_KEY) return null;
-	const state = await clerk().authenticateRequest(req, { authorizedParties: ORIGINS });
-	if (!state.isAuthenticated) return null;
-	return state.toAuth()?.userId ?? null;
-}
-/** O nome e a foto que o GitHub ou o Google mandaram pro Clerk. Só pra mostrar na galeria. */
-async function profileOf(userId) {
-	if (DEV) return {
-		name: userId.slice(0, 60),
-		avatar_url: null
-	};
-	const user = await clerk().users.getUser(userId);
-	const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
-	const email = user.primaryEmailAddress?.emailAddress;
-	const name = text(user.fullName) ?? text(user.username) ?? text(user.firstName) ?? text(email?.split("@")[0]) ?? "Anônimo";
-	const avatar = text(user.imageUrl);
-	return {
-		name: name.slice(0, 60),
-		avatar_url: avatar && avatar.length <= 500 && avatar.startsWith("https://") ? avatar : null
-	};
-}
 // server/db.ts
 /**
 * A conexão com o Postgres (o Neon, em produção; um contêiner Docker, no desenvolvimento).
@@ -2150,6 +2102,241 @@ function db() {
 		attachDatabasePool(pool);
 	}
 	return pool;
+}
+// server/auth.ts
+/**
+* Quem está jogando. O login é com o GitHub, direto, sem serviço no meio: o site manda
+* a pessoa pro GitHub, o GitHub devolve um código, o servidor troca o código pelos dados
+* públicos dela (id, nome, foto) e guarda numa sessão assinada, num cookie que o
+* JavaScript da página não lê. Nada do que o jogador manda no corpo do pedido decide
+* quem ele é.
+*
+* Precisa de GITHUB_CLIENT_ID e GITHUB_CLIENT_SECRET (de um OAuth App do GitHub). A
+* chave que assina a sessão sai do segredo: trocar o segredo desloga todo mundo.
+*
+* Só no desenvolvimento, com DEV_AUTH=1 e fora da Vercel, dá pra dizer quem é pelo
+* cabeçalho `x-dev-user`: assim o jogo e os testes rodam sem conta no GitHub.
+*/
+var DEV = process.env.DEV_AUTH === "1" && !process.env.VERCEL;
+/** De onde o jogo pode mandar pedidos que mudam alguma coisa (proteção contra sites forjando pedidos). */
+var ORIGINS = (process.env.APP_ORIGINS ?? "https://www.drawntoscale.dev,https://drawntoscale.dev,https://drawn-to-scale.vercel.app").split(",").map((o) => o.trim()).filter(Boolean);
+var SESSION = "dts_session";
+var PENDING = "dts_login";
+/** Quanto a sessão dura. Depois disso, é entrar de novo (um clique, se o GitHub lembrar). */
+var SESSION_DAYS = 30;
+var json$2 = (body, status = 200, headers = {}) => Response.json(body, {
+	status,
+	headers: {
+		"cache-control": "no-store",
+		...headers
+	}
+});
+function keys() {
+	const id = process.env.GITHUB_CLIENT_ID?.trim();
+	const secret = process.env.GITHUB_CLIENT_SECRET?.trim();
+	return id && secret ? {
+		id,
+		secret
+	} : null;
+}
+var b64 = (data) => Buffer.from(data).toString("base64url");
+function signingKey() {
+	const k = keys();
+	return k ? createHmac("sha256", k.secret).update("drawn-to-scale:sessao").digest() : null;
+}
+/** `dados.assinatura`, com os dados em JSON. */
+function seal(payload, key) {
+	const body = b64(JSON.stringify(payload));
+	return `${body}.${b64(createHmac("sha256", key).update(body).digest())}`;
+}
+/** Os dados, se a assinatura confere e o prazo (`exp`, em segundos) não passou. */
+function unseal(value, key, now = Date.now()) {
+	if (!value) return null;
+	const [body, sig, extra] = value.split(".");
+	if (!body || !sig || extra !== void 0) return null;
+	const want = createHmac("sha256", key).update(body).digest();
+	const got = Buffer.from(sig, "base64url");
+	if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+	try {
+		const data = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+		return typeof data?.exp === "number" && data.exp * 1e3 > now ? data : null;
+	} catch {
+		return null;
+	}
+}
+function cookiesOf(req) {
+	const out = {};
+	for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+		const at = part.indexOf("=");
+		if (at > 0) out[part.slice(0, at).trim()] = part.slice(at + 1).trim();
+	}
+	return out;
+}
+function cookie(req, name, value, maxAge, path = "/") {
+	return `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${new URL(req.url).protocol === "https:" ? "; Secure" : ""}`;
+}
+/** O pedido veio de uma página do próprio jogo? Só conta pra pedidos que mudam algo. */
+function sameSite(req) {
+	if (req.method === "GET" || req.method === "HEAD") return true;
+	const origin = req.headers.get("origin");
+	if (!origin) return false;
+	return ORIGINS.includes(origin) || !process.env.VERCEL && /^http:\/\/localhost:\d+$/.test(origin);
+}
+/** O id de quem fez o pedido ("gh:123"), ou `null` se ninguém entrou. */
+async function whoIs(req) {
+	if (DEV) {
+		const id = req.headers.get("x-dev-user")?.trim();
+		return id ? id.slice(0, 64) : null;
+	}
+	const key = signingKey();
+	if (!key || !sameSite(req)) return null;
+	return unseal(cookiesOf(req)[SESSION], key)?.sub ?? null;
+}
+/** Garante que quem manda uma solução tem nome na galeria (no login de verdade, ele já tem). */
+async function ensureProfile(userId) {
+	await db().query("insert into profiles (id, name, avatar_url) values ($1, $2, null) on conflict (id) do nothing", [userId, userId.slice(0, 60)]);
+}
+/** Pra onde voltar depois de entrar: só um caminho deste site. */
+function safeBack(value) {
+	if (!value || value.length > 300 || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+	return value;
+}
+var callbackOf = (req) => `${new URL(req.url).origin}/api/auth/callback`;
+/** GET /api/auth/start?back=/…: manda pro GitHub, guardando num cookie como conferir a volta. */
+function start(req) {
+	const k = keys();
+	const key = signingKey();
+	if (!k || !key) return json$2({ error: "off" }, 503);
+	const state = b64(randomBytes(24));
+	const verifier = b64(randomBytes(32));
+	const back = safeBack(new URL(req.url).searchParams.get("back"));
+	const exp = Math.floor(Date.now() / 1e3) + 600;
+	const to = new URL("https://github.com/login/oauth/authorize");
+	to.searchParams.set("client_id", k.id);
+	to.searchParams.set("redirect_uri", callbackOf(req));
+	to.searchParams.set("state", state);
+	to.searchParams.set("code_challenge", b64(createHash("sha256").update(verifier).digest()));
+	to.searchParams.set("code_challenge_method", "S256");
+	to.searchParams.set("allow_signup", "true");
+	return new Response(null, {
+		status: 302,
+		headers: {
+			location: to.toString(),
+			"cache-control": "no-store",
+			"set-cookie": cookie(req, PENDING, seal({
+				state,
+				verifier,
+				back,
+				exp
+			}, key), 600, "/api/auth")
+		}
+	});
+}
+/** Troca o código pelo token e o token pelos dados públicos da pessoa. O token não é guardado. */
+async function gitHubUser(code, verifier, redirect) {
+	const k = keys();
+	if (!k) return null;
+	const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+		method: "POST",
+		headers: {
+			accept: "application/json",
+			"content-type": "application/x-www-form-urlencoded"
+		},
+		body: new URLSearchParams({
+			client_id: k.id,
+			client_secret: k.secret,
+			code,
+			code_verifier: verifier,
+			redirect_uri: redirect
+		})
+	});
+	const token = await tokenRes.json().catch(() => null);
+	if (!token?.access_token) {
+		console.error("github token", tokenRes.status, token?.error);
+		return null;
+	}
+	const userRes = await fetch("https://api.github.com/user", { headers: {
+		authorization: `Bearer ${token.access_token}`,
+		accept: "application/vnd.github+json",
+		"user-agent": "drawn-to-scale"
+	} });
+	const user = await userRes.json().catch(() => null);
+	if (!userRes.ok || typeof user?.id !== "number" || typeof user.login !== "string") {
+		console.error("github user", userRes.status);
+		return null;
+	}
+	return user;
+}
+/** O nome e a foto que vão pra galeria. */
+function profileFrom(user) {
+	const name = (user.name?.trim() || user.login).slice(0, 60);
+	const avatar = user.avatar_url?.trim() ?? "";
+	return {
+		name,
+		avatar_url: avatar.startsWith("https://") && avatar.length <= 500 ? avatar : null
+	};
+}
+/** GET /api/auth/callback: a volta do GitHub. Confere, cria a sessão e devolve pro jogo. */
+async function callback(req) {
+	const key = signingKey();
+	if (!key) return json$2({ error: "off" }, 503);
+	const url = new URL(req.url);
+	const pending = unseal(cookiesOf(req)[PENDING], key);
+	const clear = cookie(req, PENDING, "", 0, "/api/auth");
+	const back = (to, session) => {
+		const headers = new Headers({
+			location: to,
+			"cache-control": "no-store"
+		});
+		headers.append("set-cookie", clear);
+		if (session) headers.append("set-cookie", session);
+		return new Response(null, {
+			status: 302,
+			headers
+		});
+	};
+	const code = url.searchParams.get("code");
+	const state = url.searchParams.get("state");
+	if (!pending || !code || !state || state !== pending.state) return back(pending ? safeBack(pending.back) : "/");
+	const user = await gitHubUser(code, pending.verifier, callbackOf(req));
+	if (!user) return back(safeBack(pending.back));
+	const id = `gh:${user.id}`;
+	const profile = profileFrom(user);
+	await db().query(`insert into profiles (id, name, avatar_url, updated_at) values ($1, $2, $3, now())
+     on conflict (id) do update set name = excluded.name, avatar_url = excluded.avatar_url, updated_at = now()`, [
+		id,
+		profile.name,
+		profile.avatar_url
+	]);
+	const exp = Math.floor(Date.now() / 1e3) + SESSION_DAYS * 86400;
+	return back(safeBack(pending.back), cookie(req, SESSION, seal({
+		sub: id,
+		exp
+	}, key), SESSION_DAYS * 86400));
+}
+/** GET /api/auth/me: quem entrou, com nome e foto, ou `null`. */
+async function me(req) {
+	const id = await whoIs(req);
+	if (!id) return json$2({ player: null });
+	const row = (await db().query("select name, avatar_url from profiles where id = $1", [id])).rows[0];
+	return json$2({ player: row ? {
+		id,
+		name: row.name,
+		avatar: row.avatar_url
+	} : null });
+}
+/** POST /api/auth/logout: apaga a sessão. */
+function logout(req) {
+	if (!sameSite(req)) return json$2({ error: "origin" }, 403);
+	return json$2({ ok: true }, 200, { "set-cookie": cookie(req, SESSION, "", 0) });
+}
+/** As rotas de /api/auth/*. `null` se o caminho não é delas. */
+async function auth(req, path) {
+	if (path === "/api/auth/start") return req.method === "GET" ? start(req) : json$2({ error: "method" }, 405);
+	if (path === "/api/auth/callback") return req.method === "GET" ? await callback(req) : json$2({ error: "method" }, 405);
+	if (path === "/api/auth/me") return req.method === "GET" ? await me(req) : json$2({ error: "method" }, 405);
+	if (path === "/api/auth/logout") return req.method === "POST" ? logout(req) : json$2({ error: "method" }, 405);
+	return null;
 }
 // src/online/donation.ts
 var DONATION = {
@@ -2288,8 +2475,9 @@ async function donationStatus(req) {
 }
 // server/api.ts
 /**
-* A API do jogo. Quatro rotas, todas por aqui (api/*.js só repassa pra `handle`):
+* A API do jogo. Todas as rotas passam por aqui (api/*.js só repassa pra `handle`):
 *
+* - /api/auth/start, /callback, /me e /logout: o login com o GitHub (server/auth.ts);
 * - POST /api/submit: recebe um desenho aprovado, roda o ensaio de novo e guarda a
 *   melhor solução de cada jogador em cada prancha;
 * - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
@@ -2317,6 +2505,7 @@ var json = (body, status = 200) => Response.json(body, {
 async function handle(req) {
 	const path = new URL(req.url).pathname.replace(/\/+$/, "");
 	try {
+		if (path.startsWith("/api/auth/")) return await auth(req, path) ?? json({ error: "not-found" }, 404);
 		if (path === "/api/submit") return req.method === "POST" ? await submit(req) : json({ error: "method" }, 405);
 		if (path === "/api/level") return req.method === "GET" ? await level(req) : json({ error: "method" }, 405);
 		if (path === "/api/save") {
@@ -2385,13 +2574,7 @@ async function submit(req) {
 		saved: false,
 		score
 	});
-	const profile = await profileOf(userId);
-	await pool.query(`insert into profiles (id, name, avatar_url, updated_at) values ($1, $2, $3, now())
-     on conflict (id) do update set name = excluded.name, avatar_url = excluded.avatar_url, updated_at = now()`, [
-		userId,
-		profile.name,
-		profile.avatar_url
-	]);
+	await ensureProfile(userId);
 	await pool.query(`insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, submitted_at)
      values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, now())
      on conflict (user_id, level_id) do update set

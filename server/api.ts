@@ -3,13 +3,14 @@ import { compareScores, levelVersion, scoreDesign } from '../src/game/score.ts'
 import type { Score } from '../src/game/score.ts'
 import { groupGallery } from '../src/online/stats.ts'
 import type { SolutionRow } from '../src/online/stats.ts'
-import { profileOf, whoIs } from './auth.ts'
+import { auth, ensureProfile, whoIs } from './auth.ts'
 import { db } from './db.ts'
 import { donate, donationStatus } from './donate.ts'
 
 /**
- * A API do jogo. Quatro rotas, todas por aqui (api/*.js só repassa pra `handle`):
+ * A API do jogo. Todas as rotas passam por aqui (api/*.js só repassa pra `handle`):
  *
+ * - /api/auth/start, /callback, /me e /logout: o login com o GitHub (server/auth.ts);
  * - POST /api/submit: recebe um desenho aprovado, roda o ensaio de novo e guarda a
  *   melhor solução de cada jogador em cada prancha;
  * - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
@@ -37,6 +38,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 export async function handle(req: Request): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, '')
   try {
+    if (path.startsWith('/api/auth/')) return (await auth(req, path)) ?? json({ error: 'not-found' }, 404)
     if (path === '/api/submit') return req.method === 'POST' ? await submit(req) : json({ error: 'method' }, 405)
     if (path === '/api/level') return req.method === 'GET' ? await level(req) : json({ error: 'method' }, 405)
     if (path === '/api/save') {
@@ -115,12 +117,7 @@ async function submit(req: Request): Promise<Response> {
     return json({ saved: false, score })
   }
 
-  const profile = await profileOf(userId)
-  await pool.query(
-    `insert into profiles (id, name, avatar_url, updated_at) values ($1, $2, $3, now())
-     on conflict (id) do update set name = excluded.name, avatar_url = excluded.avatar_url, updated_at = now()`,
-    [userId, profile.name, profile.avatar_url],
-  )
+  await ensureProfile(userId)
   await pool.query(
     `insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, submitted_at)
      values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, now())

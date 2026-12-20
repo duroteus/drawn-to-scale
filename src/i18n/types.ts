@@ -405,7 +405,7 @@ export interface Messages {
   /** A abertura: como pular, com mouse e teclado ou no toque. */
   intro: { skip: string; skipTouch: string }
 
-  /** As soluções e a conta. Só aparecem quando o build tem a chave do Clerk. */
+  /** As soluções e a conta. Só aparecem quando o build tem o login do GitHub. */
   online: {
     /** O título do modal de soluções, e o botão que abre. */
     title: string
@@ -413,7 +413,6 @@ export interface Messages {
     /** Convite pra entrar, pra quem joga como visitante. */
     signInLead: string
     github: string
-    google: string
     /** O que aconteceu com a solução que acabou de passar. */
     sending: string
     saved: string

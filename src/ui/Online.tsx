@@ -17,7 +17,7 @@ import { Icon } from './Symbol.tsx'
 
 /**
  * A parte online, na tela: o modal de soluções (quanto custou e como os outros
- * resolveram) e a conta. Num build sem a chave do Clerk, nada disso desenha.
+ * resolveram) e a conta. Num build sem o login configurado, nada disso desenha.
  *
  * O modal abre pelo botão das folhas, no carimbo, e pela linha no laudo de quem acabou
  * de passar.
@@ -71,7 +71,7 @@ export function GalleryLine({ levelId }: { levelId: string }) {
 }
 
 function Avatar({ src, size = 20 }: { src: string | null; size?: number }) {
-  // Foto do GitHub ou do Google; sem foto (ou se ela não carregar), um círculo vazio do mesmo tamanho.
+  // Foto do GitHub; sem foto (ou se ela não carregar), um círculo vazio do mesmo tamanho.
   const [broken, setBroken] = useState(false)
   if (!src || broken) return <i className="avatar" style={{ width: size, height: size }} />
   return <img className="avatar" src={src} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
@@ -100,11 +100,8 @@ export function Account() {
     <div className="account account--out">
       <p>{t.online.signInLead}</p>
       <span className="account__buttons">
-        <button type="button" className="btn btn--quiet pressable" onClick={() => void signIn('github')}>
+        <button type="button" className="btn btn--quiet pressable" onClick={signIn}>
           {t.online.github}
-        </button>
-        <button type="button" className="btn btn--quiet pressable" onClick={() => void signIn('google')}>
-          {t.online.google}
         </button>
       </span>
     </div>
