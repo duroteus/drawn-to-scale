@@ -33,7 +33,7 @@ const everything: Design = {
 const at = (kind: PieceKind) => KIND_ORDER.indexOf(kind)
 
 /** Uma prancha de mentira: tudo no mesmo lugar (`reach`), mandando os tipos de pedido dados. */
-const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind), machines: false })
+const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind), machines: false, flooded: false })
 /** A mesma coisa numa prancha do modo avançado. */
 const machines = (reach: Reach, ...sent: string[]): Scope => ({ ...scope(reach, ...sent), machines: true })
 const SCOPES: Scope[] = [
@@ -42,6 +42,7 @@ const SCOPES: Scope[] = [
   scope('never'),
   scope('later'),
   machines('here', 'read', 'write', 'static', 'job'),
+  { ...scope('later', 'read'), flooded: true },
 ]
 
 /** Um servidor médio com banco, réplica, fila e worker, pra ver a dica mudar conforme as ligações. */
@@ -564,6 +565,22 @@ describe('português', () => {
     expect(pt.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('guarda até 80 tarefas')
   })
 
+  it('nas pranchas com robô ou serviço de fora, a dica aponta a peça que resolve', () => {
+    const { alone } = hinted
+    const partner: PieceNode = piece('partner')
+    const outside: Design = { nodes: [...alone.nodes, partner], wires: alone.wires }
+    const flood: Scope = { ...scope('here', 'read'), flooded: true }
+    expect(pt.advise(cause('overload', 1, 9), alone, flood).fix).toContain('um limitador corta o excesso de pedidos de um mesmo endereço')
+    expect(pt.advise(cause('overload', 1, 9), alone, scope('here', 'read')).fix).not.toContain('limitador')
+    // Espera longa no serviço de fora: a saída é o disjuntor, e a dica avisa se ele ainda não apareceu.
+    const later = pt.advise(cause('timeout', outside.nodes.length - 1, 4), outside, scope('later', 'write'))
+    expect(later.fix).toMatch(/^O serviço de fora não é seu/)
+    expect(later.note).toBe('O Disjuntor não está nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar essa peça.')
+    expect(pt.explain(cause('breaker-open', 1, 5), alone, scope('here'))).toContain('abre depois de 3 falhas seguidas')
+    expect(pt.explain(cause('breaker-timeout', 1, 5), alone, scope('here'))).toContain('por 1,2 segundos e desiste')
+    expect(pt.explain(cause('limited', 1, 5), alone, scope('here'))).toContain('passou de 2 por segundo')
+  })
+
   it('no modo avançado fala de núcleos, não de vagas contadas', () => {
     const { alone, pulled } = hinted
     const lab = machines('here', 'read', 'job')
@@ -602,7 +619,7 @@ describe('português', () => {
 
   it('avisa quando a saída é uma peça que a prancha não tem', () => {
     const { alone } = hinted
-    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false })
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false, flooded: false })
     expect(pt.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
       'O Cache não está nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar essa peça.',
     )
@@ -703,6 +720,21 @@ describe('inglês', () => {
     expect(en.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('holds up to 80 tasks')
   })
 
+  it('on sheets with a bot or an outside service, the hint points to the part that fixes it', () => {
+    const { alone } = hinted
+    const partner: PieceNode = piece('partner')
+    const outside: Design = { nodes: [...alone.nodes, partner], wires: alone.wires }
+    const flood: Scope = { ...scope('here', 'read'), flooded: true }
+    expect(en.advise(cause('overload', 1, 9), alone, flood).fix).toContain('a limiter cuts the excess requests from a single address')
+    expect(en.advise(cause('overload', 1, 9), alone, scope('here', 'read')).fix).not.toContain('limiter')
+    const later = en.advise(cause('timeout', outside.nodes.length - 1, 4), outside, scope('later', 'write'))
+    expect(later.fix).toMatch(/^The outside service isn't yours/)
+    expect(later.note).toBe("The Breaker isn't on this sheet. Later in the game you'll find situations where you can use this part.")
+    expect(en.explain(cause('breaker-open', 1, 5), alone, scope('here'))).toContain('opens after 3 failures in a row')
+    expect(en.explain(cause('breaker-timeout', 1, 5), alone, scope('here'))).toContain('waits 1.2 seconds for the outside service')
+    expect(en.explain(cause('limited', 1, 5), alone, scope('here'))).toContain('past 2 per second')
+  })
+
   it('in advanced mode it talks about cores, not counted slots', () => {
     const { alone, pulled } = hinted
     const lab = machines('here', 'read', 'job')
@@ -738,7 +770,7 @@ describe('inglês', () => {
 
   it('says so when the way out is a part the sheet does not have', () => {
     const { alone } = hinted
-    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false })
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false, flooded: false })
     expect(en.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
       "The Cache isn't on this sheet. Later in the game you'll find situations where you can use this part.",
     )

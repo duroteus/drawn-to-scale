@@ -18,6 +18,8 @@ export interface Scope {
   sends(kind: ReqKind): boolean
   /** Prancha do modo avançado: a capacidade vem dos núcleos e da memória da máquina, não de vagas contadas. */
   machines: boolean
+  /** Tem robô mandando pedidos no ensaio: é quando um limitador de taxa faz sentido. */
+  flooded: boolean
 }
 
 function offers(level: Level, drawn: Design, item: Remedy): boolean {
@@ -38,5 +40,6 @@ export function scopeOf(level: GameLevel, design: Design): Scope {
     has: (item) => (offers(level, design, item) ? 'here' : ahead.some((l) => offers(l, l.preset, item)) ? 'later' : 'never'),
     sends: (kind) => streams.some((s) => s.kind === kind),
     machines: level.packets !== undefined,
+    flooded: streams.some((s) => s.bot === true),
   }
 }

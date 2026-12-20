@@ -449,6 +449,16 @@ function explain(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.`
     case 'fault':
       return `Uma versão com defeito foi publicada ${inThe(node)}: enquanto ela está lá, tudo que chega volta com erro na hora. A peça continua no ar e responde rápido, então os vizinhos não percebem nada e seguem mandando pedidos.`
+    case 'limited':
+      return `O limitador conta os pedidos de cada endereço: passou de ${SPECS.limiter.cap} por segundo, corta o resto na hora. É assim que ele segura um robô sem atrapalhar quem usa o site normalmente.`
+    case 'breaker-open':
+      return `O disjuntor abre depois de ${SPECS.breaker.cap} falhas seguidas do serviço de fora. Aberto, recusa na hora, sem chamar o serviço: o pedido falha, mas rápido, e o servidor não fica preso esperando. A cada ${secs(RESILIENCE.open)} ele deixa um pedido passar pra testar se o serviço voltou.`
+    case 'breaker-timeout':
+      return `O disjuntor espera o serviço de fora por ${secs(RESILIENCE.wait)} e desiste. Esses são os pedidos que ele ainda deixou passar: depois de ${SPECS.breaker.cap} desistências seguidas, ele abre.`
+    case 'no-partner':
+      return node.kind === 'breaker'
+        ? 'O disjuntor fica no meio do caminho entre o servidor e o serviço de fora. Sem fio até o serviço, ele não tem pra quem repassar.'
+        : 'Nesta prancha, gravar depende de um serviço de fora. Sem fio do servidor até ele (direto ou passando por um disjuntor), a gravação volta com erro.'
     case 'down':
       return `Quando uma peça cai, o que estava dentro dela se perde. E os vizinhos levam ${secs(TIMING.detect)} pra perceber a queda: até lá, continuam mandando pedidos pra ela.`
     case 'db-down': {
@@ -526,6 +536,10 @@ function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
     needs.push('queue', 'worker')
     less.push('uma fila com workers tira as tarefas pesadas de dentro dele')
   }
+  if (scope.flooded) {
+    needs.push('limiter')
+    less.push('um limitador corta o excesso de pedidos de um mesmo endereço antes de chegarem nele')
+  }
   const more = `Pra evitar, dá pra dar mais ${scope.machines ? 'núcleos' : 'vagas'} ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.`
   return { fix: less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more, needs }
 }
@@ -558,6 +572,12 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         }
         return say(`Pra evitar, dá pra aliviar o banco: ${format.list(ways)}.`, needs)
       }
+      if (node.kind === 'partner') {
+        return say(
+          'O serviço de fora não é seu: não dá pra deixar ele mais rápido. Um disjuntor entre o servidor e ele desiste cedo e, depois de algumas falhas, para de chamar: o erro vem rápido e os servidores ficam livres pro resto.',
+          ['breaker'],
+        )
+      }
       return say('Pra evitar, essa parte do desenho precisa de menos espera: mais vagas, ou menos pedidos chegando nela.')
     }
     case 'memory': {
@@ -572,6 +592,16 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         `Não dá pra zerar: enquanto o defeito durar, o que chega ${inThe(node)} volta com erro. Dá pra diminuir a fatia dessa peça: com mais servidores atrás do balanceador, cada um recebe menos. E o algoritmo importa: em "menos conexões", quem erra rápido parece sempre livre e acaba recebendo mais.`,
         ['lb'],
       )
+    case 'limited':
+      return say('Aqui o corte é o próprio conserto: é o limitador fazendo o trabalho dele. Só seria problema se cortasse gente de verdade.')
+    case 'breaker-open':
+      return say('Não dá pra zerar: enquanto o serviço de fora estiver lento, o que depende dele falha. O disjuntor troca uma espera longa por um erro rápido, e é isso que mantém o resto do site de pé.')
+    case 'breaker-timeout':
+      return say('Não dá pra zerar: são os pedidos que o disjuntor precisa deixar passar pra perceber a lentidão e, depois, pra testar se o serviço voltou.')
+    case 'no-partner':
+      return node.kind === 'breaker'
+        ? say('Pra evitar, puxe um fio do disjuntor até o serviço de fora.', ['partner'])
+        : say('Pra evitar, ligue o servidor no serviço de fora: direto, ou passando por um disjuntor.', ['partner'])
     case 'down':
       if (node.kind === 'server') {
         return say(`${unavoidable} Dá pra diminuir: com mais servidores atrás de um balanceador, cada um carrega menos pedidos, e os outros seguem atendendo.`, ['lb'])

@@ -425,6 +425,16 @@ function explain(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.`
     case 'fault':
       return `A broken release was published on ${the(node)}: while it is there, everything that arrives comes back with an error right away. The part stays up and answers fast, so its neighbors notice nothing and keep sending requests.`
+    case 'limited':
+      return `The limiter counts the requests from each address: past ${SPECS.limiter.cap} per second, it cuts the rest right away. That is how it holds back a bot without getting in the way of people using the site normally.`
+    case 'breaker-open':
+      return `The breaker opens after ${SPECS.breaker.cap} failures in a row from the outside service. Open, it refuses right away without calling the service: the request fails, but fast, and the server isn't left stuck waiting. Every ${secs(RESILIENCE.open)} it lets one request through to test whether the service is back.`
+    case 'breaker-timeout':
+      return `The breaker waits ${secs(RESILIENCE.wait)} for the outside service and gives up. These are the requests it still let through: after ${SPECS.breaker.cap} in a row, it opens.`
+    case 'no-partner':
+      return node.kind === 'breaker'
+        ? 'The breaker sits between the server and the outside service. With no wire to the service, it has nobody to pass the request on to.'
+        : 'On this sheet, saving depends on an outside service. With no wire from the server to it (directly or through a breaker), the write comes back with an error.'
     case 'down':
       return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs(TIMING.detect)} to notice: until then, they keep sending requests to it.`
     case 'db-down': {
@@ -500,6 +510,10 @@ function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
     needs.push('queue', 'worker')
     less.push('a queue with workers takes the heavy tasks out of it')
   }
+  if (scope.flooded) {
+    needs.push('limiter')
+    less.push('a limiter cuts the excess requests from a single address before they reach it')
+  }
   const more = `To avoid it, give the server more ${scope.machines ? 'cores' : 'slots'}: a bigger machine, or more servers behind a load balancer.`
   return { fix: less.length ? `${more} Taking work off the server helps too: ${format.list(less)}.` : more, needs }
 }
@@ -528,6 +542,12 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         }
         return say(`To avoid it, take load off the database: ${format.list(ways)}.`, needs)
       }
+      if (node.kind === 'partner') {
+        return say(
+          "The outside service isn't yours: you can't make it faster. A breaker between the server and it gives up early and, after a few failures, stops calling: the error comes fast and the servers stay free for everything else.",
+          ['breaker'],
+        )
+      }
       return say('To avoid it, this part of the design needs less waiting: more slots, or fewer requests reaching it.')
     }
     case 'memory': {
@@ -542,6 +562,16 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         `It can't go to zero: while the fault lasts, whatever reaches ${the(node)} comes back with an error. Its share can get smaller: with more servers behind the load balancer, each one gets less. And the algorithm matters: on "least connections", a server that fails fast always looks free and ends up getting more.`,
         ['lb'],
       )
+    case 'limited':
+      return say('Here the cut is the fix itself: it is the limiter doing its job. It would only be a problem if it cut real people.')
+    case 'breaker-open':
+      return say("It can't go to zero: while the outside service is slow, whatever depends on it fails. The breaker trades a long wait for a fast error, and that is what keeps the rest of the site standing.")
+    case 'breaker-timeout':
+      return say("It can't go to zero: these are the requests the breaker has to let through to notice the slowness and, later, to test whether the service is back.")
+    case 'no-partner':
+      return node.kind === 'breaker'
+        ? say('To avoid it, pull a wire from the breaker to the outside service.', ['partner'])
+        : say('To avoid it, connect the server to the outside service: directly, or through a breaker.', ['partner'])
     case 'down':
       if (node.kind === 'server') {
         return say(`${unavoidable} It can get smaller: with more servers behind a load balancer, each one carries fewer requests, and the others keep answering.`, ['lb'])
