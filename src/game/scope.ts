@@ -16,10 +16,13 @@ export interface Scope {
   has(item: Remedy): Reach
   /** O ensaio manda pedidos desse tipo? Não adianta sugerir fila onde não tem tarefa pesada. */
   sends(kind: ReqKind): boolean
+  /** Prancha do modo avançado: a capacidade vem dos núcleos e da memória da máquina, não de vagas contadas. */
+  machines: boolean
 }
 
 function offers(level: Level, drawn: Design, item: Remedy): boolean {
-  if (item === 'resize') return level.resize === true
+  // No modo avançado não tem tamanho P/M/G: a máquina de cada peça é escolhida no catálogo.
+  if (item === 'resize') return level.resize === true || level.packets !== undefined
   return (level.inventory[item] ?? 0) > 0 || drawn.nodes.some((n) => n.kind === item)
 }
 
@@ -34,5 +37,6 @@ export function scopeOf(level: GameLevel, design: Design): Scope {
   return {
     has: (item) => (offers(level, design, item) ? 'here' : ahead.some((l) => offers(l, l.preset, item)) ? 'later' : 'never'),
     sends: (kind) => streams.some((s) => s.kind === kind),
+    machines: level.packets !== undefined,
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CASES, LEVELS, levelById } from './levels.ts'
+import { ADVANCED, CASES, LEVELS, levelById } from './levels.ts'
 import { scopeOf } from './scope.ts'
 
 describe('o que cada prancha põe na mão do jogador', () => {
@@ -44,6 +44,10 @@ describe('o que cada prancha põe na mão do jogador', () => {
         expect(scope.has(kind), kind).not.toBe('later')
       }
     }
+  })
+
+  it('no modo avançado, trocar de máquina é sempre uma saída', () => {
+    for (const level of ADVANCED) expect(scopeOf(level, level.preset).has('resize'), level.id).toBe('here')
   })
 
   it('sabe que tipos de pedido o ensaio manda', () => {

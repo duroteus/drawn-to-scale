@@ -165,7 +165,7 @@ export interface Messages {
    * O que a causa quer dizer: por que isso acontece, com os números do motor. É o texto da
    * dica que aparece ao passar o cursor num recado do desenho ou numa linha do laudo.
    */
-  explain(cause: Cause, design: Design): string
+  explain(cause: Cause, design: Design, scope: Scope): string
   /**
    * A segunda parte da dica: o que evitaria aquilo (`fix`). Quando a saída passa por uma
    * peça que a prancha não tem, `note` diz isso, e que ela aparece mais adiante no jogo.

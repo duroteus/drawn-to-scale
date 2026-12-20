@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { SPECS, SPEED, TIMING, costAt, memoryOf, specOf } from '../engine/pieces.ts'
+import { costAt, machineOf, memoryOf, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -347,7 +347,7 @@ function mark(c: Cause): string {
   }
 }
 
-function explain(c: Cause, design: Design): string {
+function explain(c: Cause, design: Design, scope: Scope): string {
   const node = design.nodes[c.node]
   switch (c.reason) {
     case 'no-entry':
@@ -360,6 +360,10 @@ function explain(c: Cause, design: Design): string {
       const what = node.kind === 'server' ? 'requests' : 'operations'
       return `${The(node)} handles ${spec.slots} ${what} at a time and keeps ${spec.queue} more in the waiting line. Anything that arrives with all of that taken is refused right away.`
     }
+    case 'memory':
+      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.`
+    case 'fault':
+      return `A broken release was published on ${the(node)}: while it is there, everything that arrives comes back with an error right away. The part stays up and answers fast, so its neighbors notice nothing and keep sending requests.`
     case 'down':
       return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs(TIMING.detect)} to notice: until then, they keep sending requests to it.`
     case 'db-down': {
@@ -396,7 +400,7 @@ function explain(c: Cause, design: Design): string {
         return 'The task was accepted, but it was still being processed when the test ended. More work came in than could be finished in time.'
       }
       return design.wires.some((w) => w.from === node.id)
-        ? `Tasks came into the queue faster than the workers could handle. Each worker does ${worker.slots} at a time and takes ${secs(worker.jobMs)} on each: whatever was left in the queue when the test ended was never processed.`
+        ? `Tasks came into the queue faster than the workers could handle. ${scope.machines ? 'Each worker processes one task per core at a time' : `Each worker does ${worker.slots} at a time and takes ${secs(worker.jobMs)} on each`}: whatever was left in the queue when the test ended was never processed.`
         : 'The queue only holds the tasks: the workers connected to it do the processing. With no worker, the tasks sit there until the end.'
     case 'no-handler':
       return "This part doesn't know what to do with this kind of request."
@@ -435,7 +439,7 @@ function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
     needs.push('queue', 'worker')
     less.push('a queue with workers takes the heavy tasks out of it')
   }
-  const more = 'To avoid it, give the server more slots: a bigger machine, or more servers behind a load balancer.'
+  const more = `To avoid it, give the server more ${scope.machines ? 'cores' : 'slots'}: a bigger machine, or more servers behind a load balancer.`
   return { fix: less.length ? `${more} Taking work off the server helps too: ${format.list(less)}.` : more, needs }
 }
 
@@ -455,7 +459,7 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
-        const ways = ['a bigger machine has more slots']
+        const ways = [`a bigger machine has more ${scope.machines ? 'cores' : 'slots'}`]
         const needs: Remedy[] = ['resize']
         if (scope.sends('read')) {
           ways.push('a cache answers repeated reads without reaching it', 'a replica shares the reads with the main database')
@@ -465,6 +469,18 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       }
       return say('To avoid it, this part of the design needs less waiting: more slots, or fewer requests reaching it.')
     }
+    case 'memory': {
+      const faster = 'Getting requests out faster helps too: while they wait, they keep taking up memory.'
+      if (node.kind === 'server') {
+        return say(`To avoid it, give the server more memory (a bigger machine, or one from the Memory family) or split the requests across more servers behind a load balancer. ${faster}`, ['lb'])
+      }
+      return say(`To avoid it, give the part more memory: a bigger machine, or one from the Memory family. ${faster}`)
+    }
+    case 'fault':
+      return say(
+        `It can't go to zero: while the fault lasts, whatever reaches ${the(node)} comes back with an error. Its share can get smaller: with more servers behind the load balancer, each one gets less. And the algorithm matters: on "least connections", a server that fails fast always looks free and ends up getting more.`,
+        ['lb'],
+      )
     case 'down':
       if (node.kind === 'server') {
         return say(`${unavoidable} It can get smaller: with more servers behind a load balancer, each one carries fewer requests, and the others keep answering.`, ['lb'])
@@ -514,6 +530,9 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         return say('To avoid it, a queue with workers takes the heavy tasks out of the server: it writes the task down and frees the slot right away.', ['queue', 'worker'])
       }
       if (node.kind === 'queue' && !design.wires.some((w) => w.from === node.id)) return say('To avoid it, connect at least one worker to the queue.', ['worker'])
+      if (scope.machines) {
+        return say('To avoid it, put more workers on the same queue, or give them machines with more cores: each core processes one task at a time.', ['worker'])
+      }
       return say(`To avoid it, put more workers on the same queue: each extra one processes ${worker.slots} tasks at a time.`, ['worker'])
     case 'no-handler':
       return say('')

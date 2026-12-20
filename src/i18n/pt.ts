@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { SPECS, SPEED, TIMING, costAt, memoryOf, specOf } from '../engine/pieces.ts'
+import { costAt, machineOf, memoryOf, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -368,7 +368,7 @@ function mark(c: Cause): string {
  * A dica de cada causa: por que isso acontece, em poucas frases. Os números vêm do motor, e
  * o texto muda com o desenho quando o desenho muda a explicação (tem réplica? tem worker?).
  */
-function explain(c: Cause, design: Design): string {
+function explain(c: Cause, design: Design, scope: Scope): string {
   const node = design.nodes[c.node]
   switch (c.reason) {
     case 'no-entry':
@@ -381,6 +381,10 @@ function explain(c: Cause, design: Design): string {
       const what = node.kind === 'server' ? 'pedidos' : 'operações'
       return `${The(node)} atende ${spec.slots} ${what} de cada vez e deixa mais ${spec.queue} na espera. O que chega com tudo isso ocupado é recusado na hora.`
     }
+    case 'memory':
+      return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.`
+    case 'fault':
+      return `Uma versão com defeito foi publicada ${inThe(node)}: enquanto ela está lá, tudo que chega volta com erro na hora. A peça continua no ar e responde rápido, então os vizinhos não percebem nada e seguem mandando pedidos.`
     case 'down':
       return `Quando uma peça cai, o que estava dentro dela se perde. E os vizinhos levam ${secs(TIMING.detect)} pra perceber a queda: até lá, continuam mandando pedidos pra ela.`
     case 'db-down': {
@@ -417,7 +421,7 @@ function explain(c: Cause, design: Design): string {
         return 'A tarefa foi aceita, mas ainda estava sendo processada quando o ensaio acabou. Chegou mais trabalho do que dava pra terminar a tempo.'
       }
       return design.wires.some((w) => w.from === node.id)
-        ? `As tarefas entraram na fila mais rápido do que os workers deram conta. Cada worker faz ${worker.slots} de cada vez e leva ${secs(worker.jobMs)} em cada uma: o que sobrou na fila no fim do ensaio não foi processado.`
+        ? `As tarefas entraram na fila mais rápido do que os workers deram conta. ${scope.machines ? 'Cada worker processa uma tarefa por núcleo de cada vez' : `Cada worker faz ${worker.slots} de cada vez e leva ${secs(worker.jobMs)} em cada uma`}: o que sobrou na fila no fim do ensaio não foi processado.`
         : 'A fila só guarda as tarefas: quem processa são os workers ligados nela. Sem nenhum worker, elas ficam paradas até o fim.'
     case 'no-handler':
       return 'Essa peça não sabe o que fazer com esse tipo de pedido.'
@@ -458,7 +462,7 @@ function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
     needs.push('queue', 'worker')
     less.push('uma fila com workers tira as tarefas pesadas de dentro dele')
   }
-  const more = 'Pra evitar, dá pra dar mais vagas ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.'
+  const more = `Pra evitar, dá pra dar mais ${scope.machines ? 'núcleos' : 'vagas'} ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.`
   return { fix: less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more, needs }
 }
 
@@ -482,7 +486,7 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
-        const ways = ['uma máquina maior tem mais vagas']
+        const ways = [`uma máquina maior tem mais ${scope.machines ? 'núcleos' : 'vagas'}`]
         const needs: Remedy[] = ['resize']
         if (scope.sends('read')) {
           ways.push('um cache responde as leituras repetidas sem chegar nele', 'uma réplica divide as leituras com o banco principal')
@@ -492,6 +496,18 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       }
       return say('Pra evitar, essa parte do desenho precisa de menos espera: mais vagas, ou menos pedidos chegando nela.')
     }
+    case 'memory': {
+      const faster = 'Também ajuda os pedidos saírem mais rápido: enquanto esperam, seguem ocupando memória.'
+      if (node.kind === 'server') {
+        return say(`Pra evitar, dá pra dar mais memória ao servidor (uma máquina maior, ou da família Memória) ou dividir os pedidos entre mais servidores atrás de um balanceador. ${faster}`, ['lb'])
+      }
+      return say(`Pra evitar, dá pra dar mais memória à peça: uma máquina maior, ou da família Memória. ${faster}`)
+    }
+    case 'fault':
+      return say(
+        `Não dá pra zerar: enquanto o defeito durar, o que chega ${inThe(node)} volta com erro. Dá pra diminuir a fatia dessa peça: com mais servidores atrás do balanceador, cada um recebe menos. E o algoritmo importa: em "menos conexões", quem erra rápido parece sempre livre e acaba recebendo mais.`,
+        ['lb'],
+      )
     case 'down':
       if (node.kind === 'server') {
         return say(`${unavoidable} Dá pra diminuir: com mais servidores atrás de um balanceador, cada um carrega menos pedidos, e os outros seguem atendendo.`, ['lb'])
@@ -541,6 +557,9 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         return say('Pra evitar, uma fila com workers tira as tarefas pesadas de dentro do servidor: ele anota a tarefa e libera a vaga na hora.', ['queue', 'worker'])
       }
       if (node.kind === 'queue' && !design.wires.some((w) => w.from === node.id)) return say('Pra evitar, ligue pelo menos um worker na fila.', ['worker'])
+      if (scope.machines) {
+        return say('Pra evitar, ponha mais workers puxando da mesma fila, ou dê a eles máquinas com mais núcleos: cada núcleo processa uma tarefa de cada vez.', ['worker'])
+      }
       return say(`Pra evitar, ponha mais workers puxando da mesma fila: cada um a mais processa ${worker.slots} tarefas de cada vez.`, ['worker'])
     case 'no-handler':
       return say('')

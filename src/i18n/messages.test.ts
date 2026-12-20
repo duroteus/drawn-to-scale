@@ -33,8 +33,16 @@ const everything: Design = {
 const at = (kind: PieceKind) => KIND_ORDER.indexOf(kind)
 
 /** Uma prancha de mentira: tudo no mesmo lugar (`reach`), mandando os tipos de pedido dados. */
-const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind) })
-const SCOPES: Scope[] = [scope('here', 'read', 'write', 'static', 'job'), scope('later', 'read', 'write', 'static', 'job'), scope('never'), scope('later')]
+const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind), machines: false })
+/** A mesma coisa numa prancha do modo avançado. */
+const machines = (reach: Reach, ...sent: string[]): Scope => ({ ...scope(reach, ...sent), machines: true })
+const SCOPES: Scope[] = [
+  scope('here', 'read', 'write', 'static', 'job'),
+  scope('later', 'read', 'write', 'static', 'job'),
+  scope('never'),
+  scope('later'),
+  machines('here', 'read', 'write', 'static', 'job'),
+]
 
 /** Um servidor médio com banco, réplica, fila e worker, pra ver a dica mudar conforme as ligações. */
 const hinted = (() => {
@@ -372,8 +380,8 @@ describe('narração e laudo', () => {
             const cause: Cause = { reason, node, count, job: reason === 'job-stuck' }
             sound(ALL[code].cause(cause, everything, ALL[code].requests), `${code}: ${reason} em ${KIND_ORDER[node]} × ${count}`)
             sound(ALL[code].mark(cause), `${code}: marca ${reason}`)
-            sound(ALL[code].explain(cause, everything), `${code}: dica ${reason} em ${KIND_ORDER[node]}`)
             for (const where of SCOPES) {
+              sound(ALL[code].explain(cause, everything, where), `${code}: dica ${reason} em ${KIND_ORDER[node]}`)
               const { fix, note } = ALL[code].advise(cause, everything, where)
               // Só "a peça não sabe atender isso" fica sem conselho: não é coisa que o desenho conserte.
               if (reason === 'no-handler') expect(fix, `${code}: conselho ${reason}`).toBe('')
@@ -407,8 +415,9 @@ describe('narração e laudo', () => {
           for (const cause of res.verdict.causes) {
             sound(t.cause(cause, design, words.requests), `${code}: ${cause.reason}`)
             sound(t.mark(cause), `${code}: marca ${cause.reason}`)
-            sound(t.explain(cause, design), `${code}: dica ${cause.reason}`)
-            const { fix, note } = t.advise(cause, design, scopeOf(level, design))
+            const where = scopeOf(level, design)
+            sound(t.explain(cause, design, where), `${code}: dica ${cause.reason}`)
+            const { fix, note } = t.advise(cause, design, where)
             sound(fix, `${code}: conselho ${cause.reason}`)
             if (note) sound(note, `${code}: aviso ${cause.reason}`)
           }
@@ -525,22 +534,34 @@ describe('português', () => {
 
   it('explica o caso na dica, com os números do motor e conforme as ligações', () => {
     const { alone, failover, onlyReplica, pulled } = hinted
-    expect(pt.explain(cause('overload', 1, 9), alone)).toBe(
+    expect(pt.explain(cause('overload', 1, 9), alone, scope('here'))).toBe(
       'O Servidor A atende 6 pedidos de cada vez e deixa mais 6 na espera. O que chega com tudo isso ocupado é recusado na hora.',
     )
-    expect(pt.explain(cause('overload', 2, 9), alone)).toContain('O Banco atende 3 operações de cada vez')
-    expect(pt.explain(cause('down', 2, 5), alone)).toContain('levam 1 segundo pra perceber a queda')
-    expect(pt.explain(cause('timeout', 1, 4), alone)).toContain('espera 6 segundos pela resposta')
-    expect(pt.explain(cause('db-down', 1, 2), alone)).toBe(
+    expect(pt.explain(cause('overload', 2, 9), alone, scope('here'))).toContain('O Banco atende 3 operações de cada vez')
+    expect(pt.explain(cause('down', 2, 5), alone, scope('here'))).toContain('levam 1 segundo pra perceber a queda')
+    expect(pt.explain(cause('timeout', 1, 4), alone, scope('here'))).toContain('espera 6 segundos pela resposta')
+    expect(pt.explain(cause('db-down', 1, 2), alone, scope('here'))).toBe(
       'Depois que o Servidor A percebe a queda do banco, não tem outro pra usar: responde com erro na hora, até o banco voltar.',
     )
-    expect(pt.explain(cause('db-down', 1, 2), failover)).toContain('2,5 segundos depois da queda')
-    expect(pt.explain(cause('db-down', 1, 2), onlyReplica)).toContain('o Servidor A está ligado só na réplica')
-    expect(pt.explain(cause('db-down', 5, 2), alone)).toContain('tenta 3 vezes e desiste')
-    expect(pt.explain(cause('job-stuck', 4, 3, true), alone)).toContain('Sem nenhum worker')
-    expect(pt.explain(cause('job-stuck', 4, 3, true), pulled)).toContain('Cada worker faz 2 de cada vez e leva 2,5 segundos em cada uma')
-    expect(pt.explain(cause('job-stuck', 5, 1, true), pulled)).toContain('ainda estava sendo processada')
-    expect(pt.explain(cause('queue-full', 4, 8), pulled)).toContain('guarda até 80 tarefas')
+    expect(pt.explain(cause('db-down', 1, 2), failover, scope('here'))).toContain('2,5 segundos depois da queda')
+    expect(pt.explain(cause('db-down', 1, 2), onlyReplica, scope('here'))).toContain('o Servidor A está ligado só na réplica')
+    expect(pt.explain(cause('db-down', 5, 2), alone, scope('here'))).toContain('tenta 3 vezes e desiste')
+    expect(pt.explain(cause('job-stuck', 4, 3, true), alone, scope('here'))).toContain('Sem nenhum worker')
+    expect(pt.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Cada worker faz 2 de cada vez e leva 2,5 segundos em cada uma')
+    expect(pt.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('ainda estava sendo processada')
+    expect(pt.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('guarda até 80 tarefas')
+  })
+
+  it('no modo avançado fala de núcleos, não de vagas contadas', () => {
+    const { alone, pulled } = hinted
+    const lab = machines('here', 'read', 'job')
+    expect(pt.explain(cause('job-stuck', 4, 3, true), pulled, lab)).toContain('Cada worker processa uma tarefa por núcleo de cada vez')
+    expect(pt.advise(cause('job-stuck', 4, 3, true), pulled, lab).fix).toContain('máquinas com mais núcleos')
+    expect(pt.advise(cause('timeout', 1, 2), alone, lab).fix).toContain('dá pra dar mais núcleos ao servidor')
+    expect(pt.advise(cause('timeout', 2, 2), alone, lab).fix).toContain('uma máquina maior tem mais núcleos')
+    expect(pt.explain(cause('memory', 1, 6), alone, lab)).toContain('GB de memória')
+    expect(pt.advise(cause('memory', 1, 6), alone, lab).fix).toContain('família Memória')
+    expect(pt.advise(cause('fault', 1, 6), alone, lab).fix).toMatch(/^Não dá pra zerar: enquanto o defeito durar/)
   })
 
   it('diz o que evitaria, só com o que serve no ensaio', () => {
@@ -569,7 +590,7 @@ describe('português', () => {
 
   it('avisa quando a saída é uma peça que a prancha não tem', () => {
     const { alone } = hinted
-    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read' })
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false })
     expect(pt.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
       'O Cache não está nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar essa peça.',
     )
@@ -652,22 +673,34 @@ describe('inglês', () => {
 
   it('explains the case in the hint, with the engine numbers and following the wiring', () => {
     const { alone, failover, onlyReplica, pulled } = hinted
-    expect(en.explain(cause('overload', 1, 9), alone)).toBe(
+    expect(en.explain(cause('overload', 1, 9), alone, scope('here'))).toBe(
       'Server A handles 6 requests at a time and keeps 6 more in the waiting line. Anything that arrives with all of that taken is refused right away.',
     )
-    expect(en.explain(cause('overload', 2, 9), alone)).toContain('The Database handles 3 operations at a time')
-    expect(en.explain(cause('down', 2, 5), alone)).toContain('take 1 second to notice')
-    expect(en.explain(cause('timeout', 1, 4), alone)).toContain('waits 6 seconds for the answer')
-    expect(en.explain(cause('db-down', 1, 2), alone)).toBe(
+    expect(en.explain(cause('overload', 2, 9), alone, scope('here'))).toContain('The Database handles 3 operations at a time')
+    expect(en.explain(cause('down', 2, 5), alone, scope('here'))).toContain('take 1 second to notice')
+    expect(en.explain(cause('timeout', 1, 4), alone, scope('here'))).toContain('waits 6 seconds for the answer')
+    expect(en.explain(cause('db-down', 1, 2), alone, scope('here'))).toBe(
       'Once Server A notices the database is down, it has no other one to use: it answers with an error right away, until the database comes back.',
     )
-    expect(en.explain(cause('db-down', 1, 2), failover)).toContain('2.5 seconds after the crash')
-    expect(en.explain(cause('db-down', 1, 2), onlyReplica)).toContain('Server A is connected to the replica alone')
-    expect(en.explain(cause('db-down', 5, 2), alone)).toContain('tries 3 times and gives up')
-    expect(en.explain(cause('job-stuck', 4, 3, true), alone)).toContain('With no worker')
-    expect(en.explain(cause('job-stuck', 4, 3, true), pulled)).toContain('Each worker does 2 at a time and takes 2.5 seconds on each')
-    expect(en.explain(cause('job-stuck', 5, 1, true), pulled)).toContain('still being processed')
-    expect(en.explain(cause('queue-full', 4, 8), pulled)).toContain('holds up to 80 tasks')
+    expect(en.explain(cause('db-down', 1, 2), failover, scope('here'))).toContain('2.5 seconds after the crash')
+    expect(en.explain(cause('db-down', 1, 2), onlyReplica, scope('here'))).toContain('Server A is connected to the replica alone')
+    expect(en.explain(cause('db-down', 5, 2), alone, scope('here'))).toContain('tries 3 times and gives up')
+    expect(en.explain(cause('job-stuck', 4, 3, true), alone, scope('here'))).toContain('With no worker')
+    expect(en.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Each worker does 2 at a time and takes 2.5 seconds on each')
+    expect(en.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('still being processed')
+    expect(en.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('holds up to 80 tasks')
+  })
+
+  it('in advanced mode it talks about cores, not counted slots', () => {
+    const { alone, pulled } = hinted
+    const lab = machines('here', 'read', 'job')
+    expect(en.explain(cause('job-stuck', 4, 3, true), pulled, lab)).toContain('Each worker processes one task per core at a time')
+    expect(en.advise(cause('job-stuck', 4, 3, true), pulled, lab).fix).toContain('machines with more cores')
+    expect(en.advise(cause('timeout', 1, 2), alone, lab).fix).toContain('give the server more cores')
+    expect(en.advise(cause('timeout', 2, 2), alone, lab).fix).toContain('a bigger machine has more cores')
+    expect(en.explain(cause('memory', 1, 6), alone, lab)).toContain('GB of memory')
+    expect(en.advise(cause('memory', 1, 6), alone, lab).fix).toContain('Memory family')
+    expect(en.advise(cause('fault', 1, 6), alone, lab).fix).toMatch(/^It can't go to zero: while the fault lasts/)
   })
 
   it('says what would avoid it, using only what fits the test', () => {
@@ -693,7 +726,7 @@ describe('inglês', () => {
 
   it('says so when the way out is a part the sheet does not have', () => {
     const { alone } = hinted
-    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read' })
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false })
     expect(en.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
       "The Cache isn't on this sheet. Later in the game you'll find situations where you can use this part.",
     )

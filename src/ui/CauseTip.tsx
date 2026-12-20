@@ -13,11 +13,12 @@ import { useStore } from '../state/store.ts'
 export function CauseTip({ cause, design, titled = false }: { cause: Cause; design: Design; titled?: boolean }) {
   const level = useStore(game, levelOf)
   const t = useT()
-  const { fix, note } = t.advise(cause, design, scopeOf(level, design))
+  const scope = scopeOf(level, design)
+  const { fix, note } = t.advise(cause, design, scope)
   return (
     <p className="hint__case">
       {titled && <strong>{t.cause(cause, design, wordsOf(t, level).requests)}</strong>}
-      <span>{t.explain(cause, design)}</span>
+      <span>{t.explain(cause, design, scope)}</span>
       {fix && <span>{fix}</span>}
       {note && <small>{note}</small>}
     </p>
