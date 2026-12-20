@@ -194,6 +194,12 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),
   'encurtador-3': (d) => shortener(d, 3),
+  'notificacoes-1': (d) => notifier(d, 1),
+  'notificacoes-2': (d) => notifier(d, 2),
+  'notificacoes-3': (d) => notifier(d, 3),
+  'video-1': (d) => videoSite(d, 1),
+  'video-2': (d) => videoSite(d, 2),
+  'video-3': (d) => videoSite(d, 3),
 }
 
 /**
@@ -214,6 +220,56 @@ export function shortener(d: Draft, step: number, servers = 3): void {
     const replica = d.add('replica', 920, 440)
     d.wire(db, replica)
     for (const s of d.ids('server')) d.wire(s, replica)
+  }
+}
+
+/**
+ * O sistema de avisos até a etapa `step`, como alguém que respondeu cada pergunta na
+ * ordem: fila e dois workers (1), mais um servidor e um worker pra campanha (2), e um
+ * worker de sobra pra quando um cair (3).
+ */
+export function notifier(d: Draft, step: number, o: { servers?: number; workers?: number; queue?: boolean } = {}): void {
+  const servers = o.servers ?? (step >= 2 ? 3 : 2)
+  const workers = o.workers ?? step + 1
+  const lb = d.add('lb', 260, 300)
+  for (let i = 0; i < servers; i++) d.add('server', 480, 20 + i * 130)
+  const db = d.add('db', 920, 60)
+  d.wire(USERS, lb)
+  for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
+  if (o.queue === false) return
+  const queue = d.add('queue', 680, 440)
+  for (const s of d.ids('server')) d.wire(s, queue)
+  for (let i = 0; i < workers; i++) {
+    const w = d.add('worker', 840 + (i % 2) * 140, 240 + Math.floor(i / 2) * 120)
+    d.wire(queue, w).wire(w, db)
+  }
+}
+
+/**
+ * O site de vídeos até a etapa `step`: CDN pra assistir e fila pra enviar (1), cache pra
+ * página do vídeo viral (2), e mais servidores pra perder um sem cair (3).
+ */
+export function videoSite(d: Draft, step: number, o: { servers?: number; cdn?: boolean; queue?: boolean; cache?: boolean; workers?: number } = {}): void {
+  const servers = o.servers ?? (step >= 3 ? 4 : 2)
+  const lb = d.add('lb', 260, 300)
+  for (let i = 0; i < servers; i++) d.add('server', 480, 20 + i * 130)
+  const db = d.add('db', 920, 60)
+  if (o.cdn === false) d.wire(USERS, lb)
+  else {
+    const cdn = d.add('cdn', 40, 140)
+    d.wire(USERS, cdn).wire(cdn, lb)
+  }
+  for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
+  if (o.cache ?? step >= 2) {
+    const cache = d.add('cache', 700, 40)
+    for (const s of d.ids('server')) d.wire(s, cache)
+  }
+  if (o.queue === false) return
+  const queue = d.add('queue', 700, 460)
+  for (const s of d.ids('server')) d.wire(s, queue)
+  for (let i = 0; i < (o.workers ?? 2); i++) {
+    const w = d.add('worker', 920, 240 + i * 120)
+    d.wire(queue, w).wire(w, db)
   }
 }
 

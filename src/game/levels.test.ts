@@ -3,7 +3,7 @@ import { resolveWire } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import type { Design, Level, SimResult } from '../engine/types.ts'
 import { SHEETS, levelById } from './levels.ts'
-import { Draft, capstone, shortener, skeleton, solve } from './solutions.ts'
+import { Draft, capstone, notifier, shortener, skeleton, solve, videoSite } from './solutions.ts'
 import type { CapstoneOptions } from './solutions.ts'
 
 /**
@@ -401,6 +401,79 @@ describe('entrevista: encurtador de links', () => {
     const one = solve(levelById('encurtador-1'))
     const two = solve(levelById('encurtador-2'))
     for (const node of one.nodes) expect(two.nodes.map((n) => n.id)).toContain(node.id)
+  })
+})
+
+describe('entrevista: notificações', () => {
+  it('1: sem fila, mandar o aviso prende o servidor e a consulta espera', () => {
+    expect(failed(attempt('notificacoes-1', (d) => notifier(d, 1, { servers: 3, queue: false })).res)).toEqual(['p95'])
+    expect(failed(attempt('notificacoes-1', (d) => notifier(d, 1, { servers: 4, queue: false })).res)).toContain('budget')
+  })
+
+  it('1: com fila, um worker só não dá conta dos avisos', () => {
+    expect(failed(attempt('notificacoes-1', (d) => notifier(d, 1, { workers: 1 })).res)).toEqual(['jobs'])
+  })
+
+  it('2: o desenho da etapa 1 não esvazia a fila da campanha a tempo', () => {
+    expect(failed(attempt('notificacoes-2', (d) => notifier(d, 1)).res)).toEqual(['jobs'])
+    // Mais servidor não resolve: quem esvazia a fila é worker.
+    expect(failed(attempt('notificacoes-2', (d) => notifier(d, 1, { servers: 3 })).res)).toEqual(['jobs'])
+  })
+
+  it('2: sem fila, nem seis servidores aguentam a campanha', () => {
+    expect(attempt('notificacoes-2', (d) => notifier(d, 2, { servers: 6, queue: false })).res.verdict.passed).toBe(false)
+  })
+
+  it('3: os avisos do worker que caiu voltam pra fila, mas com três workers ela não esvazia', () => {
+    const { res } = attempt('notificacoes-3', (d) => notifier(d, 2))
+    expect(failed(res)).toEqual(['jobs'])
+    // Nenhum pedido foi recusado: o que faltou foi tempo.
+    expect(res.reqs.every((r) => r.ok)).toBe(true)
+  })
+
+  it('3: sem fila, a queda do worker nem importa, mas a campanha não passa', () => {
+    expect(attempt('notificacoes-3', (d) => notifier(d, 3, { servers: 6, queue: false })).res.verdict.passed).toBe(false)
+  })
+
+  it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
+    const steps = ['notificacoes-1', 'notificacoes-2', 'notificacoes-3'].map((id) => solve(levelById(id)))
+    for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
+  })
+})
+
+describe('entrevista: upload de vídeo', () => {
+  it('1: sem CDN, assistir ocupa os servidores, e mais servidor não cabe no orçamento', () => {
+    expect(failed(attempt('video-1', (d) => videoSite(d, 1, { cdn: false })).res)).toContain('success')
+    expect(failed(attempt('video-1', (d) => videoSite(d, 1, { cdn: false, servers: 3 })).res)).toEqual(['budget'])
+  })
+
+  it('1: sem fila, a onda de envios trava os servidores', () => {
+    expect(failed(attempt('video-1', (d) => videoSite(d, 1, { queue: false, servers: 3 })).res)).toEqual(['success'])
+  })
+
+  it('1: um worker só não esvazia a onda a tempo', () => {
+    expect(failed(attempt('video-1', (d) => videoSite(d, 1, { workers: 1 })).res)).toEqual(['jobs'])
+  })
+
+  it('2: sem cache, a página do vídeo viral lota os servidores, e mais um servidor estoura o orçamento', () => {
+    expect(failed(attempt('video-2', (d) => videoSite(d, 1)).res)).toEqual(['success'])
+    expect(failed(attempt('video-2', (d) => videoSite(d, 1, { servers: 3 })).res)).toEqual(['budget'])
+  })
+
+  it('3: com dois servidores, perder um é perder metade', () => {
+    const { res, design } = attempt('video-3', (d) => videoSite(d, 2))
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toMatch(/^overload@server/)
+  })
+
+  it('3: três servidores já seguram a queda; a referência usa quatro pra não depender de sorte', () => {
+    expect(attempt('video-3', (d) => videoSite(d, 3, { servers: 3 })).res.verdict.passed).toBe(true)
+    expect(solve(levelById('video-3')).nodes.filter((n) => n.kind === 'server')).toHaveLength(4)
+  })
+
+  it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
+    const steps = ['video-1', 'video-2', 'video-3'].map((id) => solve(levelById(id)))
+    for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
   })
 })
 

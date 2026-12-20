@@ -170,6 +170,9 @@ describe('os dois idiomas', () => {
         'levels.foto-de-pao.lesson.title',
         'sizes.2.letter',
         'cases.encurtador.estimates.storage.unit',
+        // GB e TB são a mesma sigla nas duas.
+        'cases.notificacoes.estimates.storage.unit',
+        'cases.video.estimates.storage.unit',
         'tiers.tutorial.name',
         // "Check-in" é check-in nas duas.
         'advanced.embarque.requests.write.one',

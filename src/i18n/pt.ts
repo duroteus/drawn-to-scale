@@ -808,6 +808,122 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Com uma réplica, os acessos nem percebem a queda: ela já tinha os dados e passa a atender sozinha. Só os links novos falham por alguns segundos, até ela ser promovida. Num sistema de muita leitura, essa é uma troca boa: leitura sempre no ar, gravação com uma janela curta de falha. Na entrevista, vale dizer em voz alta qual dos dois lados você protegeu e por quê.',
     },
   },
+  'notificacoes-1': {
+    title: 'O básico',
+    ask: 'Projete um sistema de notificações.',
+    story: [
+      'A pergunta: projete o sistema que manda avisos pro celular das pessoas (o pedido saiu pra entrega, alguém comentou a sua foto). Outros sistemas pedem o envio, e o aplicativo consulta a caixa de avisos de cada pessoa.',
+      'São uns 5 milhões de avisos por dia. Mandar um aviso é lento: falar com o serviço de avisos do celular leva alguns segundos. Quem pediu o envio não pode ficar esperando, e abrir a caixa de avisos tem que ser rápido.',
+      'Antes de desenhar, faça as contas.',
+    ],
+    scenario: `O movimento sobe até 200 consultas e 60 avisos por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 200 consultas viram ${200 / INTERVIEW_SCALE}.`,
+    phases: ['Madrugada', 'Dia cheio'],
+    hints: [
+      'Comece pelo caminho de uma consulta: usuário, servidor, banco. Depois veja o que acontece com o servidor quando chega um aviso pra mandar.',
+      `Mandar um aviso prende uma vaga do servidor por ${secs(worker.jobMs)}. Enquanto isso, quem só quer consultar espera.`,
+      'Com uma Fila, o servidor só anota o aviso e responde na hora. Os Workers mandam no ritmo deles: dois dão conta do movimento normal.',
+    ],
+    lesson: {
+      title: 'Trabalho lento vai pra fila',
+      body: 'A resposta clássica pra notificações é assíncrona: o servidor aceita o pedido, deixa um bilhete na fila e responde na hora, e os workers fazem o envio no ritmo deles. Assim o trabalho lento não ocupa as vagas de quem atende, e abrir a caixa de avisos continua rápido. Na entrevista, vale dizer o preço disso: o aviso sai alguns segundos depois, e quem pediu o envio só sabe que ele foi aceito, não que chegou.',
+    },
+  },
+  'notificacoes-2': {
+    title: 'A campanha',
+    ask: 'E se o marketing mandar um aviso pra todo mundo?',
+    story: [
+      'Pergunta de seguimento: o marketing dispara uma campanha, e em poucos segundos entram mais avisos do que no minuto inteiro.',
+      'Os avisos da campanha não precisam sair na hora, mas têm que sair quase todos antes do ensaio acabar. E abrir a caixa de avisos não pode ficar lento enquanto isso.',
+    ],
+    scenario: `Aos 6 s a campanha entra: 250 avisos por segundo durante 5 segundos (${250 / INTERVIEW_SCALE} por segundo no ensaio), por cima do movimento normal.`,
+    phases: ['Dia normal', 'A campanha', 'Esvaziando a fila'],
+    hints: [
+      'Olhe a fila durante a campanha: ela enche rápido e esvazia devagar. É ela fazendo o trabalho dela.',
+      'O que decide é se a fila esvazia a tempo. A campanha são uns 20 avisos a mais que o normal, e quem esvazia é o worker que sobra depois dela.',
+      'Com dois workers quase não sobra nada depois da campanha; com três, sobra o bastante. E os servidores também recebem o pico: anotar na fila é rápido, mas são muitos pedidos juntos.',
+    ],
+    lesson: {
+      title: 'A fila absorve o pico',
+      body: 'Sem fila, o sistema teria que ser do tamanho do pico o dia inteiro. Com ela, o pico vira espera: a fila enche em segundos e os workers esvaziam no ritmo deles. O que você dimensiona deixa de ser "quantos avisos por segundo no pior momento" e passa a ser "em quanto tempo a fila tem que esvaziar". Na entrevista, esse é o momento de falar de prazo: um aviso de campanha pode atrasar um minuto, um código de login não.',
+    },
+  },
+  'notificacoes-3': {
+    title: 'Um worker caiu',
+    ask: 'E se um worker cair no meio da campanha?',
+    story: [
+      'Última pergunta: no meio da campanha, um dos workers cai e não volta.',
+      'Nenhum aviso pode se perder por causa disso, e a campanha ainda tem que terminar de sair.',
+    ],
+    scenario: 'A mesma campanha da etapa anterior. Aos 9 s, o worker mais ocupado cai e não volta.',
+    phases: ['Dia normal', 'A campanha', 'Um worker a menos'],
+    hints: [
+      'Veja o que acontece com os avisos que estavam no worker que caiu: eles voltam pra fila.',
+      'Nada se perde, mas agora há um worker a menos pra esvaziar a fila a tempo.',
+      'Folga é ter worker sobrando depois da queda: se três davam conta da campanha, são quatro.',
+    ],
+    lesson: {
+      title: 'A fila não esquece',
+      body: 'O aviso só sai da fila quando o worker termina. Se o worker cai no meio, a tarefa volta e outro pega: por isso uma queda de worker custa tempo, e não avisos. O que sobra pra resolver é capacidade, a conta de sempre: o sistema tem que dar conta com uma máquina a menos. Na entrevista, vale citar o efeito colateral: uma tarefa que volta pode ser feita duas vezes, então o envio tem que aguentar repetição sem mandar o mesmo aviso em dobro.',
+    },
+  },
+  'video-1': {
+    title: 'O básico',
+    ask: 'Projete um site de vídeos.',
+    story: [
+      'A pergunta: projete um site em que as pessoas enviam vídeos e assistem aos dos outros.',
+      'São uns 40 milhões de visualizações e 1,3 milhão de envios por dia. Cada vídeo enviado precisa ser convertido antes de ir pro ar, e isso é demorado. Os envios chegam em ondas: quando acaba um jogo, todo mundo manda o seu ao mesmo tempo.',
+      'Antes de desenhar, faça as contas: elas mostram que aqui são dois problemas diferentes.',
+    ],
+    scenario: `O movimento sobe até 450 vídeos assistidos e 150 páginas por segundo. Aos 12 s vem uma onda de envios: 200 por segundo durante 4 segundos. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 450 vídeos viram ${450 / INTERVIEW_SCALE}.`,
+    phases: ['Madrugada', 'Dia cheio', 'Onda de envios', 'Depois da onda'],
+    hints: [
+      'São dois caminhos bem diferentes. Assistir é entregar um arquivo que não muda. Enviar é trabalho pesado, que ninguém precisa esperar terminar.',
+      'O vídeo é arquivo estático: a CDN entrega sem ocupar servidor. Ligue os usuários nela, e ela no balanceador.',
+      'A conversão vai pra uma Fila, e os Workers puxam dali. A onda são uns 15 envios a mais: a fila segura, e dois workers esvaziam a tempo.',
+    ],
+    lesson: {
+      title: 'Dois caminhos',
+      body: 'Um site de vídeos é dois sistemas num só. O de assistir é leitura de arquivo que não muda: vai pra CDN, que entrega de perto do usuário e tira quase todo o peso dos servidores. O de enviar é trabalho pesado e em ondas: vai pra fila, e os workers convertem no ritmo deles. Na entrevista, separar os dois logo no começo mostra que você leu as contas: são 30 visualizações pra cada envio, e cada envio dá muito mais trabalho.',
+    },
+  },
+  'video-2': {
+    title: 'Um vídeo viralizou',
+    ask: 'E se um vídeo viralizar?',
+    story: [
+      'Pergunta de seguimento: um vídeo estoura, e em poucos segundos todo mundo está assistindo ao mesmo vídeo e abrindo a mesma página.',
+      'O desenho é o mesmo da etapa anterior. Ele aguenta?',
+    ],
+    scenario: `O movimento normal continua, e um vídeo só chega a mais 400 visualizações e 250 páginas por segundo (${400 / INTERVIEW_SCALE} e ${250 / INTERVIEW_SCALE} no ensaio).`,
+    phases: ['Dia normal', 'O vídeo viralizou'],
+    hints: [
+      'O arquivo do vídeo a CDN já entrega: depois da primeira vez, ela nem pergunta pros servidores.',
+      'A página do vídeo é outra história: título, autor e contagem saem do banco, e todo mundo pede a mesma.',
+      'Um Cache ligado nos servidores guarda a página mais pedida. Mais um servidor também aguentaria, mas não cabe no orçamento.',
+    ],
+    lesson: {
+      title: 'Cada camada com a sua memória',
+      body: 'O vídeo viral são dois picos. O do arquivo, a CDN absorve sozinha: é o mesmo arquivo pra todo mundo. O da página cai nos servidores e no banco, e aí quem resolve é o cache, que guarda a resposta pronta. É a mesma ideia em dois lugares: guardar perto de quem pede o que muita gente pede igual. Na entrevista, vale dizer o que cada um guarda e por quanto tempo: o arquivo não muda nunca, a contagem de visualizações muda toda hora.',
+    },
+  },
+  'video-3': {
+    title: 'Um servidor caiu',
+    ask: 'E se um servidor cair com o vídeo no ar?',
+    story: [
+      'Última pergunta: com o vídeo viral ainda no ar, o servidor mais ocupado cai e não volta.',
+      'O site pode perder os pedidos que estavam naquele servidor, mas tem que continuar atendendo.',
+    ],
+    scenario: 'O vídeo viral continua no ar. Aos 10 s, o servidor mais ocupado cai e não volta.',
+    phases: ['Vídeo viral no ar', 'Um servidor a menos'],
+    hints: [
+      'A CDN e o cache continuam de pé, mas o que eles não têm guardado ainda passa pelos servidores.',
+      'Com dois servidores, perder um é perder metade. O que sobrou tem que dar conta sozinho.',
+      'Folga é ter servidor sobrando depois da queda: mais um ou dois, atrás do mesmo balanceador.',
+    ],
+    lesson: {
+      title: 'Folga pra perder um',
+      body: 'CDN e cache diminuem a carga, mas não substituem os servidores: o que não está guardado ainda precisa de alguém que atenda. Redundância é a conta de sempre, feita com uma máquina a menos. Com dois servidores, uma queda leva metade da capacidade; com quatro, um quarto. Na entrevista, esse é o fecho natural: depois de mostrar que o sistema é rápido, mostre que ele continua de pé quando uma peça falha.',
+    },
+  },
 
   // ───────────── modo avançado ─────────────
 
@@ -970,6 +1086,57 @@ const cases: Record<CaseId, CaseText> = {
         question: 'Quanto espaço ocupam os links de 5 anos, contando uns 500 bytes por link?',
         unit: 'GB',
         explain: '80 milhões × 12 meses × 5 anos dá 4,8 bilhões de links. Vezes 500 bytes, uns 2.400 GB (2,4 TB). Cabe num banco só: o problema aqui é o tráfego, não o tamanho.',
+      },
+    },
+  },
+  notificacoes: {
+    title: 'Notificações',
+    about: 'Mandar avisos pro celular de milhões de pessoas. Mandar é lento, e de vez em quando sai tudo de uma vez.',
+    requests: {
+      read: { one: 'consulta', many: 'consultas', female: true },
+      job: { one: 'aviso', many: 'avisos' },
+    },
+    estimates: {
+      sends: {
+        question: 'Quantos avisos por segundo, em média?',
+        unit: 'por segundo',
+        explain: '5 milhões por dia ÷ 86.400 segundos dá uns 58 por segundo. Arredondar pra 60 basta: o que importa é a ordem de grandeza.',
+      },
+      campaign: {
+        question: 'E durante uma campanha, que manda 75 mil avisos em 5 minutos?',
+        unit: 'por segundo',
+        explain: '75 mil ÷ 300 segundos dá 250 por segundo: mais de quatro vezes a média. O sistema tem que aguentar esse pico sem ser montado pra ele o dia inteiro.',
+      },
+      storage: {
+        question: 'Quanto espaço ocupam os avisos de 90 dias, contando uns 200 bytes por aviso?',
+        unit: 'GB',
+        explain: '5 milhões × 90 dias dá 450 milhões de avisos. Vezes 200 bytes, uns 90 GB. Cabe num banco só: o problema aqui é o ritmo, não o tamanho.',
+      },
+    },
+  },
+  video: {
+    title: 'Upload de vídeo',
+    about: 'Um site de vídeos: muita gente assistindo, alguns enviando. Assistir é entregar arquivo; enviar é trabalho pesado.',
+    requests: {
+      static: { one: 'vídeo', many: 'vídeos' },
+      read: { one: 'página', many: 'páginas', female: true },
+      job: { one: 'envio', many: 'envios' },
+    },
+    estimates: {
+      views: {
+        question: 'Quantas visualizações por segundo, em média?',
+        unit: 'por segundo',
+        explain: '40 milhões por dia ÷ 86.400 segundos dá uns 460 por segundo. É disso que o site vive: entregar arquivo.',
+      },
+      uploads: {
+        question: 'E quantos vídeos enviados por segundo?',
+        unit: 'por segundo',
+        explain: '1,3 milhão por dia ÷ 86.400 dá uns 15 por segundo. São 30 visualizações pra cada envio, mas cada envio dá muito mais trabalho.',
+      },
+      storage: {
+        question: 'Quanto espaço ocupam os vídeos de um dia, contando uns 50 MB por vídeo?',
+        unit: 'TB',
+        explain: '1,3 milhão × 50 MB dá 65 milhões de MB: uns 65 TB por dia. Isso não cabe em banco de dados: os arquivos ficam num armazenamento à parte, e o banco guarda só os dados de cada vídeo.',
       },
     },
   },

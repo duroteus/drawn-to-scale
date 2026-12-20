@@ -3,7 +3,11 @@ import { attachDatabasePool } from "@vercel/functions";
 import pg from "pg";
 // src/game/levels.ts
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
-var CASE_IDS = ["encurtador"];
+var CASE_IDS = [
+	"encurtador",
+	"notificacoes",
+	"video"
+];
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
 function p(kind, n, x, y, tag = "", size = 1) {
 	return {
@@ -586,154 +590,580 @@ var LINKS = {
 	count: 300,
 	skew: 1.05
 };
-/** O link que viralizou: um só, aberto por todo mundo. */
+/** O link (ou o vídeo) que viralizou: um só, aberto por todo mundo. */
 var VIRAL = {
 	count: 1,
 	skew: 0
 };
-var CASES = { encurtador: [
-	{
-		...INTERVIEW,
-		kind: "case",
-		case: "encurtador",
-		id: "encurtador-1",
-		number: 1,
-		seed: 101,
-		duration: 24,
-		drain: 7,
-		traffic: { [USERS$1]: [{
-			kind: "read",
-			rate: [
-				[0, 2],
-				[4, 2],
-				[9, 6],
-				[24, 6]
-			],
-			keys: LINKS
-		}, {
-			kind: "write",
-			rate: [
-				[0, .2],
-				[4, .2],
-				[9, .6],
-				[24, .6]
-			]
-		}] },
-		events: [],
-		phases: [{
-			from: 0,
-			to: 4,
-			tone: "calm"
-		}, {
-			from: 4,
-			to: 24,
-			tone: "peak"
-		}],
-		requirements: [{
-			type: "success",
-			min: .99
-		}, {
-			type: "budget",
-			max: 560
-		}]
-	},
-	{
-		...INTERVIEW,
-		kind: "case",
-		case: "encurtador",
-		id: "encurtador-2",
-		number: 2,
-		seed: 103,
-		duration: 26,
-		drain: 7,
-		traffic: { [USERS$1]: [
-			{
+/** Notificações: a campanha vai até o worker de sobra, então o estoque tem um worker a mais. */
+var NOTIFIER = {
+	...INTERVIEW,
+	inventory: {
+		...INTERVIEW.inventory,
+		worker: 4
+	}
+};
+/** A caixa de avisos de cada pessoa: muita gente, e cada um olha a sua. */
+var INBOXES = {
+	count: 200,
+	skew: .9
+};
+/** Os avisos de sempre, e aos 6 s a campanha: 5 por segundo durante 5 segundos. */
+var CAMPAIGN = [
+	[0, 1.2],
+	[6, 1.2],
+	[6, 5],
+	[11, 5],
+	[11, 1.2],
+	[24, 1.2]
+];
+/** O catálogo de vídeos: uns poucos concentram boa parte das visualizações. */
+var VIDEOS = {
+	count: 60,
+	skew: 1
+};
+/** Os envios de sempre, e aos 12 s uma onda: 4 por segundo durante 4 segundos. */
+var UPLOADS = [
+	[0, .3],
+	[12, .3],
+	[12, 4],
+	[16, 4],
+	[16, .3],
+	[24, .3]
+];
+var CASES = {
+	encurtador: [
+		{
+			...INTERVIEW,
+			kind: "case",
+			case: "encurtador",
+			id: "encurtador-1",
+			number: 1,
+			seed: 101,
+			duration: 24,
+			drain: 7,
+			traffic: { [USERS$1]: [{
+				kind: "read",
+				rate: [
+					[0, 2],
+					[4, 2],
+					[9, 6],
+					[24, 6]
+				],
+				keys: LINKS
+			}, {
+				kind: "write",
+				rate: [
+					[0, .2],
+					[4, .2],
+					[9, .6],
+					[24, .6]
+				]
+			}] },
+			events: [],
+			phases: [{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			}, {
+				from: 4,
+				to: 24,
+				tone: "peak"
+			}],
+			requirements: [{
+				type: "success",
+				min: .99
+			}, {
+				type: "budget",
+				max: 560
+			}]
+		},
+		{
+			...INTERVIEW,
+			kind: "case",
+			case: "encurtador",
+			id: "encurtador-2",
+			number: 2,
+			seed: 103,
+			duration: 26,
+			drain: 7,
+			traffic: { [USERS$1]: [
+				{
+					kind: "read",
+					rate: [[0, 6]],
+					keys: LINKS
+				},
+				{
+					kind: "write",
+					rate: [[0, .6]]
+				},
+				{
+					kind: "read",
+					rate: [
+						[0, 0],
+						[6, 0],
+						[11, 7],
+						[26, 7]
+					],
+					keys: VIRAL
+				}
+			] },
+			events: [],
+			phases: [{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			}, {
+				from: 6,
+				to: 26,
+				tone: "peak"
+			}],
+			requirements: [{
+				type: "success",
+				min: .99
+			}, {
+				type: "budget",
+				max: 640
+			}]
+		},
+		{
+			...INTERVIEW,
+			kind: "case",
+			case: "encurtador",
+			id: "encurtador-3",
+			number: 3,
+			seed: 107,
+			duration: 26,
+			drain: 7,
+			traffic: { [USERS$1]: [{
 				kind: "read",
 				rate: [[0, 6]],
 				keys: LINKS
-			},
-			{
+			}, {
 				kind: "write",
 				rate: [[0, .6]]
-			},
-			{
+			}] },
+			events: [{
+				at: 10,
+				type: "crash",
+				target: { id: "db-1" }
+			}],
+			phases: [{
+				from: 0,
+				to: 10,
+				tone: "calm"
+			}, {
+				from: 10,
+				to: 26,
+				tone: "chaos"
+			}],
+			requirements: [
+				{
+					type: "success",
+					min: .95,
+					kinds: ["read"]
+				},
+				{
+					type: "success",
+					min: .75,
+					kinds: ["write"]
+				},
+				{
+					type: "budget",
+					max: 800
+				}
+			]
+		}
+	],
+	notificacoes: [
+		{
+			...NOTIFIER,
+			kind: "case",
+			case: "notificacoes",
+			id: "notificacoes-1",
+			number: 1,
+			seed: 131,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [{
 				kind: "read",
 				rate: [
-					[0, 0],
-					[6, 0],
-					[11, 7],
-					[26, 7]
+					[0, 2],
+					[4, 2],
+					[9, 4],
+					[24, 4]
 				],
-				keys: VIRAL
-			}
-		] },
-		events: [],
-		phases: [{
-			from: 0,
-			to: 6,
-			tone: "calm"
-		}, {
-			from: 6,
-			to: 26,
-			tone: "peak"
-		}],
-		requirements: [{
-			type: "success",
-			min: .99
-		}, {
-			type: "budget",
-			max: 640
-		}]
-	},
-	{
-		...INTERVIEW,
-		kind: "case",
-		case: "encurtador",
-		id: "encurtador-3",
-		number: 3,
-		seed: 107,
-		duration: 26,
-		drain: 7,
-		traffic: { [USERS$1]: [{
-			kind: "read",
-			rate: [[0, 6]],
-			keys: LINKS
-		}, {
-			kind: "write",
-			rate: [[0, .6]]
-		}] },
-		events: [{
-			at: 10,
-			type: "crash",
-			target: { id: "db-1" }
-		}],
-		phases: [{
-			from: 0,
-			to: 10,
-			tone: "calm"
-		}, {
-			from: 10,
-			to: 26,
-			tone: "chaos"
-		}],
-		requirements: [
-			{
-				type: "success",
-				min: .95,
-				kinds: ["read"]
-			},
-			{
-				type: "success",
-				min: .75,
-				kinds: ["write"]
-			},
-			{
-				type: "budget",
-				max: 800
-			}
-		]
-	}
-] };
+				keys: INBOXES
+			}, {
+				kind: "job",
+				rate: [
+					[0, .4],
+					[4, .4],
+					[9, 1.2],
+					[24, 1.2]
+				]
+			}] },
+			events: [],
+			phases: [{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			}, {
+				from: 4,
+				to: 24,
+				tone: "peak"
+			}],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 2500,
+					kinds: ["read"]
+				},
+				{
+					type: "budget",
+					max: 630
+				}
+			]
+		},
+		{
+			...NOTIFIER,
+			kind: "case",
+			case: "notificacoes",
+			id: "notificacoes-2",
+			number: 2,
+			seed: 137,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [{
+				kind: "read",
+				rate: [[0, 4]],
+				keys: INBOXES
+			}, {
+				kind: "job",
+				rate: CAMPAIGN
+			}] },
+			events: [],
+			phases: [
+				{
+					from: 0,
+					to: 6,
+					tone: "calm"
+				},
+				{
+					from: 6,
+					to: 11,
+					tone: "peak"
+				},
+				{
+					from: 11,
+					to: 24,
+					tone: "calm"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 2500,
+					kinds: ["read"]
+				},
+				{
+					type: "budget",
+					max: 850
+				}
+			]
+		},
+		{
+			...NOTIFIER,
+			kind: "case",
+			case: "notificacoes",
+			id: "notificacoes-3",
+			number: 3,
+			seed: 139,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [{
+				kind: "read",
+				rate: [[0, 4]],
+				keys: INBOXES
+			}, {
+				kind: "job",
+				rate: CAMPAIGN
+			}] },
+			events: [{
+				at: 9,
+				type: "crash",
+				target: {
+					kind: "worker",
+					pick: "busiest"
+				}
+			}],
+			phases: [
+				{
+					from: 0,
+					to: 6,
+					tone: "calm"
+				},
+				{
+					from: 6,
+					to: 9,
+					tone: "peak"
+				},
+				{
+					from: 9,
+					to: 24,
+					tone: "chaos"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 2500,
+					kinds: ["read"]
+				},
+				{
+					type: "budget",
+					max: 950
+				}
+			]
+		}
+	],
+	video: [
+		{
+			...INTERVIEW,
+			kind: "case",
+			case: "video",
+			id: "video-1",
+			number: 1,
+			seed: 151,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "static",
+					rate: [
+						[0, 4],
+						[4, 4],
+						[9, 9],
+						[24, 9]
+					],
+					keys: VIDEOS
+				},
+				{
+					kind: "read",
+					rate: [
+						[0, 1.5],
+						[4, 1.5],
+						[9, 3],
+						[24, 3]
+					],
+					keys: VIDEOS
+				},
+				{
+					kind: "job",
+					rate: UPLOADS
+				}
+			] },
+			events: [],
+			phases: [
+				{
+					from: 0,
+					to: 4,
+					tone: "calm"
+				},
+				{
+					from: 4,
+					to: 12,
+					tone: "peak"
+				},
+				{
+					from: 12,
+					to: 16,
+					tone: "chaos"
+				},
+				{
+					from: 16,
+					to: 24,
+					tone: "peak"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "budget",
+					max: 690
+				}
+			]
+		},
+		{
+			...INTERVIEW,
+			kind: "case",
+			case: "video",
+			id: "video-2",
+			number: 2,
+			seed: 157,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "static",
+					rate: [[0, 9]],
+					keys: VIDEOS
+				},
+				{
+					kind: "read",
+					rate: [[0, 3]],
+					keys: VIDEOS
+				},
+				{
+					kind: "job",
+					rate: UPLOADS
+				},
+				{
+					kind: "static",
+					rate: [
+						[0, 0],
+						[6, 0],
+						[10, 8],
+						[24, 8]
+					],
+					keys: VIRAL
+				},
+				{
+					kind: "read",
+					rate: [
+						[0, 0],
+						[6, 0],
+						[10, 5],
+						[24, 5]
+					],
+					keys: VIRAL
+				}
+			] },
+			events: [],
+			phases: [{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			}, {
+				from: 6,
+				to: 24,
+				tone: "peak"
+			}],
+			requirements: [
+				{
+					type: "success",
+					min: .98
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "budget",
+					max: 740
+				}
+			]
+		},
+		{
+			...INTERVIEW,
+			kind: "case",
+			case: "video",
+			id: "video-3",
+			number: 3,
+			seed: 163,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "static",
+					rate: [[0, 9]],
+					keys: VIDEOS
+				},
+				{
+					kind: "read",
+					rate: [[0, 3]],
+					keys: VIDEOS
+				},
+				{
+					kind: "job",
+					rate: UPLOADS
+				},
+				{
+					kind: "static",
+					rate: [[0, 8]],
+					keys: VIRAL
+				},
+				{
+					kind: "read",
+					rate: [[0, 5]],
+					keys: VIRAL
+				}
+			] },
+			events: [{
+				at: 10,
+				type: "crash",
+				target: {
+					kind: "server",
+					pick: "busiest"
+				}
+			}],
+			phases: [{
+				from: 0,
+				to: 10,
+				tone: "peak"
+			}, {
+				from: 10,
+				to: 24,
+				tone: "chaos"
+			}],
+			requirements: [
+				{
+					type: "success",
+					min: .97
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "budget",
+					max: 940
+				}
+			]
+		}
+	]
+};
 var ADVANCED = [
 	{
 		kind: "advanced",
@@ -3082,7 +3512,13 @@ var SOLUTIONS = {
 	},
 	"encurtador-1": (d) => shortener(d, 1),
 	"encurtador-2": (d) => shortener(d, 2),
-	"encurtador-3": (d) => shortener(d, 3)
+	"encurtador-3": (d) => shortener(d, 3),
+	"notificacoes-1": (d) => notifier(d, 1),
+	"notificacoes-2": (d) => notifier(d, 2),
+	"notificacoes-3": (d) => notifier(d, 3),
+	"video-1": (d) => videoSite(d, 1),
+	"video-2": (d) => videoSite(d, 2),
+	"video-3": (d) => videoSite(d, 3)
 };
 /**
 * O encurtador de links até a etapa `step`, como alguém que respondeu cada pergunta na
@@ -3102,6 +3538,54 @@ function shortener(d, step, servers = 3) {
 		const replica = d.add("replica", 920, 440);
 		d.wire(db, replica);
 		for (const s of d.ids("server")) d.wire(s, replica);
+	}
+}
+/**
+* O sistema de avisos até a etapa `step`, como alguém que respondeu cada pergunta na
+* ordem: fila e dois workers (1), mais um servidor e um worker pra campanha (2), e um
+* worker de sobra pra quando um cair (3).
+*/
+function notifier(d, step, o = {}) {
+	const servers = o.servers ?? (step >= 2 ? 3 : 2);
+	const workers = o.workers ?? step + 1;
+	const lb = d.add("lb", 260, 300);
+	for (let i = 0; i < servers; i++) d.add("server", 480, 20 + i * 130);
+	const db = d.add("db", 920, 60);
+	d.wire(USERS, lb);
+	for (const s of d.ids("server")) d.wire(lb, s).wire(s, db);
+	if (o.queue === false) return;
+	const queue = d.add("queue", 680, 440);
+	for (const s of d.ids("server")) d.wire(s, queue);
+	for (let i = 0; i < workers; i++) {
+		const w = d.add("worker", 840 + i % 2 * 140, 240 + Math.floor(i / 2) * 120);
+		d.wire(queue, w).wire(w, db);
+	}
+}
+/**
+* O site de vídeos até a etapa `step`: CDN pra assistir e fila pra enviar (1), cache pra
+* página do vídeo viral (2), e mais servidores pra perder um sem cair (3).
+*/
+function videoSite(d, step, o = {}) {
+	const servers = o.servers ?? (step >= 3 ? 4 : 2);
+	const lb = d.add("lb", 260, 300);
+	for (let i = 0; i < servers; i++) d.add("server", 480, 20 + i * 130);
+	const db = d.add("db", 920, 60);
+	if (o.cdn === false) d.wire(USERS, lb);
+	else {
+		const cdn = d.add("cdn", 40, 140);
+		d.wire(USERS, cdn).wire(cdn, lb);
+	}
+	for (const s of d.ids("server")) d.wire(lb, s).wire(s, db);
+	if (o.cache ?? step >= 2) {
+		const cache = d.add("cache", 700, 40);
+		for (const s of d.ids("server")) d.wire(s, cache);
+	}
+	if (o.queue === false) return;
+	const queue = d.add("queue", 700, 460);
+	for (const s of d.ids("server")) d.wire(s, queue);
+	for (let i = 0; i < (o.workers ?? 2); i++) {
+		const w = d.add("worker", 920, 240 + i * 120);
+		d.wire(queue, w).wire(w, db);
 	}
 }
 /** A última prancha, com cada peça podendo ser deixada de fora (os testes usam isso). */

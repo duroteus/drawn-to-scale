@@ -147,6 +147,8 @@ Cada caso segue o roteiro de uma entrevista: o enunciado com os números, **as c
 | Caso | Etapas |
 | --- | --- |
 | Encurtador de links | O básico (balanceador e servidores sem estado) · Um link viralizou (cache e chave quente) · O banco caiu (réplica e failover) |
+| Notificações | O básico (trabalho lento vai pra fila) · A campanha (a fila absorve o pico) · Um worker caiu (a tarefa volta pra fila) |
+| Upload de vídeo | O básico (CDN pra assistir, fila pra enviar) · Um vídeo viralizou (CDN e cache) · Um servidor caiu (folga pra perder um) |
 
 Pra criar um caso: as etapas em `CASES` e as contas em `ESTIMATES` (`src/game/levels.ts`), os textos em `levels` e `cases` dos dois idiomas, e a solução de referência de cada etapa em `src/game/solutions.ts`. Cada sistema dá o nome dele aos pedidos (no encurtador, "acesso" e "link novo"), e a narração e o laudo usam esse nome.
 

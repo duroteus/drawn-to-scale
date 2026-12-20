@@ -781,6 +781,122 @@ const levels: Record<LevelId, LevelText> = {
       body: "With a replica, redirects don't even notice the failure: it already had the data and starts answering on its own. Only new links fail for a few seconds, until it is promoted. For a read-heavy system that's a good trade: reads always up, writes with a short window of failure. In the interview, say out loud which side you protected and why.",
     },
   },
+  'notificacoes-1': {
+    title: 'The basics',
+    ask: 'Design a notification system.',
+    story: [
+      "The question: design the system that sends alerts to people's phones (your order is out for delivery, someone commented on your photo). Other systems ask for the send, and the app looks up each person's alert inbox.",
+      'There are about 5 million alerts a day. Sending one is slow: talking to the phone alert service takes a few seconds. Whoever asked for the send can not be left waiting, and opening the alert inbox has to be fast.',
+      'Before drawing, do the math.',
+    ],
+    scenario: `Traffic climbs to 200 lookups and 60 alerts per second. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 200 lookups become ${200 / INTERVIEW_SCALE}.`,
+    phases: ['Small hours', 'Busy day'],
+    hints: [
+      'Start with the path of a lookup: user, server, database. Then watch what happens to the server when an alert comes in to be sent.',
+      `Sending an alert holds a server slot for ${secs(worker.jobMs)}. Meanwhile, people who only want to look something up wait.`,
+      'With a Queue, the server only writes the alert down and answers right away. The Workers send at their own pace: two keep up with normal traffic.',
+    ],
+    lesson: {
+      title: 'Slow work goes to the queue',
+      body: 'The classic answer for notifications is asynchronous: the server accepts the request, leaves a note in the queue and answers right away, and the workers do the sending at their own pace. That way slow work does not take up the slots of whoever is serving, and opening the alert inbox stays fast. In the interview, say what it costs: the alert goes out a few seconds later, and whoever asked for the send only knows it was accepted, not that it arrived.',
+    },
+  },
+  'notificacoes-2': {
+    title: 'The campaign',
+    ask: 'What if marketing sends an alert to everyone?',
+    story: [
+      'Follow-up question: marketing fires off a campaign, and in a few seconds more alerts come in than in the whole minute.',
+      'The campaign alerts do not have to go out right away, but almost all of them have to go out before the test ends. And opening the alert inbox can not get slow in the meantime.',
+    ],
+    scenario: `At 6 s the campaign comes in: 250 alerts per second for 5 seconds (${250 / INTERVIEW_SCALE} per second in the test), on top of normal traffic.`,
+    phases: ['Normal day', 'The campaign', 'Draining the queue'],
+    hints: [
+      'Watch the queue during the campaign: it fills fast and drains slowly. That is the queue doing its job.',
+      'What decides it is whether the queue drains in time. The campaign is about 20 alerts more than usual, and what drains them is the worker capacity left over afterwards.',
+      'With two workers almost nothing is left over after the campaign; with three, there is enough. And the servers take the peak too: writing to the queue is quick, but that is a lot of requests at once.',
+    ],
+    lesson: {
+      title: 'The queue absorbs the peak',
+      body: 'Without a queue, the system would have to be the size of the peak all day long. With one, the peak becomes waiting: the queue fills in seconds and the workers drain it at their own pace. What you size stops being "how many alerts per second at the worst moment" and becomes "how long the queue may take to drain". In the interview, this is the moment to talk about deadlines: a campaign alert can be a minute late, a sign-in code can not.',
+    },
+  },
+  'notificacoes-3': {
+    title: 'A worker went down',
+    ask: 'What if a worker goes down in the middle of the campaign?',
+    story: [
+      'Last question: in the middle of the campaign, one of the workers goes down and does not come back.',
+      'No alert may be lost because of that, and the campaign still has to finish going out.',
+    ],
+    scenario: 'The same campaign as the previous step. At 9 s, the busiest worker goes down and does not come back.',
+    phases: ['Normal day', 'The campaign', 'One worker down'],
+    hints: [
+      'Watch what happens to the alerts that were in the worker that went down: they go back to the queue.',
+      'Nothing is lost, but now there is one worker fewer to drain the queue in time.',
+      'Headroom is having a worker to spare after the crash: if three could handle the campaign, that makes four.',
+    ],
+    lesson: {
+      title: 'The queue does not forget',
+      body: 'An alert only leaves the queue when the worker is done. If the worker goes down halfway, the task goes back and another one picks it up: that is why losing a worker costs time, not alerts. What is left to solve is capacity, the usual math: the system has to keep up with one machine down. In the interview, mention the side effect: a task that goes back can be done twice, so sending has to survive repetition without delivering the same alert two times.',
+    },
+  },
+  'video-1': {
+    title: 'The basics',
+    ask: 'Design a video site.',
+    story: [
+      "The question: design a site where people upload videos and watch other people's.",
+      'There are about 40 million views and 1.3 million uploads a day. Every uploaded video has to be converted before it goes live, and that takes a while. Uploads come in waves: when a match ends, everyone sends theirs at the same time.',
+      'Before drawing, do the math: it shows there are two different problems here.',
+    ],
+    scenario: `Traffic climbs to 450 videos watched and 150 pages per second. At 12 s a wave of uploads comes in: 200 per second for 4 seconds. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 450 videos become ${450 / INTERVIEW_SCALE}.`,
+    phases: ['Small hours', 'Busy day', 'Wave of uploads', 'After the wave'],
+    hints: [
+      'These are two very different paths. Watching is delivering a file that does not change. Uploading is heavy work that nobody needs to wait for.',
+      'The video is a static file: the CDN delivers it without taking up a server. Connect the users to it, and it to the load balancer.',
+      'The conversion goes to a Queue, and the Workers pull from it. The wave is about 15 extra uploads: the queue holds them, and two workers drain it in time.',
+    ],
+    lesson: {
+      title: 'Two paths',
+      body: 'A video site is two systems in one. Watching is reading a file that does not change: it goes to the CDN, which delivers from close to the user and takes almost all the weight off the servers. Uploading is heavy work that comes in waves: it goes to the queue, and the workers convert at their own pace. In the interview, splitting the two right at the start shows you read the numbers: 30 views for every upload, and each upload is far more work.',
+    },
+  },
+  'video-2': {
+    title: 'A video went viral',
+    ask: 'What if a video goes viral?',
+    story: [
+      'Follow-up question: a video takes off, and in a few seconds everyone is watching the same video and opening the same page.',
+      'The drawing is the same as the previous step. Does it hold?',
+    ],
+    scenario: `Normal traffic continues, and one video alone reaches another 400 views and 250 pages per second (${400 / INTERVIEW_SCALE} and ${250 / INTERVIEW_SCALE} in the test).`,
+    phases: ['Normal day', 'The video went viral'],
+    hints: [
+      'The video file is already handled by the CDN: after the first time, it does not even ask the servers.',
+      'The video page is another story: title, author and view count come from the database, and everyone asks for the same one.',
+      'A Cache connected to the servers keeps the most requested page. One more server would hold too, but it does not fit the budget.',
+    ],
+    lesson: {
+      title: 'Each layer with its own memory',
+      body: 'A viral video is two peaks. The file one, the CDN absorbs on its own: it is the same file for everyone. The page one lands on the servers and the database, and there the cache is what solves it, by keeping the answer ready. It is the same idea in two places: keep close to whoever asks the things many people ask for alike. In the interview, say what each one keeps and for how long: the file never changes, the view count changes all the time.',
+    },
+  },
+  'video-3': {
+    title: 'A server went down',
+    ask: 'What if a server goes down while the video is hot?',
+    story: [
+      'Last question: with the viral video still going, the busiest server goes down and does not come back.',
+      'The site may lose the requests that were on that server, but it has to keep serving.',
+    ],
+    scenario: 'The viral video is still going. At 10 s, the busiest server goes down and does not come back.',
+    phases: ['Viral video going', 'One server down'],
+    hints: [
+      'The CDN and the cache stay up, but whatever they do not have stored still goes through the servers.',
+      'With two servers, losing one is losing half. What is left has to keep up on its own.',
+      'Headroom is having a server to spare after the crash: one or two more, behind the same load balancer.',
+    ],
+    lesson: {
+      title: 'Room to lose one',
+      body: 'The CDN and the cache reduce the load, but they do not replace the servers: whatever is not stored still needs someone to serve it. Redundancy is the usual math, done with one machine down. With two servers, a crash takes half the capacity; with four, a quarter. In the interview, this is the natural close: after showing the system is fast, show it stays up when a part fails.',
+    },
+  },
 
   // ───────────── advanced mode ─────────────
 
@@ -943,6 +1059,57 @@ const cases: Record<CaseId, CaseText> = {
         question: 'How much space do 5 years of links take, counting about 500 bytes per link?',
         unit: 'GB',
         explain: '80 million × 12 months × 5 years is 4.8 billion links. Times 500 bytes, about 2,400 GB (2.4 TB). It fits in one database: the problem here is traffic, not size.',
+      },
+    },
+  },
+  notificacoes: {
+    title: 'Notifications',
+    about: "Send alerts to millions of people's phones. Sending is slow, and now and then everything goes out at once.",
+    requests: {
+      read: { one: 'lookup', many: 'lookups' },
+      job: { one: 'alert', many: 'alerts' },
+    },
+    estimates: {
+      sends: {
+        question: 'How many alerts per second, on average?',
+        unit: 'per second',
+        explain: '5 million a day ÷ 86,400 seconds is about 58 per second. Rounding to 60 is fine: what matters is the order of magnitude.',
+      },
+      campaign: {
+        question: 'And during a campaign that sends 75 thousand alerts in 5 minutes?',
+        unit: 'per second',
+        explain: '75 thousand ÷ 300 seconds is 250 per second: more than four times the average. The system has to take that peak without being built for it all day long.',
+      },
+      storage: {
+        question: 'How much space do 90 days of alerts take, counting about 200 bytes per alert?',
+        unit: 'GB',
+        explain: '5 million × 90 days is 450 million alerts. Times 200 bytes, about 90 GB. It fits in one database: the problem here is the pace, not the size.',
+      },
+    },
+  },
+  video: {
+    title: 'Video upload',
+    about: 'A video site: lots of people watching, some uploading. Watching is delivering a file; uploading is heavy work.',
+    requests: {
+      static: { one: 'video', many: 'videos' },
+      read: { one: 'page', many: 'pages' },
+      job: { one: 'upload', many: 'uploads' },
+    },
+    estimates: {
+      views: {
+        question: 'How many views per second, on average?',
+        unit: 'per second',
+        explain: '40 million a day ÷ 86,400 seconds is about 460 per second. That is what the site lives on: delivering files.',
+      },
+      uploads: {
+        question: 'And how many videos uploaded per second?',
+        unit: 'per second',
+        explain: '1.3 million a day ÷ 86,400 is about 15 per second. That is 30 views for every upload, but each upload is far more work.',
+      },
+      storage: {
+        question: 'How much space do the videos of one day take, counting about 50 MB per video?',
+        unit: 'TB',
+        explain: '1.3 million × 50 MB is 65 million MB: about 65 TB a day. That does not fit in a database: the files live in separate storage, and the database keeps only the data about each video.',
       },
     },
   },

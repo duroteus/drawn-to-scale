@@ -26,12 +26,22 @@ export const PROJECT_IDS = [
 ] as const
 
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
-export const CASE_IDS = ['encurtador'] as const
+export const CASE_IDS = ['encurtador', 'notificacoes', 'video'] as const
 
 export type CaseId = (typeof CASE_IDS)[number]
 
 /** As etapas de cada entrevista, em ordem. */
-export const STAGE_IDS = ['encurtador-1', 'encurtador-2', 'encurtador-3'] as const
+export const STAGE_IDS = [
+  'encurtador-1',
+  'encurtador-2',
+  'encurtador-3',
+  'notificacoes-1',
+  'notificacoes-2',
+  'notificacoes-3',
+  'video-1',
+  'video-2',
+  'video-3',
+] as const
 
 /**
  * As pranchas do modo avançado, que abre pra quem aprovou todas as pranchas do projeto.
@@ -407,8 +417,20 @@ const INTERVIEW = {
 
 /** Links encurtados: muitos links, e poucos concentram quase todos os acessos. */
 const LINKS = { count: 300, skew: 1.05 }
-/** O link que viralizou: um só, aberto por todo mundo. */
+/** O link (ou o vídeo) que viralizou: um só, aberto por todo mundo. */
 const VIRAL = { count: 1, skew: 0 }
+
+/** Notificações: a campanha vai até o worker de sobra, então o estoque tem um worker a mais. */
+const NOTIFIER = { ...INTERVIEW, inventory: { ...INTERVIEW.inventory, worker: 4 } } satisfies Pick<Level, 'preset' | 'inventory' | 'resize'>
+/** A caixa de avisos de cada pessoa: muita gente, e cada um olha a sua. */
+const INBOXES = { count: 200, skew: 0.9 }
+/** Os avisos de sempre, e aos 6 s a campanha: 5 por segundo durante 5 segundos. */
+const CAMPAIGN: [number, number][] = [[0, 1.2], [6, 1.2], [6, 5], [11, 5], [11, 1.2], [24, 1.2]]
+
+/** O catálogo de vídeos: uns poucos concentram boa parte das visualizações. */
+const VIDEOS = { count: 60, skew: 1 }
+/** Os envios de sempre, e aos 12 s uma onda: 4 por segundo durante 4 segundos. */
+const UPLOADS: [number, number][] = [[0, 0.3], [12, 0.3], [12, 4], [16, 4], [16, 0.3], [24, 0.3]]
 
 export const CASES: Record<CaseId, CaseStage[]> = {
   encurtador: [
@@ -493,6 +515,192 @@ export const CASES: Record<CaseId, CaseStage[]> = {
       ],
     },
   ],
+  notificacoes: [
+    {
+      // O básico: mandar um aviso é lento. Fila e workers, pra o servidor responder na hora
+      // e a consulta à caixa de avisos não esperar atrás de um envio.
+      ...NOTIFIER,
+      kind: 'case',
+      case: 'notificacoes',
+      id: 'notificacoes-1',
+      number: 1,
+      seed: 131,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 2], [4, 2], [9, 4], [24, 4]], keys: INBOXES },
+          { kind: 'job', rate: [[0, 0.4], [4, 0.4], [9, 1.2], [24, 1.2]] },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 4, tone: 'calm' },
+        { from: 4, to: 24, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'p95', max: 2500, kinds: ['read'] },
+        { type: 'budget', max: 630 },
+      ],
+    },
+    {
+      // A campanha: em 5 segundos entram uns 20 avisos a mais que o normal. A fila absorve,
+      // e o que decide é se os workers esvaziam a tempo: dois não dão, três dão.
+      ...NOTIFIER,
+      kind: 'case',
+      case: 'notificacoes',
+      id: 'notificacoes-2',
+      number: 2,
+      seed: 137,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 4]], keys: INBOXES },
+          { kind: 'job', rate: CAMPAIGN },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 6, tone: 'calm' },
+        { from: 6, to: 11, tone: 'peak' },
+        { from: 11, to: 24, tone: 'calm' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'p95', max: 2500, kinds: ['read'] },
+        { type: 'budget', max: 850 },
+      ],
+    },
+    {
+      // Um worker cai no meio da campanha. As tarefas dele voltam pra fila: nada se perde,
+      // mas agora falta braço pra esvaziar a tempo. Folga de worker.
+      ...NOTIFIER,
+      kind: 'case',
+      case: 'notificacoes',
+      id: 'notificacoes-3',
+      number: 3,
+      seed: 139,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 4]], keys: INBOXES },
+          { kind: 'job', rate: CAMPAIGN },
+        ],
+      },
+      events: [{ at: 9, type: 'crash', target: { kind: 'worker', pick: 'busiest' } }],
+      phases: [
+        { from: 0, to: 6, tone: 'calm' },
+        { from: 6, to: 9, tone: 'peak' },
+        { from: 9, to: 24, tone: 'chaos' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'p95', max: 2500, kinds: ['read'] },
+        { type: 'budget', max: 950 },
+      ],
+    },
+  ],
+  video: [
+    {
+      // O básico: dois caminhos. Assistir é arquivo estático (CDN). Enviar é trabalho pesado,
+      // que chega em onda (fila e workers): sem a fila, a onda trava os servidores.
+      ...INTERVIEW,
+      kind: 'case',
+      case: 'video',
+      id: 'video-1',
+      number: 1,
+      seed: 151,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'static', rate: [[0, 4], [4, 4], [9, 9], [24, 9]], keys: VIDEOS },
+          { kind: 'read', rate: [[0, 1.5], [4, 1.5], [9, 3], [24, 3]], keys: VIDEOS },
+          { kind: 'job', rate: UPLOADS },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 4, tone: 'calm' },
+        { from: 4, to: 12, tone: 'peak' },
+        { from: 12, to: 16, tone: 'chaos' },
+        { from: 16, to: 24, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'budget', max: 690 },
+      ],
+    },
+    {
+      // Um vídeo viralizou: o arquivo a CDN absorve sozinha, mas a página dele cai nos
+      // servidores e no banco. Cache. Mais um servidor também aguentaria, mas estoura o orçamento.
+      ...INTERVIEW,
+      kind: 'case',
+      case: 'video',
+      id: 'video-2',
+      number: 2,
+      seed: 157,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'static', rate: [[0, 9]], keys: VIDEOS },
+          { kind: 'read', rate: [[0, 3]], keys: VIDEOS },
+          { kind: 'job', rate: UPLOADS },
+          { kind: 'static', rate: [[0, 0], [6, 0], [10, 8], [24, 8]], keys: VIRAL },
+          { kind: 'read', rate: [[0, 0], [6, 0], [10, 5], [24, 5]], keys: VIRAL },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 6, tone: 'calm' },
+        { from: 6, to: 24, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.98 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'budget', max: 740 },
+      ],
+    },
+    {
+      // Com o vídeo viral no ar, o servidor mais ocupado cai. Com dois servidores, é perder
+      // metade: folga pra perder um.
+      ...INTERVIEW,
+      kind: 'case',
+      case: 'video',
+      id: 'video-3',
+      number: 3,
+      seed: 163,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'static', rate: [[0, 9]], keys: VIDEOS },
+          { kind: 'read', rate: [[0, 3]], keys: VIDEOS },
+          { kind: 'job', rate: UPLOADS },
+          { kind: 'static', rate: [[0, 8]], keys: VIRAL },
+          { kind: 'read', rate: [[0, 5]], keys: VIRAL },
+        ],
+      },
+      events: [{ at: 10, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+      phases: [
+        { from: 0, to: 10, tone: 'peak' },
+        { from: 10, to: 24, tone: 'chaos' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.97 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'budget', max: 940 },
+      ],
+    },
+  ],
 }
 
 /**
@@ -508,11 +716,24 @@ export interface Estimate {
 
 /** 80 milhões de links por mês, 10 acessos por link, 500 bytes por link, guardados por 5 anos. */
 const MONTH = 30 * 24 * 3600
+const DAY = 24 * 3600
 export const ESTIMATES: Record<CaseId, Estimate[]> = {
   encurtador: [
     { id: 'writes', answer: 80e6 / MONTH, tolerance: 2 },
     { id: 'reads', answer: (10 * 80e6) / MONTH, tolerance: 2 },
     { id: 'storage', answer: (80e6 * 12 * 5 * 500) / 1e9, tolerance: 2 },
+  ],
+  // 5 milhões de avisos por dia; uma campanha manda 75 mil em 5 minutos; 200 bytes por aviso, guardados por 90 dias.
+  notificacoes: [
+    { id: 'sends', answer: 5e6 / DAY, tolerance: 2 },
+    { id: 'campaign', answer: 75e3 / (5 * 60), tolerance: 2 },
+    { id: 'storage', answer: (5e6 * 90 * 200) / 1e9, tolerance: 2 },
+  ],
+  // 40 milhões de visualizações e 1,3 milhão de envios por dia; 50 MB por vídeo (em TB por dia).
+  video: [
+    { id: 'views', answer: 40e6 / DAY, tolerance: 2 },
+    { id: 'uploads', answer: 1.3e6 / DAY, tolerance: 2 },
+    { id: 'storage', answer: (1.3e6 * 50) / 1e6, tolerance: 2 },
   ],
 }
 

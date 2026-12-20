@@ -147,6 +147,8 @@ Each case follows the script of an interview: the prompt with its numbers, **the
 | Case | Steps |
 | --- | --- |
 | URL shortener | The basics (load balancer and stateless servers) · A link went viral (cache and hot key) · The database went down (replica and failover) |
+| Notifications | The basics (slow work goes to the queue) · The campaign (the queue absorbs the peak) · A worker went down (the task goes back to the queue) |
+| Video upload | The basics (CDN to watch, queue to upload) · A video went viral (CDN and cache) · A server went down (room to lose one) |
 
 To create a case: the steps in `CASES` and the math in `ESTIMATES` (`src/game/levels.ts`), the texts in `levels` and `cases` for both languages, and the reference solution for each step in `src/game/solutions.ts`. Each system gives its requests its own name (in the shortener, "redirect" and "new link"), and the narration and the report use that name.
 

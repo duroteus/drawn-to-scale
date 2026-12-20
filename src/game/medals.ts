@@ -30,6 +30,12 @@ export const PAR: Record<Exclude<LevelId, AdvancedId>, number> = {
   'encurtador-1': 420,
   'encurtador-2': 600,
   'encurtador-3': 580,
+  'notificacoes-1': 610,
+  'notificacoes-2': 690,
+  'notificacoes-3': 770,
+  'video-1': 660,
+  'video-2': 720,
+  'video-3': 840,
 }
 
 /** Até quanto acima do mínimo ainda é prata. */
