@@ -3205,6 +3205,201 @@
   font-weight: 750;
 }
 
+/* ───────────── modo avançado: classificação e perfil ───────────── */
+
+.rank-line__place {
+  margin-left: 6px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 620;
+}
+
+.standings {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.standings h3,
+.profile__group h3 {
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.standings .rank-line {
+  margin-top: 10px;
+}
+
+.standings__note {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.standings__table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.standings__table th {
+  padding: 0 8px 5px 0;
+  border-bottom: 1.5px solid var(--ink);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 560;
+  text-align: left;
+}
+
+.standings__table td {
+  padding: 7px 8px 7px 0;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: middle;
+}
+
+.standings__table .num {
+  text-align: right;
+}
+
+.standings__table th:last-child,
+.standings__table td:last-child {
+  padding-right: 0;
+}
+
+.standings__table td:first-child,
+.standings__table th:first-child {
+  width: 1%;
+  padding-right: 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.standings__place,
+.standings__who {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.standings__who span {
+  overflow: hidden;
+  max-width: 22ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standings__who em {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-style: normal;
+}
+
+/* A linha de quem joga: marcada na margem, como um grifo. */
+.standings__table tr.is-mine td {
+  background: rgb(39 43 140 / 0.06);
+  font-weight: 700;
+}
+
+.standings__table tr.is-mine td:first-child {
+  box-shadow: inset 3px 0 0 var(--ink);
+  padding-left: 8px;
+}
+
+@container (max-width: 430px) {
+  .standings__extra {
+    display: none;
+  }
+}
+
+.profile__body {
+  margin-top: 14px;
+}
+
+.profile__group + .profile__group {
+  margin-top: 18px;
+}
+
+.profile__list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile__item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--rule-soft);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile__list li:last-child .profile__item {
+  border-bottom: 0;
+}
+
+.profile__item:hover {
+  background: rgb(39 43 140 / 0.05);
+}
+
+.profile__medal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  color: var(--ink-2);
+}
+
+.profile__text,
+.profile__value {
+  display: grid;
+  gap: 1px;
+}
+
+.profile__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile__text strong,
+.profile__value strong {
+  font-size: 14px;
+  font-weight: 720;
+}
+
+.profile__text span,
+.profile__value span {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.profile__value {
+  flex: none;
+  justify-items: end;
+  white-space: nowrap;
+}
+
+.profile__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
 /* No índice, a medalha toma o lugar do sinal de aprovada. */
 .index__medal {
   display: inline-flex;

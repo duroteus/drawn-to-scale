@@ -1,9 +1,9 @@
 import type { Design } from '../engine/types.ts'
 import { createStore } from '../state/store.ts'
 import { markOf, pendingOf } from './pending.ts'
-import type { LevelOnline } from './stats.ts'
+import type { LevelOnline, ProfileEntry } from './stats.ts'
 
-export type { Author, GalleryEntry, LevelOnline } from './stats.ts'
+export type { Author, Board, BoardEntry, GalleryEntry, LevelOnline, ProfileEntry } from './stats.ts'
 
 /**
  * O lado online do jogo: entrar com o GitHub, a galeria de soluções e o progresso
@@ -48,6 +48,8 @@ export interface OnlineState {
   /** `null`: o servidor não respondeu da última vez (a tela avisa em vez de esperar pra sempre). */
   levels: Record<string, LevelOnline | null | undefined>
   sent: Sent | null
+  /** As soluções guardadas na conta. `undefined`: ainda não pediu; `null`: o servidor não respondeu. */
+  profile?: ProfileEntry[] | null
 }
 
 export const online = createStore<OnlineState>({ player: null, levels: {}, sent: null })
@@ -57,7 +59,7 @@ export const online = createStore<OnlineState>({ player: null, levels: {}, sent:
 function setPlayer(player: Player | null): void {
   const was = online.get().player
   if (was?.id === player?.id && was?.name === player?.name && was?.avatar === player?.avatar) return
-  online.set((s) => ({ ...s, player, levels: was?.id === player?.id ? s.levels : {}, sent: was?.id === player?.id ? s.sent : null }))
+  online.set((s) => ({ ...s, player, levels: was?.id === player?.id ? s.levels : {}, sent: was?.id === player?.id ? s.sent : null, profile: was?.id === player?.id ? s.profile : undefined }))
   if (player && was?.id !== player.id) setTimeout(() => whenSignedIn?.(), 0)
 }
 
@@ -175,6 +177,7 @@ export async function submit(levelId: string, design: Design, quiet = false): Pr
   }
   if (!quiet) online.set((s) => ({ ...s, sent }))
   await loadLevel(levelId)
+  if (online.get().profile !== undefined) void loadProfile()
   return sent.state
 }
 
@@ -193,6 +196,55 @@ export async function sendPending(bests: [levelId: string, design: Design][]): P
     // Saiu da conta no meio, ou o servidor pediu calma: o resto fica pra próxima visita.
     if (online.get().player?.id !== player.id) return
     if ((await submit(p.levelId, p.design, true)) === 'too-many') return
+  }
+}
+
+/** Carrega as soluções guardadas na conta e onde cada uma está hoje. */
+export async function loadProfile(): Promise<void> {
+  if (!online.get().player) return
+  if (online.get().profile === null) online.set((s) => ({ ...s, profile: undefined }))
+  try {
+    const res = await api('profile')
+    if (!res.ok) throw new Error(String(res.status))
+    const data = (await res.json()) as { entries: ProfileEntry[] }
+    online.set((s) => ({ ...s, profile: data.entries }))
+  } catch {
+    online.set((s) => (s.profile ? s : { ...s, profile: null }))
+  }
+}
+
+// ───────────── a medalha que a pessoa já viu ─────────────
+
+const SEEN = 'drawn-medals'
+type MedalName = 'gold' | 'silver' | 'bronze'
+const WORTH: Record<MedalName, number> = { gold: 3, silver: 2, bronze: 1 }
+
+function seenMedals(): Record<string, MedalName> {
+  try {
+    return (JSON.parse(localStorage.getItem(SEEN) ?? '{}') ?? {}) as Record<string, MedalName>
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * No modo avançado a medalha muda quando alguém manda coisa melhor. Pra poder dizer
+ * "você tinha ouro", o navegador lembra a melhor medalha que já mostrou em cada prancha.
+ * Devolve a medalha de antes, se era melhor que a de agora; senão, null.
+ */
+export function medalBefore(levelId: string, now: MedalName): MedalName | null {
+  const was = seenMedals()[levelId]
+  return was && WORTH[was] > WORTH[now] ? was : null
+}
+
+/** Anota a medalha que a pessoa acabou de ver. Depois de avisar da queda, a de agora vira a referência. */
+export function rememberMedal(levelId: string, now: MedalName): void {
+  const all = seenMedals()
+  if (all[levelId] === now) return
+  try {
+    localStorage.setItem(SEEN, JSON.stringify({ ...all, [levelId]: now }))
+  } catch {
+    // Sem armazenamento: só não avisa da queda.
   }
 }
 

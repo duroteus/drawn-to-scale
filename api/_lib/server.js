@@ -29,7 +29,7 @@ function design(nodes, wires) {
 		wires: wires.map(([a, b]) => w(a, b))
 	};
 }
-var USERS = "client-1";
+var USERS$1 = "client-1";
 /** Poucos itens concentram quase todos os acessos ao cardápio. */
 var MENU = {
 	count: 40,
@@ -49,7 +49,7 @@ var LEVELS = [
 		seed: 11,
 		duration: 15,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [[0, 2]],
 			keys: MENU
@@ -78,7 +78,7 @@ var LEVELS = [
 		seed: 17,
 		duration: 24,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [
 				[0, 2],
@@ -114,7 +114,7 @@ var LEVELS = [
 			p("client", 1, 40, 300),
 			p("server", 1, 480, 300, "A"),
 			p("db", 1, 920, 300)
-		], [[USERS, "server-1"], ["server-1", "db-1"]])
+		], [[USERS$1, "server-1"], ["server-1", "db-1"]])
 	},
 	{
 		id: "saiu-no-jornal",
@@ -124,7 +124,7 @@ var LEVELS = [
 		seed: 23,
 		duration: 26,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [
 				[0, 3],
@@ -160,7 +160,7 @@ var LEVELS = [
 			p("client", 1, 40, 300),
 			p("server", 1, 480, 300, "A"),
 			p("db", 1, 920, 300)
-		], [[USERS, "server-1"], ["server-1", "db-1"]])
+		], [[USERS$1, "server-1"], ["server-1", "db-1"]])
 	},
 	{
 		id: "pane-as-seis",
@@ -170,7 +170,7 @@ var LEVELS = [
 		seed: 37,
 		duration: 26,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [[0, 6]],
 			keys: MENU
@@ -208,7 +208,7 @@ var LEVELS = [
 			p("server", 2, 480, 380, "B"),
 			p("db", 1, 920, 300)
 		], [
-			[USERS, "lb-1"],
+			[USERS$1, "lb-1"],
 			["lb-1", "server-1"],
 			["lb-1", "server-2"],
 			["server-1", "db-1"],
@@ -223,7 +223,7 @@ var LEVELS = [
 		seed: 41,
 		duration: 28,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [
 				[0, 4],
@@ -274,7 +274,7 @@ var LEVELS = [
 		seed: 53,
 		duration: 26,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [[0, 4]],
 			keys: MENU
@@ -344,7 +344,7 @@ var LEVELS = [
 		seed: 67,
 		duration: 26,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [[0, 4]],
 			keys: MENU
@@ -395,7 +395,7 @@ var LEVELS = [
 		seed: 71,
 		duration: 28,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [[0, 5]],
 			keys: MENU
@@ -435,7 +435,7 @@ var LEVELS = [
 			p("db", 1, 920, 200),
 			p("replica", 1, 920, 400)
 		], [
-			[USERS, "lb-1"],
+			[USERS$1, "lb-1"],
 			["lb-1", "server-1"],
 			["lb-1", "server-2"],
 			["lb-1", "server-3"],
@@ -454,7 +454,7 @@ var LEVELS = [
 		seed: 89,
 		duration: 32,
 		drain: 7,
-		traffic: { [USERS]: [
+		traffic: { [USERS$1]: [
 			{
 				kind: "read",
 				rate: [
@@ -547,7 +547,7 @@ var LEVELS = [
 			p("client", 1, 40, 300),
 			p("server", 1, 480, 300, "A"),
 			p("db", 1, 920, 260)
-		], [[USERS, "server-1"], ["server-1", "db-1"]])
+		], [[USERS$1, "server-1"], ["server-1", "db-1"]])
 	}
 ];
 /**
@@ -588,7 +588,7 @@ var CASES = { encurtador: [
 		seed: 101,
 		duration: 24,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [
 				[0, 2],
@@ -633,7 +633,7 @@ var CASES = { encurtador: [
 		seed: 103,
 		duration: 26,
 		drain: 7,
-		traffic: { [USERS]: [
+		traffic: { [USERS$1]: [
 			{
 				kind: "read",
 				rate: [[0, 6]],
@@ -681,7 +681,7 @@ var CASES = { encurtador: [
 		seed: 107,
 		duration: 26,
 		drain: 7,
-		traffic: { [USERS]: [{
+		traffic: { [USERS$1]: [{
 			kind: "read",
 			rate: [[0, 6]],
 			keys: LINKS
@@ -728,7 +728,7 @@ var ADVANCED = [{
 	seed: 211,
 	duration: 24,
 	drain: 12,
-	traffic: { [USERS]: [{
+	traffic: { [USERS$1]: [{
 		kind: "read",
 		rate: [
 			[0, 3],
@@ -1132,6 +1132,23 @@ function resolveWire(design, aId, bId) {
 		to: to.id
 	};
 }
+var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/**
+* A marca da próxima peça de um tipo. Servidor e worker ganham letra ("Servidor B").
+* As outras ficam sem marca, e ganham número só a partir da segunda ("Banco 2").
+*/
+function nextTag(design, kind) {
+	const taken = new Set(design.nodes.filter((n) => n.kind === kind).map((n) => n.tag));
+	if (kind === "server" || kind === "worker") {
+		for (const l of LETTERS) if (!taken.has(l)) return l;
+	}
+	if (!taken.has("")) return "";
+	for (let i = 2;; i++) if (!taken.has(String(i))) return String(i);
+}
+function nextId(design, kind) {
+	const ids = new Set(design.nodes.map((n) => n.id));
+	for (let i = 1;; i++) if (!ids.has(`${kind}-${i}`)) return `${kind}-${i}`;
+}
 function snap(v) {
 	return Math.round(v / SHEET.grid) * SHEET.grid;
 }
@@ -1145,6 +1162,27 @@ function clampToSheet(x, y) {
 /** Quantas peças de cada tipo o jogador acrescentou (as que vieram na prancha não contam). */
 function addedCount(design, kind) {
 	return design.nodes.filter((n) => n.kind === kind && !n.fixed).length;
+}
+function canAdd(design, level, kind) {
+	return addedCount(design, kind) < (level.inventory[kind] ?? 0);
+}
+function addPiece(design, kind, x, y) {
+	const id = nextId(design, kind);
+	const pos = clampToSheet(x, y);
+	const node = {
+		id,
+		kind,
+		tag: nextTag(design, kind),
+		x: pos.x,
+		y: pos.y
+	};
+	return {
+		design: {
+			nodes: [...design.nodes, node],
+			wires: design.wires
+		},
+		id
+	};
 }
 function addWire(design, aId, bId) {
 	const verdict = resolveWire(design, aId, bId);
@@ -1164,6 +1202,37 @@ function addWire(design, aId, bId) {
 			wires
 		},
 		verdict
+	};
+}
+/** A peça num tamanho. O tamanho pequeno não fica escrito: é o de toda peça nova. */
+function withSize(node, size) {
+	const { size: _old, ...rest } = node;
+	return size === 1 ? rest : {
+		...rest,
+		size
+	};
+}
+/** Troca o tamanho da máquina. Peça que não tem tamanho (ou que já está nele) fica como está. */
+function resizePiece(design, id, size) {
+	const node = design.nodes.find((n) => n.id === id);
+	if (!node || !canResize(node.kind) || !SIZES.includes(size) || sizeOf(node) === size) return design;
+	return {
+		nodes: design.nodes.map((n) => n === node ? withSize(n, size) : n),
+		wires: design.wires
+	};
+}
+/** Modo avançado: troca a máquina em que a peça roda. A menor (G1) não fica escrita. */
+function setMachine(design, id, machine) {
+	const node = design.nodes.find((n) => n.id === id);
+	if (!node || !usesMachine(node.kind) || !Object.hasOwn(MACHINES, machine) || machineOf(node).id === machine) return design;
+	const { machine: _old, ...rest } = node;
+	const next = machine === "G1" ? rest : {
+		...rest,
+		machine
+	};
+	return {
+		nodes: design.nodes.map((n) => n === node ? next : n),
+		wires: design.wires
 	};
 }
 /**
@@ -2217,6 +2286,50 @@ function runTest(design, level) {
 		verdict: evaluate(run, design, level)
 	};
 }
+// src/game/points.ts
+/** Uma casa decimal, com meio pra cima. A folga é pra 40,65 não virar 40,6 por erro de ponto flutuante. */
+var round = (value) => Math.round(value * 10 + 1e-6) / 10;
+/** Os pontos de uma parte: 0 no limite, 100 em zero. */
+function partPoints(value, limit) {
+	return round(Math.max(0, Math.min(100, 100 * (1 - value / limit))));
+}
+/** Os limites que servem de régua: o tempo de resposta máximo e o orçamento da prancha. */
+function limitsOf(level) {
+	let time = null;
+	let cost = null;
+	for (const req of level.requirements) {
+		if (req.type === "p95") time = req.max;
+		if (req.type === "budget") cost = req.max;
+	}
+	return time !== null && cost !== null ? {
+		time,
+		cost
+	} : null;
+}
+/** A nota de um ensaio aprovado. Reprovado não tem nota. */
+function pointsOf(level, verdict) {
+	const limits = limitsOf(level);
+	const measured = verdict.checks.find((c) => c.req.type === "p95");
+	if (!verdict.passed || !limits || !measured) return null;
+	const ms = Math.round(measured.value / 10) * 10;
+	const time = {
+		points: partPoints(ms, limits.time),
+		value: ms,
+		limit: limits.time,
+		weight: level.weights.time
+	};
+	const cost = {
+		points: partPoints(verdict.cost, limits.cost),
+		value: verdict.cost,
+		limit: limits.cost,
+		weight: level.weights.cost
+	};
+	return {
+		total: round(time.points * time.weight + cost.points * cost.weight),
+		time,
+		cost
+	};
+}
 // src/game/score.ts
 /**
 * Suba este número quando mudar o jeito de o simulador calcular (não os números das
@@ -2257,7 +2370,7 @@ function fingerprint(design) {
 function p95Of(times) {
 	if (!times.length) return null;
 	const sorted = [...times].sort((a, b) => a - b);
-	return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * .95) - 1)];
+	return Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * .95) - 1)]);
 }
 /**
 * Roda o ensaio de um desenho mandado de fora (do navegador, pela rede) e dá a nota.
@@ -2287,22 +2400,203 @@ function scoreDesign(levelId, raw) {
 		p95: p95Of(served.map((r) => r.t1 - r.t0)),
 		pieces: design.nodes.length,
 		wires: design.wires.length,
-		fingerprint: fingerprint(design)
+		fingerprint: fingerprint(design),
+		points: level.kind === "advanced" ? pointsOf(level, res.verdict)?.total ?? null : null
 	};
 }
 /**
-* Qual de duas soluções é melhor: primeiro a que passou; depois a que gastou menos; no
-* empate, a que respondeu mais rápido; depois a que atendeu mais; por fim, o desenho
-* mais enxuto. A função `submit` usa isso pra guardar só a melhor de cada jogador.
+* Qual de duas soluções é melhor: primeiro a que passou; no modo avançado, a de maior
+* nota; depois a que gastou menos; no empate, a que respondeu mais rápido; depois a que
+* atendeu mais; por fim, o desenho mais enxuto. A função `submit` usa isso pra guardar só
+* a melhor de cada jogador.
 */
 function compareScores(a, b) {
 	if (a.passed !== b.passed) return a.passed ? -1 : 1;
+	if (a.points !== null && b.points !== null && a.points !== b.points) return b.points - a.points;
 	if (a.cost !== b.cost) return a.cost - b.cost;
 	const pa = a.p95 ?? 1e400;
 	const pb = b.p95 ?? 1e400;
 	if (pa !== pb) return pa - pb;
 	if (a.success !== b.success) return b.success - a.success;
 	return a.pieces + a.wires - (b.pieces + b.wires);
+}
+// src/game/solutions.ts
+/**
+* Soluções de referência, usadas só pelos testes: provam que toda prancha tem saída
+* respeitando as peças disponíveis e o orçamento. Não entram no jogo.
+*/
+var Draft = class {
+	design;
+	level;
+	constructor(level) {
+		this.level = level;
+		this.design = structuredClone(level.preset);
+	}
+	add(kind, x, y) {
+		if (!canAdd(this.design, this.level, kind)) throw new Error(`prancha ${this.level.id}: não há mais ${kind} disponível`);
+		const { design, id } = addPiece(this.design, kind, x, y);
+		this.design = design;
+		return id;
+	}
+	wire(a, b) {
+		if (this.design.wires.some((w) => w.from === a && w.to === b || w.from === b && w.to === a)) return this;
+		const { design, verdict } = addWire(this.design, a, b);
+		if (!verdict.ok) throw new Error(`prancha ${this.level.id}: ${a} × ${b}: ${verdict.why.code}`);
+		this.design = design;
+		return this;
+	}
+	/** Modo avançado: põe a peça numa máquina do catálogo. */
+	machine(id, machine) {
+		if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não usa o catálogo de máquinas`);
+		const next = setMachine(this.design, id, machine);
+		if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pra máquina ${machine}`);
+		this.design = next;
+		return this;
+	}
+	resize(id, size) {
+		if (!this.level.resize) throw new Error(`prancha ${this.level.id}: não dá pra trocar o tamanho das máquinas`);
+		const next = resizePiece(this.design, id, size);
+		if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pro tamanho ${size}`);
+		this.design = next;
+		return this;
+	}
+	ids(kind) {
+		return this.design.nodes.filter((n) => n.kind === kind).map((n) => n.id);
+	}
+};
+var USERS = "client-1";
+/**
+* O esqueleto que as pranchas em branco pedem pra montar de novo: balanceador, tantos
+* servidores e um banco, com os usuários entrando pelo balanceador.
+*/
+function skeleton(d, servers) {
+	const lb = d.add("lb", 260, 300);
+	const db = d.add("db", 920, 300);
+	d.wire(USERS, lb);
+	const ids = [];
+	for (let i = 0; i < servers; i++) {
+		const s = d.add("server", 480, 120 + i * 120);
+		d.wire(lb, s).wire(s, db);
+		ids.push(s);
+	}
+	return {
+		lb,
+		servers: ids,
+		db
+	};
+}
+var SOLUTIONS = {
+	"no-ar": (d) => {
+		const server = d.add("server", 480, 300);
+		const db = d.add("db", 920, 300);
+		d.wire(USERS, server).wire(server, db);
+	},
+	"maquina-maior": (d) => {
+		d.resize("server-1", 2);
+	},
+	"saiu-no-jornal": (d) => {
+		const lb = d.add("lb", 260, 300);
+		for (const y of [
+			60,
+			180,
+			420
+		]) d.add("server", 480, y);
+		d.wire(USERS, lb);
+		for (const s of d.ids("server")) d.wire(lb, s).wire(s, "db-1");
+		d.resize("db-1", 2);
+	},
+	"pane-as-seis": (d) => {
+		d.resize("server-1", 1);
+		const s = d.add("server", 480, 500);
+		d.wire("lb-1", s).wire(s, "db-1");
+	},
+	cardapio: (d) => {
+		const { servers } = skeleton(d, 3);
+		const cache = d.add("cache", 700, 20);
+		for (const s of servers) d.wire(s, cache);
+	},
+	"nota-fiscal": (d) => {
+		const { servers, db } = skeleton(d, 2);
+		const queue = d.add("queue", 700, 440);
+		const w1 = d.add("worker", 920, 380);
+		const w2 = d.add("worker", 920, 500);
+		for (const s of servers) d.wire(s, queue);
+		d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db);
+	},
+	"foto-de-pao": (d) => {
+		const { lb } = skeleton(d, 2);
+		const cdn = d.add("cdn", 40, 140);
+		d.wire(USERS, cdn).wire(cdn, lb);
+	},
+	"banco-tropecou": (d) => {
+		d.wire("db-1", "replica-1").wire("server-3", "replica-1");
+	},
+	"dia-das-maes": (d) => capstone(d, {}),
+	laboratorio: (d) => {
+		const server = d.add("server", 480, 300);
+		const db = d.add("db", 920, 300);
+		const queue = d.add("queue", 700, 480);
+		const w1 = d.add("worker", 920, 460);
+		const w2 = d.add("worker", 700, 60);
+		d.machine(server, "C2").machine(db, "C2").machine(w1, "C4").machine(w2, "C2");
+		d.wire(USERS, server).wire(server, db).wire(server, queue);
+		d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db);
+	},
+	"encurtador-1": (d) => shortener(d, 1),
+	"encurtador-2": (d) => shortener(d, 2),
+	"encurtador-3": (d) => shortener(d, 3)
+};
+/**
+* O encurtador de links até a etapa `step`, como alguém que respondeu cada pergunta na
+* ordem: balanceador e servidores (1), cache (2), réplica (3).
+*/
+function shortener(d, step, servers = 3) {
+	const lb = d.add("lb", 260, 300);
+	for (let i = 0; i < servers; i++) d.add("server", 480, 140 + i * 140);
+	const db = d.add("db", 920, 300);
+	d.wire(USERS, lb);
+	for (const s of d.ids("server")) d.wire(lb, s).wire(s, db);
+	if (step >= 2) {
+		const cache = d.add("cache", 700, 40);
+		for (const s of d.ids("server")) d.wire(s, cache);
+	}
+	if (step >= 3) {
+		const replica = d.add("replica", 920, 440);
+		d.wire(db, replica);
+		for (const s of d.ids("server")) d.wire(s, replica);
+	}
+}
+/** A última prancha, com cada peça podendo ser deixada de fora (os testes usam isso). */
+function capstone(d, o) {
+	const lb = d.add("lb", 260, 300);
+	const cdn = o.cdn === false ? null : d.add("cdn", 40, 140);
+	const ys = [
+		200,
+		400,
+		500,
+		100
+	];
+	for (let i = 1; i < (o.servers ?? 4); i++) d.add("server", 480, ys[i - 1]);
+	const cache = o.cache === false ? null : d.add("cache", 700, 40);
+	const queue = o.queue === false ? null : d.add("queue", 700, 500);
+	const workers = queue ? [
+		360,
+		440,
+		520
+	].slice(0, o.workers ?? 2).map((y) => d.add("worker", 920, y)) : [];
+	if (cdn) d.wire(USERS, cdn).wire(cdn, lb);
+	else d.wire(USERS, lb);
+	for (const s of d.ids("server")) {
+		d.wire(lb, s).wire(s, "db-1");
+		if (cache) d.wire(s, cache);
+		if (queue) d.wire(s, queue);
+	}
+	for (const wk of workers) d.wire(queue, wk).wire(wk, "db-1");
+}
+function solve(level) {
+	const draft = new Draft(level);
+	SOLUTIONS[level.id](draft);
+	return draft.design;
 }
 // src/online/stats.ts
 /** Junta as soluções iguais: o mesmo desenho aparece uma vez, com todo mundo que chegou nele. */
@@ -2728,6 +3022,7 @@ async function donationStatus(req) {
 * - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
 *   a galeria com os desenhos dos outros;
 * - GET e PUT /api/save: o progresso de quem entrou;
+* - GET /api/profile: as soluções guardadas na conta e onde cada uma está hoje;
 * - POST e GET /api/donate: o apoio pelo cartão (server/donate.ts).
 *
 * O custo e o resultado nunca vêm de fora: o servidor recebe só o desenho e calcula com
@@ -2743,6 +3038,8 @@ var MAX_DONATION = 500;
 var PER_MINUTE = 10;
 /** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
 var GALLERY = 200;
+/** Quantas linhas a classificação do modo avançado mostra. */
+var BOARD = 20;
 var json = (body, status = 200) => Response.json(body, {
 	status,
 	headers: { "cache-control": "no-store" }
@@ -2758,6 +3055,7 @@ async function handle(req) {
 			if (req.method === "PUT") return await writeSave(req);
 			return json({ error: "method" }, 405);
 		}
+		if (path === "/api/profile") return req.method === "GET" ? await profile(req) : json({ error: "method" }, 405);
 		if (path === "/api/donate") {
 			if (req.method === "GET") return await donationStatus(req);
 			if (req.method === "POST") return await donate(req, await bodyOf(req, MAX_DONATION));
@@ -2810,22 +3108,25 @@ async function submit(req) {
 		saved: false,
 		score
 	});
-	const kept = (await pool.query("select level_version, passed, cost, success, p95, pieces, wires, fingerprint from scores where user_id = $1 and level_id = $2", [userId, score.levelId])).rows[0];
-	if (kept && kept.level_version === score.version && compareScores({
-		...kept,
-		levelId: score.levelId,
-		version: kept.level_version
-	}, score) <= 0) return json({
-		saved: false,
-		score
-	});
+	const kept = (await pool.query("select level_version, passed, cost, success, p95, pieces, wires, fingerprint, points from scores where user_id = $1 and level_id = $2", [userId, score.levelId])).rows[0];
+	if (kept && kept.level_version === score.version) {
+		if (compareScores({
+			...kept,
+			levelId: score.levelId,
+			version: kept.level_version,
+			points: fromTenths(kept.points)
+		}, score) <= 0) return json({
+			saved: false,
+			score
+		});
+	}
 	await ensureProfile(userId);
-	await pool.query(`insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, submitted_at)
-     values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, now())
+	await pool.query(`insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, points, submitted_at)
+     values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, now())
      on conflict (user_id, level_id) do update set
        level_version = excluded.level_version, passed = true, cost = excluded.cost, success = excluded.success,
        p95 = excluded.p95, pieces = excluded.pieces, wires = excluded.wires, fingerprint = excluded.fingerprint,
-       design = excluded.design, submitted_at = now()`, [
+       design = excluded.design, points = excluded.points, submitted_at = now()`, [
 		userId,
 		score.levelId,
 		score.version,
@@ -2835,7 +3136,8 @@ async function submit(req) {
 		score.pieces,
 		score.wires,
 		score.fingerprint,
-		JSON.stringify(body.design)
+		JSON.stringify(body.design),
+		toTenths(score.points)
 	]);
 	return json({
 		saved: true,
@@ -2848,6 +3150,12 @@ async function level(req) {
 	const version = levelVersion(levelById(id));
 	const userId = await whoIs(req);
 	const pool = db();
+	if (levelById(id).kind === "advanced") return json({
+		costs: [],
+		mine: null,
+		gallery: null,
+		board: await boardOf(id, version, userId)
+	});
 	const costs = await pool.query("select cost, count(*)::int as players from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost", [id, version]);
 	let mine = null;
 	if (userId) mine = (await pool.query("select cost from scores where user_id = $1 and level_id = $2 and level_version = $3 and passed", [
@@ -2866,6 +3174,91 @@ async function level(req) {
 		mine,
 		gallery
 	});
+}
+/** A nota vai pro banco em décimos (87,5 → 875), pra ordenar e comparar sem erro de casa decimal. */
+var toTenths = (points) => points === null ? null : Math.round(points * 10);
+var fromTenths = (tenths) => tenths === null ? null : tenths / 10;
+/** A nota da solução de referência de cada prancha avançada, calculada uma vez por instância. */
+var references = /* @__PURE__ */ new Map();
+function referenceOf(id, version) {
+	const key = `${id}@${version}`;
+	if (!references.has(key)) {
+		let points = null;
+		try {
+			points = scoreDesign(id, solve(levelById(id)))?.points ?? null;
+		} catch {}
+		references.set(key, points);
+	}
+	return references.get(key) ?? null;
+}
+/** A classificação de uma prancha avançada: as notas, as melhores com nome, e a de quem pergunta. */
+async function boardOf(id, version, userId) {
+	const pool = db();
+	const notes = await pool.query(`select points, count(*)::int as players from scores
+     where level_id = $1 and level_version = $2 and passed and points is not null
+     group by points order by points desc`, [id, version]);
+	const rows = await pool.query(`select s.user_id, s.points, s.cost, s.p95, p.name, p.avatar_url
+     from scores s join profiles p on p.id = s.user_id
+     where s.level_id = $1 and s.level_version = $2 and s.passed and s.points is not null
+     order by s.points desc, s.cost, s.submitted_at
+     limit ${BOARD}`, [id, version]);
+	let mine = null;
+	if (userId) mine = fromTenths((await pool.query("select points from scores where user_id = $1 and level_id = $2 and level_version = $3 and passed", [
+		userId,
+		id,
+		version
+	])).rows[0]?.points ?? null);
+	const top = rows.rows.map((r) => ({
+		name: r.name,
+		avatar: r.avatar_url,
+		points: r.points / 10,
+		cost: r.cost,
+		p95: r.p95,
+		mine: r.user_id === userId
+	}));
+	return {
+		notes: notes.rows.map((n) => ({
+			points: n.points / 10,
+			players: n.players
+		})),
+		top,
+		mine,
+		reference: referenceOf(id, version)
+	};
+}
+/** GET /api/profile: as soluções guardadas na conta de quem entrou, e onde cada nota está hoje. */
+async function profile(req) {
+	const userId = await whoIs(req);
+	if (!userId) return json({ error: "auth" }, 401);
+	const pool = db();
+	const rows = await pool.query("select level_id, level_version, cost, points from scores where user_id = $1 and passed", [userId]);
+	const entries = [];
+	for (const r of rows.rows) {
+		const level = SHEETS.find((l) => l.id === r.level_id);
+		if (!level) continue;
+		const stale = levelVersion(level) !== r.level_version;
+		let position = null;
+		let total = null;
+		if (!stale && r.points !== null) {
+			const rank = await pool.query(`select count(*)::int as total, (count(*) filter (where points > $3))::int as ahead from scores
+         where level_id = $1 and level_version = $2 and passed and points is not null`, [
+				r.level_id,
+				r.level_version,
+				r.points
+			]);
+			total = rank.rows[0].total;
+			position = rank.rows[0].ahead + 1;
+		}
+		entries.push({
+			levelId: r.level_id,
+			cost: r.cost,
+			points: fromTenths(r.points),
+			stale,
+			position,
+			total
+		});
+	}
+	return json({ entries });
 }
 async function readSave(req) {
 	const userId = await whoIs(req);

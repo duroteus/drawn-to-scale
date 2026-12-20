@@ -20,6 +20,13 @@ import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, 
  * A padaria ganha nome em inglês (PãoJá vira BreadNow); a dona continua sendo a Marta. A moeda vira "$".
  */
 
+/** 1st, 2nd, 3rd, 4th… 11th, 12th, 13th, 21st. */
+function ordinal(n: number): string {
+  const tens = n % 100
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')
+  return `${n}${suffix}`
+}
+
 const format = createFormat({ tag: 'en-US', money: (amount) => `$${amount}`, and: 'and', serialComma: true })
 const { money, seconds, rate } = format
 
@@ -1129,6 +1136,40 @@ export const en: Messages = {
     part: (value, limit, points, weight) => `${value} of ${limit}: ${format.number(points)} points, weighted ${format.number(weight * 100)}%`,
     brief: (time, cost, timeLimit, costLimit) =>
       `Here an approved design gets a score: response time weighs ${format.number(time * 100)}% and cost ${format.number(cost * 100)}%. Each part is worth 0 to 100 points, counted from the limit (${timeLimit} and ${costLimit}): at the limit it is worth 0, at half of it 50.`,
+  },
+
+  rank: {
+    title: 'Standings',
+    place: (position, total) => `${ordinal(position)} of ${total}`,
+    standing: (place) => `You are ${place}.`,
+    medalNote: {
+      gold: 'Among the top 10% of scores.',
+      silver: 'Among the top 35% of scores.',
+      bronze: 'Approved. Raise your score to move up.',
+    },
+    dropped: (was) => `You had the ${was.toLowerCase()}: someone sent a better solution.`,
+    reference: (points) => `The game's reference solution scores ${points}. It doesn't compete.`,
+    referenceName: "The game's reference",
+    empty: 'Nobody has sent a solution yet. The first score could be yours.',
+    signIn: 'Sign in and run the test to put your score in the standings.',
+    notYet: 'Get this sheet approved to put your score in the standings.',
+    you: 'you',
+    hidden: 'Drawings stay private here: only the scores show.',
+    columns: { place: 'Place', who: 'Who', points: 'Score', time: 'Time', cost: 'Cost' },
+  },
+
+  profile: {
+    title: 'Your solutions',
+    open: 'See your solutions',
+    lead: 'The best solution you sent for each sheet, and where it stands today.',
+    advanced: 'Advanced mode',
+    sheets: 'Sheets',
+    cases: 'Interviews',
+    empty: "You haven't sent a solution yet. Get a sheet approved and it shows up here.",
+    stale: 'The sheet changed afterwards. Run the test again for it to count.',
+    go: 'Open the sheet',
+    loading: 'Loading your solutions…',
+    failed: "Couldn't load your solutions right now.",
   },
 
   medals: {

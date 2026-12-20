@@ -6,6 +6,9 @@ export const indexOpen = createStore(false)
 /** O modal de soluções (a galeria e os custos da prancha) está aberto? */
 export const solutionsOpen = createStore(false)
 
+/** O perfil de quem entrou (as soluções guardadas na conta) está aberto? */
+export const profileOpen = createStore(false)
+
 /** O diálogo do apoio pelo cartão está aberto? */
 export const donateOpen = createStore(false)
 

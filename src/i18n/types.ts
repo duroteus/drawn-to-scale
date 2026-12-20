@@ -428,6 +428,41 @@ export interface Messages {
     brief(time: number, cost: number, timeLimit: string, costLimit: string): string
   }
 
+  /** Modo avançado: a classificação por nota e a medalha que sai da posição. */
+  rank: {
+    title: string
+    /** "2º de 14" */
+    place(position: number, total: number): string
+    /** "Você está em 2º de 14." */
+    standing(place: string): string
+    medalNote: Record<Medal, string>
+    /** A medalha caiu desde a última vez: "Você tinha a medalha de ouro…". */
+    dropped(was: string): string
+    reference(points: string): string
+    referenceName: string
+    empty: string
+    signIn: string
+    notYet: string
+    you: string
+    hidden: string
+    columns: { place: string; who: string; points: string; time: string; cost: string }
+  }
+
+  /** O perfil: as soluções guardadas na conta de quem entrou. */
+  profile: {
+    title: string
+    open: string
+    lead: string
+    advanced: string
+    sheets: string
+    cases: string
+    empty: string
+    stale: string
+    go: string
+    loading: string
+    failed: string
+  }
+
   medals: {
     name: Record<Medal, string>
     note(medal: Medal, par: string): string

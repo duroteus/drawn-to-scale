@@ -4,6 +4,7 @@ import { MACHINES, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pi
 import type { Design } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import type { GameLevel } from './levels.ts'
+import { pointsOf } from './points.ts'
 
 /**
  * Suba este número quando mudar o jeito de o simulador calcular (não os números das
@@ -56,6 +57,8 @@ export interface Score {
   wires: number
   /** O desenho sem as posições: duas soluções com o mesmo fingerprint são a mesma solução. */
   fingerprint: string
+  /** Só no modo avançado: a nota, de 0 a 100 com uma casa. Nas outras pranchas, null. */
+  points: number | null
 }
 
 /** As peças (com tamanho ou máquina) e as ligações, em ordem estável. Mover peça não muda a solução. */
@@ -68,7 +71,8 @@ export function fingerprint(design: Design): string {
 function p95Of(times: number[]): number | null {
   if (!times.length) return null
   const sorted = [...times].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]
+  // Em milissegundos inteiros: no modo avançado o tempo de um pedido pode ter fração.
+  return Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)])
 }
 
 /**
@@ -101,16 +105,19 @@ export function scoreDesign(levelId: string, raw: unknown): Score | null {
     pieces: design.nodes.length,
     wires: design.wires.length,
     fingerprint: fingerprint(design),
+    points: level.kind === 'advanced' ? (pointsOf(level, res.verdict)?.total ?? null) : null,
   }
 }
 
 /**
- * Qual de duas soluções é melhor: primeiro a que passou; depois a que gastou menos; no
- * empate, a que respondeu mais rápido; depois a que atendeu mais; por fim, o desenho
- * mais enxuto. A função `submit` usa isso pra guardar só a melhor de cada jogador.
+ * Qual de duas soluções é melhor: primeiro a que passou; no modo avançado, a de maior
+ * nota; depois a que gastou menos; no empate, a que respondeu mais rápido; depois a que
+ * atendeu mais; por fim, o desenho mais enxuto. A função `submit` usa isso pra guardar só
+ * a melhor de cada jogador.
  */
 export function compareScores(a: Score, b: Score): number {
   if (a.passed !== b.passed) return a.passed ? -1 : 1
+  if (a.points !== null && b.points !== null && a.points !== b.points) return b.points - a.points
   if (a.cost !== b.cost) return a.cost - b.cost
   const pa = a.p95 ?? Infinity
   const pb = b.p95 ?? Infinity

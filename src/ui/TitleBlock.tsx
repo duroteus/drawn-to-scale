@@ -12,6 +12,8 @@ import { Support } from './Support.tsx'
 import { Icon } from './Symbol.tsx'
 import { Medal } from './Medal.tsx'
 import { medalOf } from '../game/medals.ts'
+import { rankMedal } from '../game/rank.ts'
+import { loadProfile, online } from '../online/online.ts'
 import { Hero } from './art.tsx'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -109,13 +111,22 @@ export function SheetIndex() {
     if (!open && el.open) el.close()
   }, [open])
 
+  // Com o índice aberto, quem entrou vê as medalhas do modo avançado em dia.
+  const player = useStore(online, (s) => s.player)
+  const profile = useStore(online, (s) => s.profile)
+  useEffect(() => {
+    if (open && player) void loadProfile()
+  }, [open, player])
+
   const anyLocked = SHEETS.some((l) => !isUnlocked(state, l))
 
   /** Uma folha na lista: número, título, pedido e se está aprovada, aberta ou trancada. */
   const item = (l: GameLevel) => {
     const unlocked = isUnlocked(state, l)
     const done = progress[l.id]
-    const medal = done?.bestCost != null ? medalOf(l.id, done.bestCost) : null
+    // No modo avançado a medalha sai da posição entre as soluções enviadas: vem do perfil de quem entrou.
+    const ranked = profile?.find((e) => e.levelId === l.id && !e.stale && e.position !== null && e.total !== null)
+    const medal = ranked ? rankMedal(ranked.position!, ranked.total!) : done?.bestCost != null ? medalOf(l.id, done.bestCost) : null
     return (
       <li key={l.id}>
         <button

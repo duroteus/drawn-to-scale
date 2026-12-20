@@ -1,8 +1,9 @@
 import { SHEETS, levelById } from '../src/game/levels.ts'
 import { compareScores, levelVersion, scoreDesign } from '../src/game/score.ts'
 import type { Score } from '../src/game/score.ts'
+import { solve } from '../src/game/solutions.ts'
 import { groupGallery } from '../src/online/stats.ts'
-import type { SolutionRow } from '../src/online/stats.ts'
+import type { Board, BoardEntry, ProfileEntry, SolutionRow } from '../src/online/stats.ts'
 import { auth, ensureProfile, whoIs } from './auth.ts'
 import { db } from './db.ts'
 import { donate, donationStatus } from './donate.ts'
@@ -16,6 +17,7 @@ import { donate, donationStatus } from './donate.ts'
  * - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
  *   a galeria com os desenhos dos outros;
  * - GET e PUT /api/save: o progresso de quem entrou;
+ * - GET /api/profile: as soluções guardadas na conta e onde cada uma está hoje;
  * - POST e GET /api/donate: o apoio pelo cartão (server/donate.ts).
  *
  * O custo e o resultado nunca vêm de fora: o servidor recebe só o desenho e calcula com
@@ -32,6 +34,8 @@ const MAX_DONATION = 500
 const PER_MINUTE = 10
 /** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
 const GALLERY = 200
+/** Quantas linhas a classificação do modo avançado mostra. */
+const BOARD = 20
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 
@@ -46,6 +50,7 @@ export async function handle(req: Request): Promise<Response> {
       if (req.method === 'PUT') return await writeSave(req)
       return json({ error: 'method' }, 405)
     }
+    if (path === '/api/profile') return req.method === 'GET' ? await profile(req) : json({ error: 'method' }, 405)
     if (path === '/api/donate') {
       if (req.method === 'GET') return await donationStatus(req)
       if (req.method === 'POST') return await donate(req, await bodyOf(req, MAX_DONATION))
@@ -106,26 +111,27 @@ async function submit(req: Request): Promise<Response> {
   // Reprovado não entra na galeria, mas o resultado volta pro jogo mostrar.
   if (!score.passed) return json({ saved: false, score })
 
-  const old = await pool.query<{ level_version: string; passed: boolean; cost: number; success: number; p95: number | null; pieces: number; wires: number; fingerprint: string }>(
-    'select level_version, passed, cost, success, p95, pieces, wires, fingerprint from scores where user_id = $1 and level_id = $2',
+  const old = await pool.query<{ level_version: string; passed: boolean; cost: number; success: number; p95: number | null; pieces: number; wires: number; fingerprint: string; points: number | null }>(
+    'select level_version, passed, cost, success, p95, pieces, wires, fingerprint, points from scores where user_id = $1 and level_id = $2',
     [userId, score.levelId],
   )
   const kept = old.rows[0]
   // Só troca se a nova for melhor que a guardada. Guardada de outra versão da prancha não
   // vale mais: a nova entra no lugar.
-  if (kept && kept.level_version === score.version && compareScores({ ...kept, levelId: score.levelId, version: kept.level_version } as Score, score) <= 0) {
-    return json({ saved: false, score })
+  if (kept && kept.level_version === score.version) {
+    const before: Score = { ...kept, levelId: score.levelId, version: kept.level_version, points: fromTenths(kept.points) }
+    if (compareScores(before, score) <= 0) return json({ saved: false, score })
   }
 
   await ensureProfile(userId)
   await pool.query(
-    `insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, submitted_at)
-     values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, now())
+    `insert into scores (user_id, level_id, level_version, passed, cost, success, p95, pieces, wires, fingerprint, design, points, submitted_at)
+     values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, now())
      on conflict (user_id, level_id) do update set
        level_version = excluded.level_version, passed = true, cost = excluded.cost, success = excluded.success,
        p95 = excluded.p95, pieces = excluded.pieces, wires = excluded.wires, fingerprint = excluded.fingerprint,
-       design = excluded.design, submitted_at = now()`,
-    [userId, score.levelId, score.version, score.cost, score.success, score.p95, score.pieces, score.wires, score.fingerprint, JSON.stringify(body.design)],
+       design = excluded.design, points = excluded.points, submitted_at = now()`,
+    [userId, score.levelId, score.version, score.cost, score.success, score.p95, score.pieces, score.wires, score.fingerprint, JSON.stringify(body.design), toTenths(score.points)],
   )
   return json({ saved: true, score })
 }
@@ -136,6 +142,8 @@ async function level(req: Request): Promise<Response> {
   const version = levelVersion(levelById(id))
   const userId = await whoIs(req)
   const pool = db()
+  // No modo avançado não há custos nem desenhos: há a classificação por nota.
+  if (levelById(id).kind === 'advanced') return json({ costs: [], mine: null, gallery: null, board: await boardOf(id, version, userId) })
 
   const costs = await pool.query<{ cost: number; players: number }>(
     'select cost, count(*)::int as players from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost',
@@ -160,6 +168,85 @@ async function level(req: Request): Promise<Response> {
     gallery = groupGallery(rows.rows, userId)
   }
   return json({ costs: costs.rows, mine, gallery })
+}
+
+/** A nota vai pro banco em décimos (87,5 → 875), pra ordenar e comparar sem erro de casa decimal. */
+const toTenths = (points: number | null): number | null => (points === null ? null : Math.round(points * 10))
+const fromTenths = (tenths: number | null): number | null => (tenths === null ? null : tenths / 10)
+
+/** A nota da solução de referência de cada prancha avançada, calculada uma vez por instância. */
+const references = new Map<string, number | null>()
+function referenceOf(id: string, version: string): number | null {
+  const key = `${id}@${version}`
+  if (!references.has(key)) {
+    let points: number | null = null
+    try {
+      points = scoreDesign(id, solve(levelById(id)))?.points ?? null
+    } catch {
+      // Prancha sem solução de referência: fica sem a marca.
+    }
+    references.set(key, points)
+  }
+  return references.get(key) ?? null
+}
+
+/** A classificação de uma prancha avançada: as notas, as melhores com nome, e a de quem pergunta. */
+async function boardOf(id: string, version: string, userId: string | null): Promise<Board> {
+  const pool = db()
+  const notes = await pool.query<{ points: number; players: number }>(
+    `select points, count(*)::int as players from scores
+     where level_id = $1 and level_version = $2 and passed and points is not null
+     group by points order by points desc`,
+    [id, version],
+  )
+  const rows = await pool.query<{ user_id: string; points: number; cost: number; p95: number | null; name: string; avatar_url: string | null }>(
+    `select s.user_id, s.points, s.cost, s.p95, p.name, p.avatar_url
+     from scores s join profiles p on p.id = s.user_id
+     where s.level_id = $1 and s.level_version = $2 and s.passed and s.points is not null
+     order by s.points desc, s.cost, s.submitted_at
+     limit ${BOARD}`,
+    [id, version],
+  )
+  let mine: number | null = null
+  if (userId) {
+    const found = await pool.query<{ points: number | null }>(
+      'select points from scores where user_id = $1 and level_id = $2 and level_version = $3 and passed',
+      [userId, id, version],
+    )
+    mine = fromTenths(found.rows[0]?.points ?? null)
+  }
+  const top: BoardEntry[] = rows.rows.map((r) => ({ name: r.name, avatar: r.avatar_url, points: r.points / 10, cost: r.cost, p95: r.p95, mine: r.user_id === userId }))
+  return { notes: notes.rows.map((n) => ({ points: n.points / 10, players: n.players })), top, mine, reference: referenceOf(id, version) }
+}
+
+/** GET /api/profile: as soluções guardadas na conta de quem entrou, e onde cada nota está hoje. */
+async function profile(req: Request): Promise<Response> {
+  const userId = await whoIs(req)
+  if (!userId) return json({ error: 'auth' }, 401)
+  const pool = db()
+  const rows = await pool.query<{ level_id: string; level_version: string; cost: number; points: number | null }>(
+    'select level_id, level_version, cost, points from scores where user_id = $1 and passed',
+    [userId],
+  )
+  const entries: ProfileEntry[] = []
+  for (const r of rows.rows) {
+    const level = SHEETS.find((l) => l.id === r.level_id)
+    if (!level) continue
+    const stale = levelVersion(level) !== r.level_version
+    let position: number | null = null
+    let total: number | null = null
+    if (!stale && r.points !== null) {
+      const rank = await pool.query<{ total: number; ahead: number }>(
+        `select count(*)::int as total, (count(*) filter (where points > $3))::int as ahead from scores
+         where level_id = $1 and level_version = $2 and passed and points is not null`,
+        [r.level_id, r.level_version, r.points],
+      )
+      total = rank.rows[0].total
+      position = rank.rows[0].ahead + 1
+    }
+    entries.push({ levelId: r.level_id, cost: r.cost, points: fromTenths(r.points), stale, position, total })
+  }
+  return json({ entries })
 }
 
 async function readSave(req: Request): Promise<Response> {

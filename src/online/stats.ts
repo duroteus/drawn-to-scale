@@ -1,6 +1,7 @@
 // A galeria e a distribuição de custos de uma prancha: os tipos e as contas. Sem tela
 // nem rede, então servem pro jogo, pro servidor e pros testes.
 import type { Design } from '../engine/types.ts'
+import type { NoteCount } from '../game/rank.ts'
 
 /** Quem desenhou uma solução da galeria. */
 export interface Author {
@@ -26,6 +27,43 @@ export interface LevelOnline {
   mine: number | null
   /** Os desenhos dos outros. `null` enquanto quem joga não resolveu a prancha. */
   gallery: GalleryEntry[] | null
+  /** Só no modo avançado: a classificação por nota, no lugar dos custos e dos desenhos. */
+  board?: Board
+}
+
+/** Uma linha da classificação do modo avançado: quem, com que nota. O desenho não sai do servidor. */
+export interface BoardEntry {
+  name: string
+  avatar: string | null
+  points: number
+  cost: number
+  p95: number | null
+  mine: boolean
+}
+
+/** A classificação de uma prancha do modo avançado. */
+export interface Board {
+  /** Quantas pessoas tiveram cada nota, da maior pra menor: é o que decide posição e medalha. */
+  notes: NoteCount[]
+  /** As melhores soluções, com o nome de quem fez. */
+  top: BoardEntry[]
+  /** A nota de quem joga, se já mandou uma solução. */
+  mine: number | null
+  /** A nota da solução de referência do jogo: uma marca pra comparar, fora da disputa. */
+  reference: number | null
+}
+
+/** Uma solução guardada na conta, como o perfil mostra. */
+export interface ProfileEntry {
+  levelId: string
+  cost: number
+  /** Só no modo avançado. */
+  points: number | null
+  /** A prancha mudou depois: a solução não vale mais pra galeria nem pra classificação. */
+  stale: boolean
+  /** No modo avançado, onde a nota está hoje entre as enviadas. */
+  position: number | null
+  total: number | null
 }
 
 /** No máximo tantas barras: com mais custos diferentes que isso, eles se juntam em faixas. */

@@ -1174,6 +1174,40 @@ export const pt: Messages = {
       `Aqui o projeto aprovado ganha uma nota: o tempo de resposta pesa ${format.number(time * 100)}% e o custo, ${format.number(cost * 100)}%. Cada parte vale de 0 a 100 pontos, contados a partir do limite (${timeLimit} e ${costLimit}): no limite vale 0, na metade dele vale 50.`,
   },
 
+  rank: {
+    title: 'Classificação',
+    place: (position, total) => `${position}º de ${total}`,
+    standing: (place) => `Você está em ${place}.`,
+    medalNote: {
+      gold: 'Entre os 10% de melhor nota.',
+      silver: 'Entre os 35% de melhor nota.',
+      bronze: 'Aprovada. Suba a nota pra passar à frente.',
+    },
+    dropped: (was) => `Você tinha a ${was.toLowerCase()}: alguém mandou uma solução melhor.`,
+    reference: (points) => `A solução de referência do jogo faz ${points}. Ela não entra na disputa.`,
+    referenceName: 'Referência do jogo',
+    empty: 'Ninguém mandou uma solução ainda. A primeira nota pode ser a sua.',
+    signIn: 'Entre e rode o ensaio pra sua nota entrar na classificação.',
+    notYet: 'Aprove esta prancha pra sua nota entrar na classificação.',
+    you: 'você',
+    hidden: 'Aqui os desenhos ficam guardados: só as notas aparecem.',
+    columns: { place: 'Posição', who: 'Quem', points: 'Nota', time: 'Tempo', cost: 'Custo' },
+  },
+
+  profile: {
+    title: 'Suas soluções',
+    open: 'Ver suas soluções',
+    lead: 'A melhor solução que você mandou em cada prancha, e onde ela está hoje.',
+    advanced: 'Modo avançado',
+    sheets: 'Pranchas',
+    cases: 'Entrevistas',
+    empty: 'Você ainda não mandou nenhuma solução. Aprove uma prancha e ela aparece aqui.',
+    stale: 'A prancha mudou depois. Rode o ensaio de novo pra ela voltar a valer.',
+    go: 'Abrir a prancha',
+    loading: 'Carregando suas soluções…',
+    failed: 'Não deu pra carregar suas soluções agora.',
+  },
+
   medals: {
     name: { gold: 'Medalha de ouro', silver: 'Medalha de prata', bronze: 'Medalha de bronze' },
     note: (medal, par) =>

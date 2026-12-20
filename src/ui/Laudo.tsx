@@ -1,7 +1,7 @@
 import { overBudgetOnly } from '../engine/evaluate.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
-import { GalleryLine } from './Online.tsx'
+import { GalleryLine, RankLine } from './Online.tsx'
 import { replay } from '../state/clock.ts'
 import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
@@ -102,6 +102,8 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
           </div>
         </div>
       )}
+      {/* A medalha do modo avançado sai da posição entre as soluções enviadas (só pra quem entrou). */}
+      {outcome && points && <RankLine levelId={level.id} />}
 
       {outcome && verdict.passed && (
         <div className="lesson">

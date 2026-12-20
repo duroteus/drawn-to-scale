@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { PIECE } from '../engine/design.ts'
 import type { Design } from '../engine/types.ts'
 import type { LevelId } from '../game/levels.ts'
 import { medalOf } from '../game/medals.ts'
+import type { Medal as MedalName } from '../game/medals.ts'
+import { standingOf } from '../game/rank.ts'
+import type { Standing } from '../game/rank.ts'
 import { useT } from '../i18n/index.ts'
-import { ONLINE, loadLevel, online, signIn, signOut } from '../online/online.ts'
-import type { GalleryEntry, LevelOnline } from '../online/online.ts'
+import { ONLINE, loadLevel, medalBefore, online, rememberMedal, signIn, signOut } from '../online/online.ts'
+import type { Board, GalleryEntry, LevelOnline } from '../online/online.ts'
 import { barsOf, shareOf } from '../online/stats.ts'
 import { game, levelOf } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
-import { solutionsOpen } from '../state/ui.ts'
+import { profileOpen, solutionsOpen } from '../state/ui.ts'
 import { Model, Vignette } from './art.tsx'
 import { wireShape } from './geometry.ts'
 import { Medal } from './Medal.tsx'
@@ -72,7 +75,7 @@ export function GalleryLine({ levelId }: { levelId: string }) {
   )
 }
 
-function Avatar({ src, size = 20 }: { src: string | null; size?: number }) {
+export function Avatar({ src, size = 20 }: { src: string | null; size?: number }) {
   // Foto do GitHub; sem foto (ou se ela não carregar), um círculo vazio do mesmo tamanho.
   const [broken, setBroken] = useState(false)
   if (!src || broken) return <i className="avatar" style={{ width: size, height: size }} />
@@ -102,7 +105,7 @@ export function Drafter() {
     <div className={`drafter${player ? '' : ' drafter--out'}`}>
       <span className="drafter__label">{t.online.drafter}</span>
       {player ? (
-        <button type="button" className="drafter__who pressable" onClick={() => solutionsOpen.set(true)} title={t.online.open}>
+        <button type="button" className="drafter__who pressable" onClick={() => profileOpen.set(true)} title={t.profile.open}>
           <Avatar src={player.avatar} size={22} />
           <span className="drafter__name">{player.name}</span>
         </button>
@@ -189,7 +192,7 @@ function Costs({ levelId, data }: { levelId: LevelId; data: LevelOnline }) {
 }
 
 /** Uma vinheta da família da marca com o texto do estado ao lado. */
-function StateNote({ kind, children }: { kind: Parameters<typeof Vignette>[0]['kind']; children: ReactNode }) {
+export function StateNote({ kind, children }: { kind: Parameters<typeof Vignette>[0]['kind']; children: ReactNode }) {
   return (
     <div className={`state-note state-note--${kind}`}>
       <Vignette kind={kind} width={156} />
@@ -199,11 +202,11 @@ function StateNote({ kind, children }: { kind: Parameters<typeof Vignette>[0]['k
 }
 
 /** Enquanto os custos não chegam, ou se o servidor não respondeu. */
-function CostsLoading({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+function CostsLoading({ failed, onRetry, title }: { failed: boolean; onRetry: () => void; title?: string }) {
   const t = useT()
   return (
     <section className="costs" aria-labelledby="costs-title" aria-busy={!failed}>
-      <h3 id="costs-title">{t.online.costs}</h3>
+      <h3 id="costs-title">{title ?? t.online.costs}</h3>
       {failed ? (
         <StateNote kind="error">
           <p role="status">{t.online.loadFailed}</p>
@@ -216,6 +219,109 @@ function CostsLoading({ failed, onRetry }: { failed: boolean; onRetry: () => voi
           <p role="status">{t.online.loading}</p>
         </StateNote>
       )}
+    </section>
+  )
+}
+
+// ───────────── modo avançado: a classificação ─────────────
+
+/**
+ * Onde a nota de quem joga está entre as enviadas, e a medalha que isso dá. Se a medalha
+ * caiu desde a última vez que a pessoa viu, `was` traz a de antes, uma vez só.
+ */
+function useStanding(levelId: string): (Standing & { was: MedalName | null }) | null {
+  const board = useStore(online, (s) => s.levels[levelId]?.board)
+  const standing = board && board.mine !== null ? standingOf(board.notes, board.mine) : null
+  const medal = standing?.medal ?? null
+  const was = useMemo(() => (medal ? medalBefore(levelId, medal) : null), [levelId, medal])
+  useEffect(() => {
+    if (medal) rememberMedal(levelId, medal)
+  }, [levelId, medal])
+  return standing ? { ...standing, was } : null
+}
+
+/** A posição e a medalha, numa linha: no laudo de quem acabou de passar e no alto da classificação. */
+export function RankLine({ levelId }: { levelId: string }) {
+  const t = useT()
+  const standing = useStanding(levelId)
+  if (!ONLINE || !standing) return null
+  return (
+    <div className="medal-line rank-line">
+      <Medal medal={standing.medal} size={40} />
+      <p>
+        <strong>
+          {t.medals.name[standing.medal]} <span className="rank-line__place num">{t.rank.place(standing.position, standing.total)}</span>
+        </strong>
+        <span>{standing.was ? t.rank.dropped(t.medals.name[standing.was]) : t.rank.medalNote[standing.medal]}</span>
+      </p>
+    </div>
+  )
+}
+
+/** A classificação de uma prancha avançada: as melhores notas, com quem fez. Os desenhos não aparecem. */
+function Standings({ levelId, board }: { levelId: string; board: Board }) {
+  const t = useT()
+  const player = useStore(online, (s) => s.player)
+  const total = board.notes.reduce((a, n) => a + n.players, 0)
+  const placeOf = (points: number) => standingOf(board.notes, points)
+
+  return (
+    <section className="standings" aria-labelledby="standings-title">
+      <h3 id="standings-title">{t.rank.title}</h3>
+      <RankLine levelId={levelId} />
+      {board.mine === null && <p className="standings__note">{player ? t.rank.notYet : t.rank.signIn}</p>}
+      {total === 0 ? (
+        <StateNote kind="empty">
+          <p>{t.rank.empty}</p>
+        </StateNote>
+      ) : (
+        <table className="standings__table">
+          <thead>
+            <tr>
+              <th scope="col">{t.rank.columns.place}</th>
+              <th scope="col">{t.rank.columns.who}</th>
+              <th scope="col" className="num">
+                {t.rank.columns.points}
+              </th>
+              <th scope="col" className="num standings__extra">
+                {t.rank.columns.time}
+              </th>
+              <th scope="col" className="num standings__extra">
+                {t.rank.columns.cost}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {board.top.map((e, i) => {
+              const place = placeOf(e.points)
+              return (
+                <tr key={i} className={e.mine ? 'is-mine' : undefined}>
+                  <td className="num">
+                    <span className="standings__place">
+                      <Medal medal={place.medal} size={18} />
+                      {place.position}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="standings__who">
+                      <Avatar src={e.avatar} size={18} />
+                      <span>{e.name}</span>
+                      {e.mine && <em>{t.rank.you}</em>}
+                    </span>
+                  </td>
+                  <td className="num">
+                    <strong>{t.format.number(e.points)}</strong>
+                  </td>
+                  <td className="num standings__extra">{e.p95 !== null ? t.format.seconds(Math.round(e.p95 / 10) * 10) : ''}</td>
+                  <td className="num standings__extra">{t.format.money(e.cost)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+      {board.reference !== null && <p className="standings__note">{t.rank.reference(t.score.value(board.reference))}</p>}
+      <p className="standings__note">{t.rank.hidden}</p>
     </section>
   )
 }
@@ -353,8 +459,14 @@ export function SolutionsDialog() {
           </button>
         </header>
         <p className="solutions__sheet">{title}</p>
-        {data ? <Costs levelId={level.id} data={data} /> : <CostsLoading failed={data === null} onRetry={() => void loadLevel(level.id)} />}
-        <Gallery levelId={level.id} data={data} art={Boolean(data && data.costs.length > 0)} />
+        {data?.board ? (
+          <Standings levelId={level.id} board={data.board} />
+        ) : data ? (
+          <Costs levelId={level.id} data={data} />
+        ) : (
+          <CostsLoading failed={data === null} onRetry={() => void loadLevel(level.id)} title={level.kind === 'advanced' ? t.rank.title : undefined} />
+        )}
+        {level.kind !== 'advanced' && <Gallery levelId={level.id} data={data} art={Boolean(data && data.costs.length > 0)} />}
         <Account />
       </div>
     </dialog>
