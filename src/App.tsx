@@ -5,6 +5,7 @@ import { useStore } from './state/store.ts'
 import { ArtDefs } from './ui/art.tsx'
 import { Bench } from './ui/Bench.tsx'
 import { Board } from './ui/Board.tsx'
+import { DonateDialog } from './ui/Donate.tsx'
 import { Notes } from './ui/Notes.tsx'
 import { Intro } from './ui/Intro.tsx'
 import { SolutionsDialog } from './ui/Online.tsx'
@@ -90,6 +91,7 @@ export default function App() {
       <SolutionsDialog />
       <Intro />
       <WelcomeDialog />
+      <DonateDialog />
     </div>
   )
 }

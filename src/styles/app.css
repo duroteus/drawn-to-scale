@@ -2290,6 +2290,138 @@
   max-width: 32ch;
 }
 
+/* ───────────── o apoio pelo cartão ───────────── */
+
+.donate {
+  max-width: min(520px, 96vw);
+}
+
+.donate .index__sheet {
+  padding: 18px 22px 20px;
+}
+
+.donate__lead,
+.donate__thanks,
+.donate__wait,
+.donate__error p {
+  font-size: 14.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.donate__lead,
+.donate__wait {
+  color: var(--ink-2);
+}
+
+/* A moeda, os valores sugeridos e o campo do outro valor, na mesma linha enquanto couber. */
+.donate__pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.donate__currency button {
+  min-width: 34px;
+  height: 26px;
+  font-size: 12.5px;
+}
+
+.donate__amounts {
+  display: flex;
+  gap: 6px;
+}
+
+.donate__amount {
+  min-width: 62px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* O valor escolhido fica em tinta cheia, como a opção marcada das outras chaves. */
+.donate__amount[aria-pressed='true'] {
+  border-color: var(--ink-lo);
+  background: var(--ink);
+  color: #fff;
+}
+
+.donate__other {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.donate__field {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  background: var(--paper-hi);
+  color: var(--ink);
+}
+
+.donate__field:focus-within {
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.donate__field input {
+  width: 5ch;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.donate__range {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.donate__range.is-off {
+  color: var(--pencil);
+}
+
+.donate__foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.donate__bar {
+  margin: -4px 0 10px;
+  font-size: 13px;
+}
+
+/* O quadro do Stripe é branco por dentro: fica numa moldura a tinta, como o QR code. */
+.donate__form {
+  min-height: 320px;
+  border: 1px solid var(--rule);
+  background: #fff;
+}
+
+.donate__error p + p {
+  margin-top: 10px;
+}
+
+.donate__ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+
 /* No toque ninguém escaneia a própria tela: fica só o botão de copiar. */
 @media (hover: none) {
   .support__qr {

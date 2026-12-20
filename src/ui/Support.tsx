@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../i18n/index.ts'
+import { CARD_HERE } from '../online/checkout.ts'
+import { donateOpen } from '../state/ui.ts'
 
 /**
  * "Apoie o projeto": um convite discreto, sem cara de cobrança. Aparece no índice de
@@ -8,6 +10,7 @@ import { useT } from '../i18n/index.ts'
  * Só existe se o build tiver pelo menos um jeito de doar:
  *   VITE_DONATE_PIX  o "Pix copia e cola" (sem valor fixo, de chave aleatória), ou só a chave
  *   VITE_DONATE_URL  página de doação pra quem está fora do Brasil (Ko-fi, Buy Me a Coffee…)
+ *   VITE_STRIPE_PUBLISHABLE_KEY  o cartão sem sair do jogo (ui/Donate.tsx); passa na frente do link
  *
  * Com o "copia e cola", o jogo desenha o QR code: no computador a pessoa aponta o celular
  * pra tela; no celular (onde ninguém escaneia a própria tela) o que aparece é o botão de copiar.
@@ -16,7 +19,7 @@ import { useT } from '../i18n/index.ts'
 const PIX = (import.meta.env.VITE_DONATE_PIX as string | undefined)?.trim() || null
 const URL = (import.meta.env.VITE_DONATE_URL as string | undefined)?.trim() || null
 
-const CAN_DONATE = Boolean(PIX || URL)
+const CAN_DONATE = Boolean(PIX || URL || CARD_HERE)
 
 /** É um "Pix copia e cola" (BR Code), e não só uma chave? */
 const isBrCode = (text: string) => text.startsWith('000201')
@@ -81,13 +84,23 @@ export function Support() {
       </span>
     ))
   // O cartão tem o mesmo peso do Pix: uma linha dizendo o que acontece e um botão igual ao dele.
-  const link = URL && (
+  // Com a chave do Stripe no build, o pagamento abre aqui mesmo; sem ela, o botão leva pra página de fora.
+  const link = CARD_HERE ? (
     <span className="support__card">
-      <span>{t.support.card}</span>
-      <a className="btn btn--quiet pressable" href={URL} target="_blank" rel="noreferrer">
+      <span>{t.support.cardHere}</span>
+      <button type="button" className="btn btn--quiet pressable" onClick={() => donateOpen.set(true)}>
         {t.support.link}
-      </a>
+      </button>
     </span>
+  ) : (
+    URL && (
+      <span className="support__card">
+        <span>{t.support.card}</span>
+        <a className="btn btn--quiet pressable" href={URL} target="_blank" rel="noreferrer">
+          {t.support.link}
+        </a>
+      </span>
+    )
   )
 
   return (

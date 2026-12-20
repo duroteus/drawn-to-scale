@@ -78,6 +78,15 @@ No índice de pranchas e no fim do jogo aparece um convite discreto pra doar. El
 
 Configure as duas no serviço que hospeda o site.
 
+### Cartão sem sair do jogo
+
+Com uma conta no Stripe, o botão do cartão abre o formulário de pagamento num diálogo, em vez de mandar o jogador pra outra página. A pessoa escolhe o valor (em reais ou em dólares) e o Checkout embutido do Stripe recebe o cartão: o jogo nunca vê os dados dele. Precisa de mais duas variáveis:
+
+- `VITE_STRIPE_PUBLISHABLE_KEY`: a chave pública (`pk_…`), usada pelo navegador.
+- `STRIPE_SECRET_KEY`: a chave secreta (`sk_…`), usada só pelo servidor (`server/donate.ts`) pra criar a sessão de pagamento. Nunca vai pro repositório.
+
+Sem elas, o botão volta a abrir a `VITE_DONATE_URL`. Os valores oferecidos e os limites ficam em `src/online/donation.ts`. A rota limita quantas sessões o mesmo endereço pode abrir, usando o mesmo banco da galeria: por isso precisa também da `DATABASE_URL`.
+
 ## Idiomas
 
 O jogo existe em português e em inglês, e abre sozinho no idioma certo:

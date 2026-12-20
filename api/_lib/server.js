@@ -1,6 +1,7 @@
 import { createClerkClient } from "@clerk/backend";
 import { attachDatabasePool } from "@vercel/functions";
 import pg from "pg";
+import { createHash } from "node:crypto";
 // src/game/levels.ts
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
 var CASE_IDS = ["encurtador"];
@@ -2150,15 +2151,151 @@ function db() {
 	}
 	return pool;
 }
+// src/online/donation.ts
+var DONATION = {
+	brl: {
+		presets: [
+			5,
+			10,
+			20
+		],
+		min: 2,
+		max: 1e3
+	},
+	usd: {
+		presets: [
+			2,
+			5,
+			10
+		],
+		min: 1,
+		max: 200
+	}
+};
+Object.keys(DONATION);
+var isCurrency = (value) => typeof value === "string" && Object.hasOwn(DONATION, value);
+/** O valor é um inteiro dentro dos limites da moeda? */
+function validAmount(currency, amount) {
+	const { min, max } = DONATION[currency];
+	return typeof amount === "number" && Number.isInteger(amount) && amount >= min && amount <= max;
+}
+// server/donate.ts
+/**
+* O apoio pelo cartão, sem sair do jogo. O servidor cria uma sessão do Stripe Checkout no
+* modo embutido e devolve só o segredo dela; o formulário do cartão é montado pelo Stripe
+* dentro de um quadro (iframe) na página. O número do cartão nunca passa por este código.
+*
+* - POST /api/donate, com `{ currency, amount, locale }`: cria a sessão;
+* - GET /api/donate?session=…: diz se a sessão terminou paga. Só serve pra volta de um
+*   pagamento que precisou sair da página (o cartão normalmente não precisa).
+*
+* Sem STRIPE_SECRET_KEY, as duas rotas respondem que o apoio está desligado.
+*/
+var STRIPE = "https://api.stripe.com/v1/checkout/sessions";
+/** A versão da API fica fixa: os nomes dos parâmetros não mudam sozinhos por baixo do jogo. */
+var STRIPE_VERSION = "2026-12-16.endive";
+/** Quantas sessões o mesmo endereço pode abrir. Quem está doando abre uma ou duas. */
+var PER_MINUTE$1 = 5;
+var PER_HOUR = 30;
+var json$1 = (body, status = 200) => Response.json(body, {
+	status,
+	headers: { "cache-control": "no-store" }
+});
+/** Confere o pedido que veio do navegador. Tudo que não for moeda e valor conhecidos é recusado. */
+function donationOf(body) {
+	if (!body || typeof body !== "object") return null;
+	const { currency, amount, locale } = body;
+	if (!isCurrency(currency) || !validAmount(currency, amount)) return null;
+	return {
+		currency,
+		amount,
+		locale: locale === "en" ? "en" : "pt-BR"
+	};
+}
+/** Os parâmetros da sessão, no formato de formulário que a API do Stripe recebe. */
+function sessionParams(donation, origin) {
+	const item = "line_items[0]";
+	return new URLSearchParams({
+		mode: "payment",
+		ui_mode: "embedded_page",
+		redirect_on_completion: "if_required",
+		return_url: `${origin}/?apoio={CHECKOUT_SESSION_ID}`,
+		submit_type: "donate",
+		locale: donation.locale,
+		[`${item}[quantity]`]: "1",
+		[`${item}[price_data][currency]`]: donation.currency,
+		[`${item}[price_data][unit_amount]`]: String(donation.amount * 100),
+		[`${item}[price_data][product_data][name]`]: donation.locale === "en" ? "Support for Drawn to Scale" : "Apoio ao Drawn to Scale"
+	});
+}
+/** O formato dos ids de sessão do Checkout. Só o que tiver essa cara vai pra API do Stripe. */
+var isSessionId = (value) => /^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(value);
+/**
+* A chave do limite de frequência: o endereço de quem pediu, embaralhado. O endereço em
+* si não é guardado, e o registro some em uma hora. Na Vercel, `x-forwarded-for` é
+* escrito pela plataforma: quem pede não consegue forjar.
+*/
+function clientKey(req) {
+	const ip = req.headers.get("x-real-ip")?.trim() || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "sem-endereco";
+	return `doar:${createHash("sha256").update(ip).digest("hex").slice(0, 32)}`;
+}
+/** Passou do limite? Se não, registra este pedido. Usa a mesma tabela do envio de soluções. */
+async function tooMany(key) {
+	const pool = db();
+	const { minute, hour } = (await pool.query(`select count(*) filter (where at > now() - interval '1 minute')::int as minute, count(*)::int as hour
+     from submissions where user_id = $1 and at > now() - interval '1 hour'`, [key])).rows[0];
+	if (minute >= PER_MINUTE$1 || hour >= PER_HOUR) return true;
+	await pool.query("insert into submissions (user_id) values ($1)", [key]);
+	await pool.query("delete from submissions where user_id = $1 and at < now() - interval '1 hour'", [key]);
+	return false;
+}
+async function stripe(key, url, body) {
+	const res = await fetch(url, {
+		method: body ? "POST" : "GET",
+		headers: {
+			authorization: `Bearer ${key}`,
+			"stripe-version": STRIPE_VERSION
+		},
+		body
+	});
+	const data = await res.json().catch(() => null);
+	if (!res.ok || !data) {
+		const error = data?.error ?? {};
+		console.error("stripe", res.status, error.type, error.code, error.message);
+		return null;
+	}
+	return data;
+}
+async function donate(req, body) {
+	const key = process.env.STRIPE_SECRET_KEY;
+	if (!key) return json$1({ error: "off" }, 503);
+	const donation = donationOf(body);
+	if (!donation) return json$1({ error: "amount" }, 400);
+	if (await tooMany(clientKey(req))) return json$1({ error: "too-many" }, 429);
+	const session = await stripe(key, STRIPE, sessionParams(donation, new URL(req.url).origin));
+	if (typeof session?.client_secret !== "string") return json$1({ error: "stripe" }, 502);
+	return json$1({ clientSecret: session.client_secret });
+}
+async function donationStatus(req) {
+	const key = process.env.STRIPE_SECRET_KEY;
+	if (!key) return json$1({ error: "off" }, 503);
+	const id = new URL(req.url).searchParams.get("session") ?? "";
+	if (!isSessionId(id)) return json$1({ error: "session" }, 400);
+	if (await tooMany(clientKey(req))) return json$1({ error: "too-many" }, 429);
+	const session = await stripe(key, `${STRIPE}/${id}`);
+	if (!session) return json$1({ error: "stripe" }, 502);
+	return json$1({ paid: session.status === "complete" });
+}
 // server/api.ts
 /**
-* A API do jogo. Três rotas, todas por aqui (api/*.js só repassa pra `handle`):
+* A API do jogo. Quatro rotas, todas por aqui (api/*.js só repassa pra `handle`):
 *
 * - POST /api/submit: recebe um desenho aprovado, roda o ensaio de novo e guarda a
 *   melhor solução de cada jogador em cada prancha;
 * - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
 *   a galeria com os desenhos dos outros;
-* - GET e PUT /api/save: o progresso de quem entrou.
+* - GET e PUT /api/save: o progresso de quem entrou;
+* - POST e GET /api/donate: o apoio pelo cartão (server/donate.ts).
 *
 * O custo e o resultado nunca vêm de fora: o servidor recebe só o desenho e calcula com
 * o mesmo motor do jogo. Como o ensaio é determinístico, não tem como inventar.
@@ -2167,6 +2304,8 @@ function db() {
 var MAX_DESIGN = 5e4;
 /** O maior progresso aceito (o banco também confere). */
 var MAX_SAVE = 3e5;
+/** O pedido de apoio é só moeda, valor e idioma. */
+var MAX_DONATION = 500;
 /** Quantos envios cada pessoa pode fazer por minuto. Jogando, ninguém chega perto. */
 var PER_MINUTE = 10;
 /** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
@@ -2185,8 +2324,14 @@ async function handle(req) {
 			if (req.method === "PUT") return await writeSave(req);
 			return json({ error: "method" }, 405);
 		}
+		if (path === "/api/donate") {
+			if (req.method === "GET") return await donationStatus(req);
+			if (req.method === "POST") return await donate(req, await bodyOf(req, MAX_DONATION));
+			return json({ error: "method" }, 405);
+		}
 		return json({ error: "not-found" }, 404);
 	} catch (err) {
+		if (err instanceof BodyError) return json({ error: err.code }, err.status);
 		console.error(err);
 		return json({ error: "server" }, 500);
 	}

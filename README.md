@@ -78,6 +78,15 @@ The sheet index and the end of the game show a quiet invitation to donate. It on
 
 Set both in the service that hosts the site.
 
+### Card payment inside the game
+
+With a Stripe account, the card button opens the payment form in a dialog instead of sending the player to another page. The player picks an amount (in reais or US dollars) and Stripe's embedded Checkout collects the card: the game never sees card details. It needs two more variables:
+
+- `VITE_STRIPE_PUBLISHABLE_KEY`: the publishable key (`pk_…`), used by the browser.
+- `STRIPE_SECRET_KEY`: the secret key (`sk_…`), used only by the server (`server/donate.ts`) to create the payment session. Never commit it.
+
+Without them the button falls back to `VITE_DONATE_URL`. The amounts on offer and their limits live in `src/online/donation.ts`. The route limits how many sessions one address can open, using the same database as the gallery, so it needs `DATABASE_URL` too.
+
 ## Languages
 
 The game comes in Portuguese and English, and opens in the right language on its own:

@@ -21,6 +21,7 @@
     "@clerk/clerk-js": "6.50.6",
     "@fontsource-variable/recursive": "^5.3.1",
     "@fontsource/bagel-fat-one": "^5.3.1",
+    "@stripe/stripe-js": "10.5.1",
     "@vercel/analytics": "2.0.1",
     "@vercel/functions": "4.0.5",
     "pg": "8.23.1",

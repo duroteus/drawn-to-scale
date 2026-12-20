@@ -5,15 +5,17 @@ import { groupGallery } from '../src/online/stats.ts'
 import type { SolutionRow } from '../src/online/stats.ts'
 import { profileOf, whoIs } from './auth.ts'
 import { db } from './db.ts'
+import { donate, donationStatus } from './donate.ts'
 
 /**
- * A API do jogo. Três rotas, todas por aqui (api/*.js só repassa pra `handle`):
+ * A API do jogo. Quatro rotas, todas por aqui (api/*.js só repassa pra `handle`):
  *
  * - POST /api/submit: recebe um desenho aprovado, roda o ensaio de novo e guarda a
  *   melhor solução de cada jogador em cada prancha;
  * - GET /api/level?id=…: a distribuição de custos da prancha e, pra quem já resolveu,
  *   a galeria com os desenhos dos outros;
- * - GET e PUT /api/save: o progresso de quem entrou.
+ * - GET e PUT /api/save: o progresso de quem entrou;
+ * - POST e GET /api/donate: o apoio pelo cartão (server/donate.ts).
  *
  * O custo e o resultado nunca vêm de fora: o servidor recebe só o desenho e calcula com
  * o mesmo motor do jogo. Como o ensaio é determinístico, não tem como inventar.
@@ -23,6 +25,8 @@ import { db } from './db.ts'
 const MAX_DESIGN = 50_000
 /** O maior progresso aceito (o banco também confere). */
 const MAX_SAVE = 300_000
+/** O pedido de apoio é só moeda, valor e idioma. */
+const MAX_DONATION = 500
 /** Quantos envios cada pessoa pode fazer por minuto. Jogando, ninguém chega perto. */
 const PER_MINUTE = 10
 /** Quantas soluções a galeria busca por prancha (depois de juntar as iguais, sobram menos). */
@@ -40,8 +44,14 @@ export async function handle(req: Request): Promise<Response> {
       if (req.method === 'PUT') return await writeSave(req)
       return json({ error: 'method' }, 405)
     }
+    if (path === '/api/donate') {
+      if (req.method === 'GET') return await donationStatus(req)
+      if (req.method === 'POST') return await donate(req, await bodyOf(req, MAX_DONATION))
+      return json({ error: 'method' }, 405)
+    }
     return json({ error: 'not-found' }, 404)
   } catch (err) {
+    if (err instanceof BodyError) return json({ error: err.code }, err.status)
     console.error(err)
     return json({ error: 'server' }, 500)
   }

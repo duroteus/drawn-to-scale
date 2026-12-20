@@ -352,6 +352,36 @@ export interface Messages {
     /** O outro jeito, pelo cartão: o que acontece ao clicar e o rótulo do botão. */
     card: string
     link: string
+    /** O mesmo convite quando o pagamento abre dentro do jogo, sem outra aba. */
+    cardHere: string
+  }
+
+  /** O diálogo do apoio pelo cartão: escolher o valor, pagar e o agradecimento. */
+  donate: {
+    title: string
+    lead: string
+    /** A chave de moeda. */
+    currency: string
+    currencies: Record<'brl' | 'usd', string>
+    /** O grupo de valores sugeridos. */
+    amounts: string
+    other: string
+    /** "De R$ 2 a R$ 1.000." */
+    range(min: string, max: string): string
+    next(amount: string): string
+    /** O título da etapa de pagamento: "Apoio de R$ 10". */
+    paying(amount: string): string
+    change: string
+    opening: string
+    doneTitle: string
+    done: string
+    checking: string
+    unpaid: string
+    retry: string
+    close: string
+    /** O link pra página de pagamento de fora, quando o formulário não abre. */
+    elsewhere: string
+    errors: Record<'off' | 'too-many' | 'blocked' | 'failed', string>
   }
 
   /** As boas-vindas do primeiro acesso: o que é o jogo e como se joga. */
