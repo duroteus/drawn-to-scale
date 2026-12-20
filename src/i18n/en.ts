@@ -757,20 +757,20 @@ const levels: Record<LevelId, LevelText> = {
     title: 'Photo lab',
     ask: "Develop everyone's photos for as little as possible.",
     story: [
-      'Revela is an online photo lab. People send a photo, the system develops it (fixes the color, crops, makes the sizes) and it shows up in the gallery of whoever sent it.',
-      'Developing is heavy work, and nobody watches a photo being developed: it can take a while, as long as every one gets done. The gallery, though, has to open fast.',
+      'Revela is an online photo lab. People send their photos, the system develops each one (fixes the color, crops, makes the sizes) and they show up in the gallery of whoever sent them.',
+      'Photos arrive in albums, 4 at a time. Developing is heavy work, and nobody watches a photo being developed: it can take a while, as long as every one gets done. The gallery, though, has to open fast.',
       'Here the machines come from a catalogue, with cores and memory. The spec sheet says how much each one can handle: do the math before you choose.',
     ],
-    scenario: 'Traffic climbs to 6 gallery visits and 1.5 photos sent per second.',
+    scenario: 'Traffic climbs to 6 gallery visits and 1.5 photos sent per second. The photos arrive in albums of 4, all at once.',
     phases: ['Weekday', 'Weekend'],
     hints: [
       'Add up the MB per second of each kind of request and divide by the speed of each part: the result is how many cores it needs.',
       'Developing: 1.5 photos per second, 4 MB each, is 6 MB per second. A worker handles 1 MB per second per core, so that is 6 worker cores.',
-      'Check the memory: each photo takes 600 MB while it is inside a machine. Four cores developing at once are already 2.4 GB.',
+      'Check the memory: each photo takes 600 MB while it is inside a machine, and an album is 4 at once. That is 2.4 GB in the server when the album arrives, and again in the database when the 4 are done together.',
     ],
     lesson: {
       title: 'Sizing by the numbers',
-      body: 'Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory.',
+      body: 'Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory. And speed has a price: more server cores open the gallery faster, but here, where cost weighs more, they rarely pay for themselves.',
     },
   },
   embarque: {

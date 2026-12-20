@@ -784,20 +784,20 @@ const levels: Record<LevelId, LevelText> = {
     title: 'Laboratório de fotos',
     ask: 'Revelar as fotos de todo mundo gastando o mínimo.',
     story: [
-      'A Revela é um laboratório de fotos online. A pessoa manda a foto, o sistema revela (corrige a cor, recorta, gera os tamanhos) e ela aparece na galeria de quem mandou.',
-      'Revelar é trabalho pesado, e ninguém fica olhando a foto ser revelada: pode demorar um pouco, desde que todas fiquem prontas. Já a galeria tem que abrir rápido.',
+      'A Revela é um laboratório de fotos online. A pessoa manda as fotos, o sistema revela cada uma (corrige a cor, recorta, gera os tamanhos) e elas aparecem na galeria de quem mandou.',
+      'As fotos chegam em álbuns, 4 de uma vez. Revelar é trabalho pesado, e ninguém fica olhando a foto ser revelada: pode demorar um pouco, desde que todas fiquem prontas. Já a galeria tem que abrir rápido.',
       'Aqui as máquinas saem de um catálogo, com núcleos e memória. A ficha técnica diz quanto cada uma dá conta: faça a conta antes de escolher.',
     ],
-    scenario: 'O movimento sobe até 6 visitas à galeria e 1,5 foto enviada por segundo.',
+    scenario: 'O movimento sobe até 6 visitas à galeria e 1,5 foto enviada por segundo. As fotos chegam em álbuns de 4, todas de uma vez.',
     phases: ['Dia de semana', 'Fim de semana'],
     hints: [
       'Some os MB por segundo de cada tipo de pedido e divida pela velocidade de cada peça: o resultado é quantos núcleos ela precisa.',
       'Revelar: 1,5 foto por segundo, de 4 MB cada, são 6 MB por segundo. Um worker dá conta de 1 MB por segundo por núcleo, então são 6 núcleos de worker.',
-      'Confira a memória: cada foto ocupa 600 MB enquanto está dentro de uma máquina. Quatro núcleos revelando ao mesmo tempo já são 2,4 GB.',
+      'Confira a memória: cada foto ocupa 600 MB enquanto está dentro de uma máquina, e um álbum são 4 de uma vez. São 2,4 GB no servidor quando o álbum chega, e de novo no banco quando as 4 ficam prontas juntas.',
     ],
     lesson: {
       title: 'Dimensionar pela conta',
-      body: 'Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória.',
+      body: 'Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória. E velocidade tem preço: núcleo a mais no servidor abre a galeria mais rápido, mas aqui, onde o custo pesa mais, quase nunca paga o que custa.',
     },
   },
   embarque: {

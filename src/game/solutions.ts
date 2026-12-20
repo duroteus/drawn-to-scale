@@ -122,12 +122,15 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   'dia-das-maes': (d) => capstone(d, {}),
   laboratorio: (d) => {
     // A conta: revelar pede 6 núcleos de worker (C4 + C2), o servidor e o banco, 2 cada.
+    // E a memória: um álbum são 4 fotos de 600 MB de uma vez, 2,4 GB. Por isso o servidor
+    // e o banco são da família geral (4 GB): na de computação, com 2 GB, o álbum não cabe.
+    // Dá pra fazer melhor: um cache tira as visitas do banco e deixa a galeria mais rápida.
     const server = d.add('server', 480, 300)
     const db = d.add('db', 920, 300)
     const queue = d.add('queue', 700, 480)
     const w1 = d.add('worker', 920, 460)
     const w2 = d.add('worker', 700, 60)
-    d.machine(server, 'C2').machine(db, 'C2').machine(w1, 'C4').machine(w2, 'C2')
+    d.machine(server, 'G2').machine(db, 'G2').machine(w1, 'C4').machine(w2, 'C2')
     d.wire(USERS, server).wire(server, db).wire(server, queue)
     d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db)
   },

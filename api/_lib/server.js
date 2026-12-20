@@ -730,7 +730,7 @@ var ADVANCED = [{
 	kind: "advanced",
 	id: "laboratorio",
 	number: 1,
-	seed: 211,
+	seed: 225,
 	duration: 24,
 	drain: 12,
 	traffic: { [USERS$1]: [{
@@ -748,7 +748,8 @@ var ADVANCED = [{
 			[6, .5],
 			[10, 1.5],
 			[24, 1.5]
-		]
+		],
+		burst: 4
 	}] },
 	events: [],
 	phases: [{
@@ -771,7 +772,7 @@ var ADVANCED = [{
 		},
 		{
 			type: "p95",
-			max: 2e3,
+			max: 3e3,
 			kinds: ["read"]
 		},
 		{
@@ -2636,7 +2637,7 @@ var SOLUTIONS = {
 		const queue = d.add("queue", 700, 480);
 		const w1 = d.add("worker", 920, 460);
 		const w2 = d.add("worker", 700, 60);
-		d.machine(server, "C2").machine(db, "C2").machine(w1, "C4").machine(w2, "C2");
+		d.machine(server, "G2").machine(db, "G2").machine(w1, "C4").machine(w2, "C2");
 		d.wire(USERS, server).wire(server, db).wire(server, queue);
 		d.wire(queue, w1).wire(queue, w2).wire(w1, db).wire(w2, db);
 	},

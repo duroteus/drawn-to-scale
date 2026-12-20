@@ -518,16 +518,19 @@ export const ADVANCED: AdvancedLevel[] = [
   {
     // Laboratório de fotos: revelar é tarefa pesada (fila e workers), a galeria é leitura
     // leve. O custo pesa mais que o tempo: ninguém fica olhando a foto ser revelada.
+    // As fotos chegam em álbuns de 4. O álbum inteiro ocupa memória de uma vez (no servidor
+    // que recebe, e no banco quando as 4 ficam prontas juntas), e enquanto ele passa as
+    // visitas à galeria esperam a vez: é o que faz o tempo mudar de um desenho pro outro.
     kind: 'advanced',
     id: 'laboratorio',
     number: 1,
-    seed: 211,
+    seed: 225,
     duration: 24,
     drain: 12,
     traffic: {
       [USERS]: [
         { kind: 'read', rate: [[0, 3], [6, 3], [10, 6], [24, 6]] },
-        { kind: 'job', rate: [[0, 0.5], [6, 0.5], [10, 1.5], [24, 1.5]] },
+        { kind: 'job', rate: [[0, 0.5], [6, 0.5], [10, 1.5], [24, 1.5]], burst: 4 },
       ],
     },
     events: [],
@@ -538,7 +541,8 @@ export const ADVANCED: AdvancedLevel[] = [
     requirements: [
       { type: 'success', min: 0.99 },
       { type: 'jobs', min: 0.95 },
-      { type: 'p95', max: 2000, kinds: ['read'] },
+      // Sem cache, a visita espera no banco atrás de um álbum sendo gravado: uns 2,5 s.
+      { type: 'p95', max: 3000, kinds: ['read'] },
       { type: 'budget', max: 1000 },
     ],
     inventory: { lb: 1, server: 3, cache: 1, db: 1, queue: 1, worker: 3 },

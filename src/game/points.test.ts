@@ -107,6 +107,91 @@ describe('as pranchas do modo avançado', () => {
 })
 
 /**
+ * A promessa do Laboratório de fotos: a conta das dicas (núcleos e memória, com o álbum
+ * de 4 fotos chegando de uma vez) é o mínimo que passa. O cache é a melhoria que rende,
+ * e núcleo a mais no servidor deixa a galeria mais rápida mas não paga o que custa,
+ * porque lá o custo pesa mais.
+ */
+describe('laboratório de fotos: a conta é o mínimo, e velocidade não paga o que custa', () => {
+  const level = ADVANCED.find((l) => l.id === 'laboratorio')!
+
+  /** Um servidor, o banco, a fila e os workers; com cache ou sem. */
+  function shape(server: MachineId, cache: boolean, database: MachineId, workers: MachineId[]) {
+    const d = new Draft(level)
+    const s = d.add('server', 480, 300)
+    const db = d.add('db', 920, 300)
+    const queue = d.add('queue', 700, 480)
+    if (server !== 'G1') d.machine(s, server)
+    if (database !== 'G1') d.machine(db, database)
+    d.wire('client-1', s).wire(s, db).wire(s, queue)
+    if (cache) d.wire(s, d.add('cache', 700, 40))
+    workers.forEach((machine, i) => {
+      const w = d.add('worker', 920, 460 + i * 60)
+      if (machine !== 'G1') d.machine(w, machine)
+      d.wire(queue, w).wire(w, db)
+    })
+    const { verdict } = runTest(d.design, level)
+    const points = pointsOf(level, verdict)
+    const failed = verdict.checks.filter((c) => !c.pass).map((c) => c.req.type)
+    return { passed: verdict.passed, failed, cost: verdict.cost, points: points?.total ?? 0, time: points?.time.value ?? 0, causes: verdict.causes }
+  }
+
+  const reference = shape('G2', false, 'G2', ['C4', 'C2'])
+  const cached = shape('G2', true, 'C2', ['C4', 'C2'])
+  const faster = shape('C4', true, 'C2', ['C4', 'C2'])
+  const fastest = shape('C8', true, 'C2', ['C4', 'C2'])
+
+  it('a referência é a conta das dicas, e é a mesma dos testes das pranchas', () => {
+    const { verdict } = runTest(solve(level), level)
+    expect(verdict.passed).toBe(true)
+    expect(verdict.cost).toBe(reference.cost)
+    expect(pointsOf(level, verdict)?.total).toBe(reference.points)
+  })
+
+  it('as fotos chegam em álbuns de 4', () => {
+    const jobs = level.traffic['client-1'].find((s) => s.kind === 'job')
+    expect(jobs?.burst).toBe(4)
+  })
+
+  it('menos de 6 núcleos de worker não dá conta de revelar', () => {
+    for (const workers of [['C4'], ['C4', 'G1'], ['C2', 'C2', 'G1']] as MachineId[][]) {
+      expect(shape('G2', true, 'C2', workers).failed).toEqual(['jobs'])
+    }
+  })
+
+  it('servidor com 2 GB não segura um álbum inteiro', () => {
+    for (const server of ['C2', 'G1'] as MachineId[]) {
+      const small = shape(server, false, 'G2', ['C4', 'C2'])
+      expect(small.passed).toBe(false)
+      expect(small.causes[0].reason).toBe('memory')
+    }
+  })
+
+  it('sem cache, banco com 2 GB recusa as visitas enquanto grava um álbum', () => {
+    const small = shape('G2', false, 'C2', ['C4', 'C2'])
+    expect(small.failed).toEqual(['success'])
+    expect(small.causes[0].reason).toBe('memory')
+  })
+
+  it('o cache deixa a galeria mais rápida e rende na nota', () => {
+    expect(cached.passed).toBe(true)
+    expect(cached.time).toBeLessThan(reference.time - 500)
+    expect(cached.points).toBeGreaterThan(reference.points + 5)
+  })
+
+  it('o tempo muda com o servidor: mais núcleos, galeria mais rápida', () => {
+    expect(faster.time).toBeLessThan(cached.time - 200)
+    expect(fastest.time).toBeLessThan(faster.time - 200)
+  })
+
+  it('mas aqui o custo pesa mais: núcleo a mais no servidor baixa a nota', () => {
+    expect(faster.passed && fastest.passed).toBe(true)
+    expect(faster.points).toBeLessThan(cached.points)
+    expect(fastest.points).toBeLessThan(faster.points - 5)
+  })
+})
+
+/**
  * A promessa do Portão de embarque: lá o tempo pesa mais, então economizar como no
  * laboratório passa mas tira nota baixa, e pagar por núcleos rende até a rajada caber
  * inteira. Se um rebalanceio quebrar isso, a prancha deixa de ensinar o que diz.
