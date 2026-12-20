@@ -195,4 +195,6 @@ Sheet texts quote the parts' numbers straight from `SPECS`, so they never drift 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is free software under the [GNU AGPL v3](LICENSE): you can use, study, change and share it, as long as a changed version stays open under the same license, including when it only runs on a server.
+
+The name "Drawn to Scale", the illustrations and the texts of the sheets are not covered by that license: all rights reserved. See [NOTICE.md](NOTICE.md).

@@ -195,4 +195,6 @@ Os textos das pranchas citam os números das peças direto de `SPECS`, pra não 
 
 ## Licença
 
-MIT. Veja [LICENSE](LICENSE).
+O código é software livre, sob a [GNU AGPL v3](LICENSE): você pode usar, estudar, modificar e compartilhar, desde que a versão modificada continue aberta sob a mesma licença, inclusive quando só roda num servidor.
+
+O nome "Drawn to Scale", as ilustrações e os textos das pranchas não entram nessa licença: todos os direitos reservados. Veja [NOTICE.md](NOTICE.md#em-português).
