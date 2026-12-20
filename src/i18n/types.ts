@@ -70,7 +70,12 @@ export interface LevelText {
   /** O rótulo de cada fase do roteiro, na mesma ordem de `level.phases`. */
   phases: string[]
   hints: string[]
-  lesson: { title: string; body: string }
+  lesson: {
+    title: string
+    body: string
+    /** Pra quem passou sem balanceador, só com máquina maior: o que a lição não disse. */
+    vertical?: string
+  }
 }
 
 /** Um aviso da linha de voz enquanto o jogador desenha. O estado guarda isto, não a frase pronta. */
@@ -203,6 +208,9 @@ export interface Messages {
     redoHint: string
     reset: string
     resetHint: string
+    /** A chave que esconde os nomes embaixo das peças. */
+    drawingOnly: string
+    drawingOnlyHint: string
     wire(from: string, to: string): string
     cut(from: string, to: string): string
     /** A instrução da folha vazia, em duas linhas. */

@@ -521,6 +521,8 @@ const levels: Record<LevelId, LevelText> = {
     lesson: {
       title: 'Stateless servers',
       body: "The classic answer starts like this: a load balancer, a few identical servers and a database. Since servers don't keep anything, any of them can handle any redirect, and growing is just adding one more. Notice the ratio from the math: 10 reads for every write. The next questions dig into that.",
+      vertical:
+        "You passed with a single, bigger machine. It holds here, but it has a ceiling: if traffic doubles there's no bigger size to move to, and if it goes down, the whole service goes down. In the interview, say so before they ask.",
     },
   },
   'encurtador-2': {
@@ -723,6 +725,8 @@ export const en: Messages = {
     redoHint: 'Redo (Ctrl+Shift+Z)',
     reset: 'Start over',
     resetHint: "Go back to this sheet's original drawing",
+    drawingOnly: 'Drawing only',
+    drawingOnlyHint: 'Hide the names under the parts. They show up when you hover over or pick a part.',
     wire: (from, to) => `Connection from ${from} to ${to}`,
     cut: (from, to) => `Disconnect ${from} from ${to}`,
     empty: ['Drag parts from the list below onto the sheet.', 'Then connect them by pulling from the dot next to a part.'],

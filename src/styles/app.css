@@ -982,6 +982,56 @@
     -1px -1px 0 var(--paper);
 }
 
+/* "Só desenho": sem nome nem preço embaixo das peças. A etiqueta aparece em cima, ao passar
+   o mouse, no foco do teclado ou com a peça escolhida. No ensaio, a régua de vagas continua. */
+.token__tip {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 50%;
+  z-index: 6;
+  display: none;
+  gap: 1px;
+  justify-items: center;
+  padding: 4px 9px 5px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--paper-hi);
+  box-shadow: 0 2px 6px rgb(var(--shade) / 0.16);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.token__tip span {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.board.is-drawing-only .token__name,
+.board.is-drawing-only .token__meta--static {
+  visibility: hidden;
+}
+
+.board.is-drawing-only .token:hover .token__tip,
+.board.is-drawing-only .token:focus-visible .token__tip,
+.board.is-drawing-only .token.is-selected .token__tip {
+  display: grid;
+}
+
+.board.is-drawing-only .token.is-held .token__tip {
+  display: none;
+}
+
+/* A chave do "só desenho", ligada: preenchida, como um botão apertado. */
+.tool--toggle[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper-hi);
+}
+
 /* Convenção de desenho: o que já existia vai em traço mais leve que o que é novo. */
 .token.is-existing {
   --m-line: #4a4fa6;

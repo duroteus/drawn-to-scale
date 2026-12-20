@@ -74,6 +74,8 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
         <div className="lesson">
           <h3>{t.levels[level.id].lesson.title}</h3>
           <p>{t.levels[level.id].lesson.body}</p>
+          {/* Passou só crescendo a máquina: a lição fala de balanceador, então diz o que faltou. */}
+          {t.levels[level.id].lesson.vertical && !design.nodes.some((n) => n.kind === 'lb') && <p>{t.levels[level.id].lesson.vertical}</p>}
         </div>
       )}
 

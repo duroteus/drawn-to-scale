@@ -545,6 +545,8 @@ const levels: Record<LevelId, LevelText> = {
     lesson: {
       title: 'Servidores sem estado',
       body: 'A resposta clássica começa assim: balanceador, alguns servidores iguais e um banco. Como o servidor não guarda nada, qualquer um atende qualquer acesso, e crescer é só pôr mais um. Repare na proporção das contas: são 10 leituras pra cada gravação. As próximas perguntas vão explorar isso.',
+      vertical:
+        'Você passou com uma máquina só, maior. Aqui ela aguenta, mas tem teto: se o movimento dobrar, não existe tamanho acima pra trocar, e se ela cair, cai o serviço inteiro. Na entrevista, diga isso antes que perguntem.',
     },
   },
   'encurtador-2': {
@@ -754,6 +756,8 @@ export const pt: Messages = {
     redoHint: 'Refazer (Ctrl+Shift+Z)',
     reset: 'Recomeçar',
     resetHint: 'Voltar ao desenho original desta prancha',
+    drawingOnly: 'Só desenho',
+    drawingOnlyHint: 'Esconder os nomes embaixo das peças. Eles aparecem ao passar o mouse ou escolher a peça.',
     wire: (from, to) => `Ligação de ${from} pra ${to}`,
     cut: (from, to) => `Desligar ${from} de ${to}`,
     empty: ['Arraste as peças da lista aqui embaixo pra folha.', 'Depois ligue uma na outra, puxando da bolinha ao lado dela.'],

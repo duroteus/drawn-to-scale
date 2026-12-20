@@ -181,11 +181,19 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
       {live ? (
         <Status node={node} live={live} />
       ) : (
-        <span className="token__meta">
+        <span className="token__meta token__meta--static">
           {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
           {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
         </span>
       )}
+      {/* No "só desenho", o nome e o preço saem de baixo da peça e aparecem aqui, numa etiqueta. */}
+      <span className="token__tip" aria-hidden="true">
+        <strong>{t.pieceName(node)}</strong>
+        <span>
+          {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
+          {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
+        </span>
+      </span>
       {editing && (
         <>
           {/* As bolinhas de ligar ficam encostadas na silhueta de cada miniatura. */}

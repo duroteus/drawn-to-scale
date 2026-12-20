@@ -35,3 +35,29 @@ export function closeWelcome(): void {
     // Sem armazenamento, sem problema.
   }
 }
+
+const DRAWING_ONLY = 'drawn-drawing-only'
+
+/**
+ * "Só desenho": a folha sem os nomes embaixo das peças, como uma prancha limpa. O nome,
+ * o custo e o tamanho aparecem ao passar o mouse, no foco do teclado ou ao escolher a
+ * peça. Fica lembrado neste navegador; o padrão é com os nomes.
+ */
+export const drawingOnly = createStore(readFlag(DRAWING_ONLY))
+
+export function setDrawingOnly(on: boolean): void {
+  drawingOnly.set(on)
+  try {
+    localStorage.setItem(DRAWING_ONLY, on ? '1' : '0')
+  } catch {
+    // Sem armazenamento: vale só nesta visita.
+  }
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}

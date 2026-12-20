@@ -7,6 +7,7 @@ import { homeOf } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
 import { connect, designOf, disconnect, game, levelOf, redo, resetSheet, say, select, setNarrow, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
+import { drawingOnly, setDrawingOnly } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
 import type { Fit } from './boardView.ts'
 import { Icon } from './Symbol.tsx'
@@ -57,6 +58,7 @@ function useFit(): [RefObject<HTMLDivElement | null>, Fit] {
 function Tools() {
   const canUndo = useStore(game, (s) => s.past.length > 0)
   const canRedo = useStore(game, (s) => s.future.length > 0)
+  const onlyDrawing = useStore(drawingOnly, (v) => v)
   const t = useT()
   return (
     <div className="board__tools" role="toolbar" aria-label={t.board.tools}>
@@ -71,6 +73,16 @@ function Tools() {
       <button type="button" className="tool tool--text pressable" onClick={resetSheet} title={t.board.resetHint}>
         <Icon name="reset" />
         {t.board.reset}
+      </button>
+      <button
+        type="button"
+        className="tool tool--text tool--toggle pressable"
+        aria-pressed={onlyDrawing}
+        onClick={() => setDrawingOnly(!onlyDrawing)}
+        title={t.board.drawingOnlyHint}
+      >
+        <Icon name="label" />
+        {t.board.drawingOnly}
       </button>
     </div>
   )
@@ -94,6 +106,7 @@ export function Board() {
   // Depois disso, o que o jogador acrescenta aparece na hora.
   const [settled, setSettled] = useState<string | null>(null)
   const fresh = settled !== levelId
+  const onlyDrawing = useStore(drawingOnly, (v) => v)
   useEffect(() => {
     const t = setTimeout(() => setSettled(levelId), 1100)
     return () => clearTimeout(t)
@@ -190,7 +203,7 @@ export function Board() {
   const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (pull.ok ? ' is-ok' : ' is-bad') : ''
 
   return (
-    <section className={`board${editing ? '' : ' is-playing'}${fresh ? ' is-fresh' : ''}`} aria-label={t.board.region}>
+    <section className={`board${editing ? '' : ' is-playing'}${fresh ? ' is-fresh' : ''}${onlyDrawing ? ' is-drawing-only' : ''}`} aria-label={t.board.region}>
       {/* A folha só rola quando chega no tamanho mínimo legível e ainda assim não cabe. */}
       <div className={`board__view${fit.scroll ? ' is-scrollable' : ''}`} ref={ref} onPointerDown={startPan}>
         <div className="board__stage" style={{ width: fit.w, height: fit.h }}>

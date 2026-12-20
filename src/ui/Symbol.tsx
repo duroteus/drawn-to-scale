@@ -50,6 +50,7 @@ const ICONS = {
       <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
     </>
   ),
+  label: <path d="M3.5 7.5v9h11l5-4.5-5-4.5zM7.5 12h4" />,
   list: <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
 } satisfies Record<string, ReactNode>
 
