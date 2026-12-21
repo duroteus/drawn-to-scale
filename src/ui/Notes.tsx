@@ -7,7 +7,7 @@ import { ADVANCED, CASES, LEVELS } from '../game/levels.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
 import { designOf, game, levelOf, resultIsCurrent } from '../state/game.ts'
-import { narrowScreen } from '../state/narrow.ts'
+import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { Brief } from './Brief.tsx'
 import { KindDetail, PieceDetail } from './Detail.tsx'
@@ -192,9 +192,9 @@ export function Notes() {
     const chosen = s.selection
     return chosen?.type === 'piece' ? designOf(s).nodes.find((node) => node.id === chosen.id) : null
   })
-  // No celular, os detalhes da peça abrem no painel da base da tela (PieceSheet), e a
+  // Fora do computador, os detalhes da peça abrem por cima da tela (PieceSheet), e a
   // coluna de notas continua com o pedido, o diário ou o laudo.
-  const narrow = useStore(narrowScreen, (v) => v)
+  const narrow = useStore(screenSize, (v) => v !== 'wide')
   const peeked = useStore(game, (s) => s.peek)
   const current = useStore(game, resultIsCurrent)
   const revealed = useStore(game, (s) => s.revealed)

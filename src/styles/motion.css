@@ -355,3 +355,21 @@
     animation: none;
   }
 }
+
+/* A janela da peça, no tablet: aparece no lugar, sem viajar pela tela. */
+.piece-dialog[open] {
+  animation: dialog-in var(--dur-switch, 200ms) var(--ease-out);
+}
+
+@keyframes dialog-in {
+  from {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piece-dialog[open] {
+    animation: none;
+  }
+}

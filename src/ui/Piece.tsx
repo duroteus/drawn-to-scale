@@ -10,6 +10,7 @@ import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
 import { reachOf } from './geometry.ts'
+import { detailFor } from '../state/narrow.ts'
 
 interface Live {
   busy: number
@@ -145,7 +146,11 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
     if (e.button !== 0) return
     e.stopPropagation()
     select({ type: 'piece', id: node.id })
-    if (!editing) return
+    // No ensaio não dá pra arrastar: o toque já é pra ver os números da peça.
+    if (!editing) {
+      detailFor.set(node.id)
+      return
+    }
     e.currentTarget.setPointerCapture(e.pointerId)
     drag.current = { px: e.clientX, py: e.clientY, x: node.x, y: node.y, moved: false }
   }
@@ -163,6 +168,8 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
   }
 
   function onPointerUp() {
+    // Um toque, sem arrastar: fora do computador, abre os detalhes da peça (PieceSheet).
+    if (drag.current && !drag.current.moved) detailFor.set(node.id)
     if (drag.current?.moved) {
       dragEnd()
       setHeld(false)
@@ -184,6 +191,7 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       select({ type: 'piece', id: node.id })
+      detailFor.set(node.id)
     } else if (editing && step[e.key]) {
       e.preventDefault()
       e.stopPropagation()
