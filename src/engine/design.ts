@@ -111,16 +111,70 @@ export function canAdd(design: Design, level: Level, kind: PieceKind): boolean {
   return addedCount(design, kind) < (level.inventory[kind] ?? 0)
 }
 
-/** Acha um lugar livre perto de (x, y) pra uma peça nova, sem cobrir outra. */
+/** A altura em que os fios chegam numa peça, a partir do topo dela: o meio da miniatura. */
+const WIRE_Y = 34
+
+/** A reta de (x0, y0) a (x1, y1) passa por dentro da caixa? (Recorte de Liang-Barsky.) */
+function crossesBox(x0: number, y0: number, x1: number, y1: number, box: { left: number; top: number; right: number; bottom: number }): boolean {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  let from = 0
+  let to = 1
+  for (const [p, q] of [[-dx, x0 - box.left], [dx, box.right - x0], [-dy, y0 - box.top], [dy, box.bottom - y0]]) {
+    if (p === 0) {
+      if (q < 0) return false
+      continue
+    }
+    const t = q / p
+    if (p < 0) from = Math.max(from, t)
+    else to = Math.min(to, t)
+    if (from > to) return false
+  }
+  return true
+}
+
+/**
+ * Uma peça posta em (px, py) ficaria em cima de um fio? O fio é tratado como uma reta entre
+ * os meios das duas miniaturas, o que é exato quando elas estão na mesma altura (o caso
+ * mais comum) e uma boa aproximação nos outros. A folga em cima e embaixo garante que o
+ * fio não passe rente à peça: peça em cima de fio parece ligada nele, e não está.
+ */
+function onWire(design: Design, px: number, py: number): boolean {
+  const box = { left: px + 4, right: px + PIECE.w - 4, top: py - 14, bottom: py + PIECE.h + 4 }
+  const at = new Map(design.nodes.map((n) => [n.id, n]))
+  return design.wires.some((w) => {
+    const a = at.get(w.from)
+    const b = at.get(w.to)
+    return a !== undefined && b !== undefined && crossesBox(a.x + PIECE.w / 2, a.y + WIRE_Y, b.x + PIECE.w / 2, b.y + WIRE_Y, box)
+  })
+}
+
+/**
+ * Acha um lugar livre perto de (x, y) pra uma peça nova: sem cobrir outra peça e sem
+ * ficar em cima de um fio. Se o único problema é um fio, a peça sobe ou desce o mínimo
+ * pra sair de cima dele.
+ */
 export function freeSpot(design: Design, x: number, y: number): { x: number; y: number } {
   const overlaps = (px: number, py: number) =>
     design.nodes.some((n) => Math.abs(n.x - px) < PIECE.w + 4 && Math.abs(n.y - py) < PIECE.h + 4)
+  const busy = (px: number, py: number) => overlaps(px, py) || onWire(design, px, py)
   const start = clampToSheet(x, y)
-  if (!overlaps(start.x, start.y)) return start
-  for (let ring = 1; ring < 12; ring++) {
-    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const p = clampToSheet(x + dx * ring * (PIECE.w + 24) * 0.5, y + dy * ring * (PIECE.h + 20))
-      if (!overlaps(p.x, p.y)) return p
+  if (!busy(start.x, start.y)) return start
+  if (!overlaps(start.x, start.y)) {
+    for (let step = 1; step <= 8; step++) {
+      for (const dir of [1, -1]) {
+        const p = clampToSheet(start.x, start.y + dir * step * SHEET.grid)
+        if (p.y !== start.y && !busy(p.x, p.y)) return p
+      }
+    }
+  }
+  // Primeiro um lugar sem peça e sem fio; não havendo, um sem peça (a folha está cheia de fios).
+  for (const taken of [busy, overlaps]) {
+    for (let ring = 1; ring < 12; ring++) {
+      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const p = clampToSheet(x + dx * ring * (PIECE.w + 24) * 0.5, y + dy * ring * (PIECE.h + 20))
+        if (!taken(p.x, p.y)) return p
+      }
     }
   }
   return start

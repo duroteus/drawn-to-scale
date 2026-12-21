@@ -1079,9 +1079,21 @@
   cursor: pointer;
 }
 
-.wire__hit:focus-visible {
+/* O contorno de foco do navegador num traço de SVG é a caixa em volta dele inteiro: num fio
+   comprido, um retângulo enorme. Aqui o foco aparece no próprio desenho. O clique do mouse
+   não precisa dele (o fio selecionado já engrossa); o foco do teclado ganha um halo ao
+   longo do fio e, no botão de cortar, um anel mais grosso. */
+.wire__hit:focus,
+.wire__cut:focus {
   outline: none;
+}
+
+.wire__hit:focus-visible {
   stroke: var(--rule-soft);
+}
+
+.wire__cut:focus-visible circle:not(.wire__cut-hit) {
+  stroke-width: 2.8;
 }
 
 .wire__hit:hover + .wire__line {
