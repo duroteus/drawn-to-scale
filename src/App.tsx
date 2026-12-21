@@ -11,6 +11,7 @@ import { Intro } from './ui/Intro.tsx'
 import { Datasheet } from './ui/Machines.tsx'
 import { SolutionsDialog } from './ui/Online.tsx'
 import { ProfileDialog } from './ui/Profile.tsx'
+import { PieceSheet } from './ui/PieceSheet.tsx'
 import { WelcomeDialog } from './ui/Welcome.tsx'
 import { SheetIndex, TitleBlock } from './ui/TitleBlock.tsx'
 
@@ -89,6 +90,7 @@ export default function App() {
           </div>
         </main>
       </div>
+      <PieceSheet />
       <SheetIndex />
       <SolutionsDialog />
       <Datasheet />

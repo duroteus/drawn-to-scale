@@ -337,3 +337,21 @@
     transform: none !important;
   }
 }
+
+/* O painel da peça sobe da base da tela. */
+.piece-sheet {
+  animation: sheet-up var(--dur-switch, 200ms) var(--ease-out) backwards;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piece-sheet {
+    animation: none;
+  }
+}

@@ -283,6 +283,8 @@ export interface Messages {
   }
 
   detail: {
+    /** O botão que fecha o painel da peça, no celular. */
+    close: string
     /** "R$ 100 por mês cada. 2 disponíveis nesta prancha." */
     stock(cost: string, left: number): string
     made: string

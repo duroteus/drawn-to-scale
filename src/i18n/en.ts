@@ -1424,6 +1424,7 @@ export const en: Messages = {
   },
 
   detail: {
+    close: 'Close piece details',
     stock: (cost, left) => `${cost} a month each. ${left > 0 ? `${left} available on this sheet.` : 'None left on this sheet.'}`,
     made: 'Requests made',
     received: 'Received',

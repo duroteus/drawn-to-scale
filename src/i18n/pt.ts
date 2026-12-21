@@ -1461,6 +1461,7 @@ export const pt: Messages = {
   },
 
   detail: {
+    close: 'Fechar os detalhes da peça',
     stock: (cost, left) =>
       `${cost} por mês cada. ${left > 0 ? `${count(left, 'disponível', 'disponíveis')} nesta prancha.` : 'Não há mais nesta prancha.'}`,
     made: 'Pedidos feitos',

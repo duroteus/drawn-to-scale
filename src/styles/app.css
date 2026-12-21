@@ -4153,3 +4153,41 @@
 .score-line dt {
   color: var(--ink-2);
 }
+
+/* ───────────── celular: os detalhes da peça na base da tela ───────────── */
+
+/* Preso na base, onde o polegar alcança. Cobre a bancada, não a folha, e não escurece
+   nada: a folha continua de tocar. Só existe na coluna única (ver PieceSheet.tsx). */
+.piece-sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  max-height: min(58svh, 460px);
+  display: flex;
+  flex-direction: column;
+  border-top: 1.5px solid var(--ink);
+  border-radius: 10px 10px 0 0;
+  background: var(--paper-hi);
+  box-shadow: 0 -6px 22px rgb(var(--shade) / 0.18);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.piece-sheet__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px 18px;
+}
+
+/* O título da peça já é o cabeçalho do painel: o X fica na mesma linha, à direita. */
+.piece-sheet__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+}
+
+.piece-sheet .detail__title {
+  padding-right: 44px;
+}
