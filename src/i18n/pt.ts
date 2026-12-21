@@ -1684,6 +1684,25 @@ export const pt: Messages = {
           : `O ouro pede ${goal}. Dá pra chegar perto?`,
   },
 
+  share: {
+    button: 'Compartilhar',
+    hint: 'Compartilhar o jogo',
+    title: 'Compartilhar',
+    copy: 'Copiar link',
+    copied: 'Copiado!',
+    linkedinNote: 'No LinkedIn, a frase vai copiada: é só colar no post.',
+    pasteOnLinkedin: 'Frase copiada: cole no post do LinkedIn.',
+    game: 'Drawn to Scale: um jogo de projeto de sistemas no navegador. Você monta a arquitetura com peças e vê os pedidos passando por ela.',
+    result: ({ sheet, medal, success, cost, points }) => {
+      const won = { gold: 'a medalha de ouro', silver: 'a medalha de prata', bronze: 'a medalha de bronze' }
+      if (points) return `Fiz ${points} pontos na prancha "${sheet}" do Drawn to Scale, um jogo de projeto de sistemas. Dá pra fazer melhor?`
+      const how = `${success} dos pedidos atendidos, custando ${cost} por mês`
+      return medal
+        ? `Ganhei ${won[medal]} na prancha "${sheet}" do Drawn to Scale, um jogo de projeto de sistemas: ${how}. Dá pra fazer melhor?`
+        : `Aprovei a prancha "${sheet}" do Drawn to Scale, um jogo de projeto de sistemas: ${how}. Dá pra fazer melhor?`
+    },
+  },
+
   support: {
     title: 'Apoie o projeto',
     lead: 'Curtiu? O jogo é aberto e de graça. Se quiser mandar um agrado pra quem fez, fique à vontade: um cafezinho, uns R$ 5, já faz o dia.',

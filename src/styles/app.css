@@ -2993,6 +2993,13 @@
   }
 }
 
+/* Celular estreito (360px): com Instalar e Compartilhar, o nome encolhe pra caber a fileira de ícones. */
+@media (max-width: 380px) {
+  .block__brand {
+    font-size: 12.5px;
+  }
+}
+
 /* Telas baixas (notebook pequeno): a bancada encolhe pra sobrar altura pro desenho. */
 @media (max-height: 740px) and (min-width: 901px) {
   .bench {
@@ -3251,6 +3258,34 @@
 .medal-line strong {
   font-size: 15px;
   font-weight: 750;
+}
+
+/* ───────────── compartilhar ───────────── */
+
+/* No laudo, logo depois da medalha: discreto, à direita, pra não competir com a lição. */
+.share-line {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+/* O cartão com os jeitos de compartilhar: o mesmo papel da dica, com botões. */
+.share__card {
+  max-width: min(320px, calc(100vw - 16px));
+}
+
+.share__ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.share__ways .btn {
+  padding-inline: 10px;
+}
+
+.share__ways .btn {
+  text-decoration: none;
 }
 
 /* ───────────── modo avançado: classificação e perfil ───────────── */

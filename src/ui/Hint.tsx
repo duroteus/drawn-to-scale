@@ -16,6 +16,8 @@ export function HintCard({
   anchor,
   order,
   onClose,
+  role = 'tooltip',
+  className = '',
   children,
 }: {
   id: string
@@ -23,6 +25,9 @@ export function HintCard({
   /** Os lados do trecho em que o cartão pode ficar, por ordem de preferência. */
   order?: readonly Place[]
   onClose: () => void
+  /** Uma dica é `tooltip`; um cartão com botões (o de compartilhar) é `dialog`. */
+  role?: 'tooltip' | 'dialog'
+  className?: string
   children: ReactNode
 }) {
   const card = useRef<HTMLDivElement | null>(null)
@@ -53,7 +58,7 @@ export function HintCard({
   })
 
   return createPortal(
-    <div ref={card} id={id} role="tooltip" className="hint">
+    <div ref={card} id={id} role={role} className={`hint ${className}`.trim()}>
       {children}
     </div>,
     document.body,

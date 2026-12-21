@@ -1645,6 +1645,24 @@ export const en: Messages = {
           : `Gold takes ${goal}. Can you get close?`,
   },
 
+  share: {
+    button: 'Share',
+    hint: 'Share the game',
+    title: 'Share',
+    copy: 'Copy link',
+    copied: 'Copied!',
+    linkedinNote: "LinkedIn doesn't take the text, so it's copied for you: just paste it into the post.",
+    pasteOnLinkedin: 'Text copied: paste it into your LinkedIn post.',
+    game: 'Drawn to Scale: a system design game in the browser. Build the architecture from pieces and watch the requests flow through it.',
+    result: ({ sheet, medal, success, cost, points }) => {
+      if (points) return `I scored ${points} points on "${sheet}" in Drawn to Scale, a system design game. Can you beat it?`
+      const how = `${success} of requests served for ${cost} a month`
+      return medal
+        ? `I got a ${medal} medal on "${sheet}" in Drawn to Scale, a system design game: ${how}. Can you beat it?`
+        : `I passed "${sheet}" in Drawn to Scale, a system design game: ${how}. Can you beat it?`
+    },
+  },
+
   support: {
     title: 'Support the project',
     lead: "Enjoying it? The game is open source and free. If you'd like to send something to whoever made it, feel free.",

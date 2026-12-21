@@ -1,0 +1,93 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { useT } from '../i18n/index.ts'
+import { SITE } from '../links.ts'
+import { HintCard } from './Hint.tsx'
+import { linkedinUrl, nativeShare, whatsappUrl, withLink } from './share.ts'
+import { Icon } from './Symbol.tsx'
+
+/**
+ * O botão de compartilhar: uma frase pronta e o link do jogo.
+ *
+ * No celular abre o menu do sistema, que já lista WhatsApp, LinkedIn e o resto. No
+ * computador abre um cartão com LinkedIn, WhatsApp e copiar. O LinkedIn não aceita o texto
+ * do post, então ao abri-lo a frase vai junto pra área de transferência e o cartão avisa.
+ *
+ * `compact` é só o ícone, como os outros do carimbo; sem ele, o botão tem nome.
+ */
+export function ShareButton({ text, compact = false }: { text: string; compact?: boolean }) {
+  const t = useT()
+  const button = useRef<HTMLButtonElement | null>(null)
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState<'link' | 'linkedin' | null>(null)
+  const id = useId()
+  const message = withLink(text, SITE)
+
+  // O cartão fecha com um toque fora dele (e fora do botão, que já alterna).
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => {
+      const card = document.getElementById(id)
+      if (!(e.target instanceof Node) || (!button.current?.contains(e.target) && !card?.contains(e.target))) setOpen(false)
+    }
+    window.addEventListener('pointerdown', away, true)
+    return () => window.removeEventListener('pointerdown', away, true)
+  }, [open, id])
+
+  useEffect(() => {
+    if (!open) setCopied(null)
+  }, [open])
+
+  const copy = (what: 'link' | 'linkedin') => {
+    void navigator.clipboard?.writeText(message).then(() => setCopied(what))
+  }
+
+  const press = () => {
+    if (nativeShare(navigator, matchMedia('(pointer: coarse)').matches)) {
+      // Cancelar o menu do sistema também cai no catch: não é erro.
+      navigator.share({ text, url: SITE }).catch(() => {})
+      return
+    }
+    setOpen((v) => !v)
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={compact ? 'social__link pressable' : 'btn btn--quiet share pressable'}
+        title={compact ? t.share.hint : undefined}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={press}
+      >
+        <Icon name="share" size={16} />
+        <span className={compact ? 'sr-only' : undefined}>{t.share.button}</span>
+      </button>
+      {open && (
+        <HintCard
+          id={id}
+          role="dialog"
+          className="share__card"
+          anchor={() => button.current?.getBoundingClientRect() ?? null}
+          order={compact ? ['below', 'left', 'above'] : ['above', 'below']}
+          onClose={() => setOpen(false)}
+        >
+          <strong>{t.share.title}</strong>
+          <div className="share__ways">
+            <a className="btn btn--quiet pressable" href={linkedinUrl(SITE)} target="_blank" rel="noreferrer" onClick={() => copy('linkedin')}>
+              LinkedIn
+            </a>
+            <a className="btn btn--quiet pressable" href={whatsappUrl(message)} target="_blank" rel="noreferrer">
+              WhatsApp
+            </a>
+            <button type="button" className="btn btn--quiet pressable" onClick={() => copy('link')}>
+              {copied === 'link' ? t.share.copied : t.share.copy}
+            </button>
+          </div>
+          <small aria-live="polite">{copied === 'linkedin' ? t.share.pasteOnLinkedin : t.share.linkedinNote}</small>
+        </HintCard>
+      )}
+    </>
+  )
+}

@@ -11,6 +11,7 @@ import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
 import { goldOf, medalOf } from '../game/medals.ts'
 import { successOf } from '../game/score.ts'
+import { ShareButton } from './Share.tsx'
 import { pointsOf } from '../game/points.ts'
 
 /**
@@ -105,6 +106,21 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       )}
       {/* A medalha do modo avançado sai da posição entre as soluções enviadas (só pra quem entrou). */}
       {outcome && points && <RankLine levelId={level.id} />}
+
+      {/* Aprovou: a frase pronta pra mostrar o resultado, com o link do jogo. */}
+      {outcome && verdict.passed && (
+        <div className="share-line">
+          <ShareButton
+            text={t.share.result({
+              sheet: t.levels[level.id].title,
+              medal,
+              success: t.format.rate(successOf(result)),
+              cost: t.format.money(verdict.cost),
+              points: points ? t.format.number(points.total) : null,
+            })}
+          />
+        </div>
+      )}
 
       {outcome && verdict.passed && (
         <div className="lesson">

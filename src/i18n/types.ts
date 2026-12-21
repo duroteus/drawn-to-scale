@@ -506,6 +506,28 @@ export interface Messages {
     note(medal: Medal, goal: string): string
   }
 
+  /** O botão de compartilhar: no carimbo (o jogo) e no laudo (o resultado). */
+  share: {
+    button: string
+    /** O nome do ícone no carimbo, ao passar o cursor. */
+    hint: string
+    /** O título do cartão com os jeitos de compartilhar. */
+    title: string
+    copy: string
+    copied: string
+    /** Embaixo dos botões: o LinkedIn não aceita o texto, então ele vai copiado. */
+    linkedinNote: string
+    /** Depois de abrir o LinkedIn: a frase já está copiada. */
+    pasteOnLinkedin: string
+    /** A frase pra divulgar o jogo (o link vai depois dela). */
+    game: string
+    /**
+     * A frase de um resultado aprovado, com os números já formatados. `points` só no modo
+     * avançado; `medal` só nas outras pranchas.
+     */
+    result(r: { sheet: string; medal: Medal | null; success: string; cost: string; points: string | null }): string
+  }
+
   /** O convite pra apoiar o projeto. */
   support: {
     title: string

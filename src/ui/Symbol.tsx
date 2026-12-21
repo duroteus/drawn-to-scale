@@ -62,6 +62,7 @@ const ICONS = {
     </>
   ),
   label: <path d="M3.5 7.5v9h11l5-4.5-5-4.5zM7.5 12h4" />,
+  share: <path d="M12 3.5v11M7.5 8L12 3.5 16.5 8M5 12.5v7h14v-7" />,
   install: <path d="M12 4v10.5M7.5 10l4.5 4.5 4.5-4.5M5 16.5V19.5h14v-3" />,
   list: <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
 } satisfies Record<string, ReactNode>

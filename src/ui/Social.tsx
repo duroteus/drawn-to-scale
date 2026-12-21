@@ -1,6 +1,7 @@
 import { useT } from '../i18n/index.ts'
 import { LINKEDIN, REPO } from '../links.ts'
 import { InstallButton } from './Install.tsx'
+import { ShareButton } from './Share.tsx'
 
 /** A marca do GitHub, na tinta da folha. */
 export function GitHubMark({ size = 15 }: { size?: number }) {
@@ -12,7 +13,7 @@ export function GitHubMark({ size = 15 }: { size?: number }) {
 }
 
 /**
- * Os dois endereços de fora, no carimbo da prancha (onde um projeto diz de quem é):
+ * Instalar e compartilhar o jogo, e os dois endereços de fora, no carimbo da prancha (onde um projeto diz de quem é):
  * o código do jogo e o perfil de quem fez. São as marcas dos dois sites, na tinta da folha.
  */
 export function Social() {
@@ -20,6 +21,7 @@ export function Social() {
   return (
     <div className="social">
       <InstallButton />
+      <ShareButton text={t.share.game} compact />
       <a className="social__link pressable" href={REPO} target="_blank" rel="noreferrer" title={t.block.github}>
         <GitHubMark size={15} />
         <span className="sr-only">{t.block.github}</span>
