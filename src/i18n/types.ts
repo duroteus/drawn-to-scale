@@ -1,3 +1,4 @@
+import type { TutorialStep } from '../state/tutorial.ts'
 import type { WireRefusal } from '../engine/design.ts'
 import type { Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
 import type { Balance, Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
@@ -241,6 +242,12 @@ export interface Messages {
     drawingOnlyHint: string
     wire(from: string, to: string): string
     cut(from: string, to: string): string
+    linkHint: string
+    choose: (name: string, count: number) => string
+    noTarget: (name: string) => string
+    cancelLink: string
+    keyboard: string
+    candidate: (name: string) => string
     /** A instrução da folha vazia, em duas linhas. */
     empty: [string, string]
   }
@@ -293,11 +300,6 @@ export interface Messages {
     lost: string
     answered: string
     longestLine: string
-    wires: string
-    sendsTo(name: string): string
-    receivesFrom(name: string): string
-    disconnect: string
-    connectTo(name: string): string
     fixed: string
     remove: string
     /** O título do seletor de tamanho. */
@@ -577,6 +579,21 @@ export interface Messages {
     /** O link pra página de pagamento de fora, quando o formulário não abre. */
     elsewhere: string
     errors: Record<'off' | 'too-many' | 'blocked' | 'failed', string>
+  }
+
+  guide: {
+    intro: string
+    how: string
+    start: string
+    skip: string
+    replay: string
+    practice: string
+    leave: string
+    finish: string
+    part: (n: number) => string
+    text: Record<TutorialStep, string>
+    removeInPanel: string
+    close: string
   }
 
   /** As boas-vindas do primeiro acesso: o que é o jogo e como se joga. */

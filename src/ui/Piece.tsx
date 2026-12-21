@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent, RefObject } from 'react'
 import { PIECE, SHEET } from '../engine/design.ts'
 import { balanceOf, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
-import { dragEnd, dragTo, game, levelOf, nudge, select } from '../state/game.ts'
+import { dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
@@ -98,6 +98,96 @@ function Status({ node, live, packets }: { node: PieceNode; live: Live; packets:
   }
 }
 
+/**
+ * A lixeira pousa no canto de baixo, à direita, da parte da prancha que está à vista (no
+ * celular a prancha pode estar cortada pela tela). Fica fora da grade que rola e muda de
+ * escala. Se o arrasto começa em cima desse canto, ela vai pro canto de cima, pra ninguém
+ * apagar uma peça sem querer.
+ */
+function positionTrash(trash: HTMLElement, startX: number, startY: number) {
+  const board = trash.parentElement!.getBoundingClientRect()
+  const right = Math.min(innerWidth, board.right) - 4
+  const top = Math.max(0, board.top) + 4
+  const bottom = Math.min(innerHeight, board.bottom) - 4
+  const near = startX > right - trash.offsetWidth - 24 && startY > bottom - trash.offsetHeight - 24
+  trash.style.right = `${board.right - right}px`
+  trash.style.top = near ? `${top - board.top}px` : 'auto'
+  trash.style.bottom = near ? 'auto' : `${board.bottom - bottom}px`
+  // No canto de cima, em tela estreita, ela encosta nos botões da folha: o CSS esconde eles.
+  trash.dataset.at = near ? 'top' : 'bottom'
+}
+
+/** A peça afunila e desce pra dentro da lixeira, que fecha a tampa em seguida. */
+const SWALLOW = 460
+const GULP = 300
+
+/**
+ * Soltou na lixeira: a peça some do desenho na hora (é o que vale pro jogo), e quem faz
+ * a cena é uma cópia dela, só de enfeite. A cópia afunila pela base e escorre pra boca da
+ * lixeira, como uma janela indo pro Dock; a lixeira fica aberta enquanto engole e fecha
+ * depois. Com movimento reduzido, nada disso: a peça só some.
+ *
+ * A cópia vai numa camada própria, por cima da lixeira (a folha fica embaixo dela), com
+ * o mesmo tamanho, lugar e escala da folha: assim a peça aparece igualzinha e no mesmo ponto.
+ */
+function swallow(token: HTMLElement, trash: HTMLElement, k: number) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || typeof token.animate !== 'function') return
+  const bin = trash.querySelector('.wastebasket')?.getBoundingClientRect()
+  const sheet = token.parentElement
+  const board = trash.parentElement
+  if (!bin || !sheet || !board) return
+  const box = token.getBoundingClientRect()
+  const page = sheet.getBoundingClientRect()
+  const frame = board.getBoundingClientRect()
+  // Do pé da peça até a boca da lixeira, nas unidades da folha: é pelo pé que ela entra.
+  const dx = (bin.left + bin.width / 2 - (box.left + box.width / 2)) / k
+  const dy = (bin.top + bin.height * 0.36 - box.bottom) / k
+  const opacity = Number(getComputedStyle(token).opacity) || 1
+
+  const layer = document.createElement('div')
+  layer.className = 'board__sheet board__swallow'
+  layer.setAttribute('aria-hidden', 'true')
+  layer.style.cssText = `left:${page.left - frame.left}px;top:${page.top - frame.top}px;width:${sheet.style.width};height:${sheet.style.height};transform:scale(${k});--scale:${k}`
+
+  const copy = token.cloneNode(true) as HTMLElement
+  // Só enfeite: sem nome pra quem procura a peça, sem foco, sem a animação de pousar.
+  for (const name of ['data-piece', 'role', 'tabindex', 'aria-label', 'aria-pressed']) copy.removeAttribute(name)
+  copy.classList.remove('is-over-trash', 'is-held', 'is-selected')
+  copy.style.animation = 'none'
+  layer.appendChild(copy)
+  board.appendChild(layer)
+
+  trash.classList.remove('is-closing')
+  trash.classList.add('is-eating')
+  // A peça encolhe em direção ao próprio pé, que fica preso na boca da lixeira.
+  copy.style.transformOrigin = '50% 100%'
+  const at = (sx: number, sy: number, sink = 0) => `translate(${dx}px, ${dy + sink}px) scale(${sx}, ${sy})`
+  const done = () => {
+    layer.remove()
+    trash.classList.replace('is-eating', 'is-closing')
+    setTimeout(() => trash.classList.remove('is-closing'), GULP)
+  }
+  copy
+    .animate(
+      [
+        { transform: 'translate(0px, 0px) scale(1, 1)', clipPath: 'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)', opacity, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' },
+        // Sobe até o pé encostar na boca da lixeira, já afunilando a base…
+        { transform: at(1, 1), clipPath: 'polygon(0% 0%, 100% 0%, 62% 100%, 38% 100%)', opacity: 1, offset: 0.34, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' },
+        // …e o corpo escorre pra dentro, cada vez mais estreito.
+        { transform: at(0.68, 0.7), clipPath: 'polygon(8% 0%, 92% 0%, 54% 100%, 46% 100%)', opacity: 1, offset: 0.7, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+        { transform: at(0.14, 0.04, 4), clipPath: 'polygon(30% 0%, 70% 0%, 52% 100%, 48% 100%)', opacity: 0.25 },
+      ],
+      { duration: SWALLOW, fill: 'forwards' },
+    )
+    .finished.then(done, done)
+}
+
+function overTrash(trash: HTMLElement | null, e: PointerEvent) {
+  if (!trash) return false
+  const box = trash.getBoundingClientRect()
+  return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
+}
+
 interface Props {
   node: PieceNode
   index: number
@@ -105,6 +195,8 @@ interface Props {
   /** Um fio está sendo arrastado por cima desta peça: pode ligar ou não? */
   drop: 'ok' | 'bad' | null
   candidate: boolean
+  linkFrom: string | null
+  trashRef: RefObject<HTMLDivElement | null>
   onWireStart: (id: string, e: PointerEvent) => void
 }
 
@@ -112,12 +204,13 @@ interface Props {
  * Uma peça na folha: a miniatura em pé, o nome embaixo. Pegar levanta a miniatura do
  * papel (a sombra cresce e clareia); soltar faz ela pousar com um quique curto.
  */
-export function Piece({ node, index, selected, drop, candidate, onWireStart }: Props) {
+export function Piece({ node, index, selected, drop, candidate, linkFrom, trashRef, onWireStart }: Props) {
   const editing = useStore(game, (s) => s.mode === 'edit')
   const live = useLive(index)
   const t = useT()
-  const drag = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null)
-  const [held, setHeld] = useState(false)
+  const drag = useRef<{ pointerId: number; px: number; py: number; x: number; y: number; moved: boolean } | null>(null)
+  const tap = useRef<'piece' | 'link' | null>(null)
+  const [held, setHeld] = useState<'move' | 'trash' | null>(null)
   const [settling, setSettling] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const packets = useStore(game, (s) => levelOf(s).packets)
@@ -127,6 +220,27 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
   const machine = packets && usesMachine(node.kind) ? machineOf(node) : null
 
   useEffect(() => () => clearTimeout(timer.current), [])
+
+  const moving = held !== null
+  useEffect(() => {
+    if (!moving) return
+    function cancel() {
+      if (!drag.current?.moved) return
+      drag.current = null
+      dragEnd('cancel')
+      setHeld(null)
+    }
+    function escape(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape') cancel()
+    }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('blur', cancel)
+      if (drag.current?.moved) dragEnd('cancel')
+    }
+  }, [moving])
 
   // Lotada: sem vaga e sem lugar na espera. No modo avançado, com a memória toda tomada.
   const full =
@@ -143,42 +257,57 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
   const balance = packets && node.kind === 'lb' ? t.balance.short[balanceOf(node)] : null
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return
+    if (e.button !== 0 || !e.isPrimary) return
     e.stopPropagation()
+    tap.current = linkFrom ? 'link' : 'piece'
+    if (linkFrom) return
     select({ type: 'piece', id: node.id })
-    // No ensaio não dá pra arrastar: o toque já é pra ver os números da peça.
-    if (!editing) {
-      detailFor.set(node.id)
-      return
-    }
+    if (!editing) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { px: e.clientX, py: e.clientY, x: node.x, y: node.y, moved: false }
+    drag.current = { pointerId: e.pointerId, px: e.clientX, py: e.clientY, x: node.x, y: node.y, moved: false }
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current
-    if (!d) return
+    if (!d || e.pointerId !== d.pointerId) return
+    const trash = node.fixed ? null : trashRef.current
     if (!d.moved) {
       // O dedo mexe uns pixels num toque: com ele, a folga antes de virar arrasto é maior.
       if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < (e.pointerType === 'touch' ? TAP : 4)) return
+      tap.current = null
       d.moved = true
-      setHeld(true)
+      detailFor.set(null)
+      if (trash) positionTrash(trash, d.px, d.py)
     }
+    setHeld(overTrash(trash, e) ? 'trash' : 'move')
     const { k } = boardView.fit
-    dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k)
+    // Peça que pode ir pra lixeira acompanha o cursor também fora da folha, até a margem do palco.
+    dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k, node.fixed ? undefined : boardView.room())
   }
 
-  function onPointerUp() {
-    // Um toque, sem arrastar: fora do computador, abre os detalhes da peça (PieceSheet).
-    if (drag.current && !drag.current.moved) detailFor.set(node.id)
-    if (drag.current?.moved) {
-      dragEnd()
-      setHeld(false)
-      setSettling(true)
-      clearTimeout(timer.current)
-      timer.current = setTimeout(() => setSettling(false), 320)
-    }
+  function onPointerUp(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current
+    if (!d || e.pointerId !== d.pointerId) return
     drag.current = null
+    if (!d.moved) return
+    const remove = !node.fixed && overTrash(trashRef.current, e)
+    setHeld(null)
+    // Apenas soltar de propósito sobre a lixeira apaga a peça.
+    const dropped = e.type === 'pointerup' && remove
+    if (dropped && trashRef.current) swallow(e.currentTarget, trashRef.current, boardView.fit.k)
+    dragEnd(e.type !== 'pointerup' ? 'cancel' : remove ? 'remove' : 'move')
+    if (remove) return
+    setSettling(true)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setSettling(false), 320)
+  }
+
+  // Abrir no clique evita que o mesmo toque que abre a janela acione um botão dentro dela.
+  function onClick() {
+    const action = tap.current
+    tap.current = null
+    if (action === 'link' && linkFrom) pickEndpoint(node.id)
+    if (action === 'piece') detailFor.set(node.id)
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -206,6 +335,7 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
   if (node.fixed) classes.push('is-existing')
   if (selected) classes.push('is-selected')
   if (held) classes.push('is-held')
+  if (held === 'trash') classes.push('is-over-trash')
   if (settling) classes.push('is-settling')
   if (candidate) classes.push('is-candidate')
   if (drop) classes.push(`is-drop-${drop}`)
@@ -222,10 +352,15 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
       tabIndex={0}
       aria-label={t.piece.describe(t.pieceName(node), down, size)}
       aria-pressed={selected}
+      aria-keyshortcuts={editing ? 'L' : undefined}
+      aria-description={editing ? (linkFrom && candidate ? t.board.candidate(linkFrom) : t.board.keyboard) : undefined}
+      onPointerDownCapture={() => { tap.current = null }}
       onPointerDown={onPointerDown}
+      onClick={onClick}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onLostPointerCapture={onPointerUp}
       onKeyDown={onKeyDown}
     >
       <span className="token__ring" aria-hidden="true" />
@@ -251,8 +386,8 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
       {editing && (
         <>
           {/* As bolinhas de ligar ficam encostadas na silhueta de cada miniatura. */}
-          <span className="token__port" style={{ left: port }} onPointerDown={(e) => onWireStart(node.id, e)} aria-hidden="true" />
-          <span className="token__port" style={{ right: port }} onPointerDown={(e) => onWireStart(node.id, e)} aria-hidden="true" />
+          <span className="token__port" style={{ left: port }} onPointerDown={(e) => onWireStart(node.id, e)} title={t.board.linkHint} aria-hidden="true" />
+          <span className="token__port" style={{ right: port }} onPointerDown={(e) => onWireStart(node.id, e)} title={t.board.linkHint} aria-hidden="true" />
         </>
       )}
     </div>

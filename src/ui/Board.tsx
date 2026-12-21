@@ -5,13 +5,13 @@ import type { PieceNode } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
-import { clearWireRefusal, connect, designOf, disconnect, game, levelOf, redo, resetSheet, select, setLayout, undo } from '../state/game.ts'
+import { clearWireRefusal, connect, designOf, disconnect, game, levelOf, pickEndpoint, redo, resetSheet, select, setLayout, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, setDrawingOnly } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
 import type { Fit } from './boardView.ts'
 import { Icon } from './Symbol.tsx'
-import { Model } from './art.tsx'
+import { Model, Wastebasket } from './art.tsx'
 import { looseWire, pieceAt, wireShape } from './geometry.ts'
 import type { Pt } from './geometry.ts'
 import { Markup } from './Markup.tsx'
@@ -88,6 +88,24 @@ function Tools() {
   )
 }
 
+/**
+ * A malha do palco inteiro. É desenhada nas unidades da folha e encolhida junto com ela
+ * (a mesma escala), então as linhas daqui são as mesmas em que as peças se encaixam. Ela
+ * começa numa linha forte à esquerda e acima da folha, pra cobrir também as margens.
+ */
+function gridStyle(fit: Fit): CSSProperties {
+  const major = 100 * fit.k
+  const left = fit.tx - Math.ceil(fit.tx / major) * major
+  const top = fit.ty - Math.ceil(fit.ty / major) * major
+  return {
+    left,
+    top,
+    width: Math.ceil((fit.w - left) / fit.k),
+    height: Math.ceil((fit.h - top) / fit.k),
+    transform: `scale(${fit.k})`,
+  }
+}
+
 /** Marcas de corte nos quatro cantos: mostram até onde vai a área de desenho. */
 const CROP = `M0 16V0H16M${SHEET.w - 16} 0H${SHEET.w}V16M${SHEET.w} ${SHEET.h - 16}V${SHEET.h}H${SHEET.w - 16}M16 ${SHEET.h}H0V${SHEET.h - 16}`
 
@@ -99,7 +117,10 @@ export function Board() {
   const selection = useStore(game, (s) => s.selection)
   const peeked = useStore(game, (s) => s.peek)
   const [ref, fit] = useFit()
+  const trash = useRef<HTMLDivElement>(null)
   const [pull, setPull] = useState<Pull | null>(null)
+  const [aim, setAim] = useState<string | null>(null)
+  const refusal = useStore(game, (s) => s.note?.notice.type === 'wire-refused' ? s.note.notice : null)
   const stop = useRef<(() => void) | null>(null)
   const t = useT()
 
@@ -125,11 +146,56 @@ export function Board() {
 
   const byId = new Map<string, PieceNode>(design.nodes.map((n) => [n.id, n]))
 
+  const origin = editing && selection?.type === 'link' ? byId.get(selection.id) : undefined
+  const candidates = origin ? design.nodes.filter((n) => resolveWire(design, origin.id, n.id).ok) : []
+  function focusPiece(id: string) {
+    ref.current?.querySelector<HTMLElement>(`[data-piece="${CSS.escape(id)}"]`)?.focus()
+  }
+
+  // L escolhe a primeira ponta. As setas percorrem só os encaixes válidos, sem mover peças.
+  function linkKey(e: KeyboardEvent) {
+    if (!editing || e.altKey || e.ctrlKey || e.metaKey || !(e.target instanceof HTMLElement)) return
+    const id = e.target.dataset.piece
+    if (!id) return
+    if (!origin && e.key.toLowerCase() === 'l') {
+      e.preventDefault()
+      if (e.repeat) return
+      detailFor.set(null)
+      pickEndpoint(id)
+      const next = design.nodes.find((n) => resolveWire(design, id, n.id).ok)
+      setAim(next?.id ?? null)
+      if (next) {
+        focusPiece(next.id)
+      }
+      return
+    }
+    if (!origin) return
+    if (e.key === 'Escape') {
+      select(null)
+      focusPiece(origin.id)
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      if (!e.repeat) pickEndpoint(id)
+    } else if (e.key.startsWith('Arrow')) {
+      if (!candidates.length) return e.preventDefault()
+      const index = candidates.findIndex((n) => n.id === id)
+      const offset = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
+      const next = index < 0 ? (offset > 0 ? 0 : -1) : (index + offset) % candidates.length
+      focusPiece(candidates.at(next)!.id)
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
   function startWire(id: string, e: ReactPointerEvent) {
     if (e.button !== 0 || !e.isPrimary || game.get().mode !== 'edit') return
+    // O navegador pode direcionar um toque no meio da peça à bolinha mais próxima.
+    // Fora da área da bolinha, deixa o evento seguir até a peça (abrir ou mover).
+    if (e.pointerType === 'touch' && document.elementFromPoint(e.clientX, e.clientY) !== e.currentTarget) return
     e.preventDefault()
     e.stopPropagation()
     clearWireRefusal()
+    detailFor.set(null)
+    setAim(null)
     select({ type: 'piece', id })
 
     const track = (ev: PointerEvent): Pull => {
@@ -157,11 +223,10 @@ export function Board() {
       const last = ev.type === 'pointerup' && boardView.contains(ev.clientX, ev.clientY) ? track(ev) : null
       listen(false)
       stop.current = null
-      // Tocou na bolinha e soltou sem puxar: era um toque na peça. No celular a área de
-      // toque da bolinha cobre boa parte da peça, então o dedo cai nela sem querer.
+      // Sem arrasto, conserva a primeira ponta até o próximo toque.
       if (ev.type === 'pointerup' && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < TAP) {
         setPull(null)
-        detailFor.set(id)
+        pickEndpoint(id)
         return
       }
       if (last?.over && !connect(id, last.over)) {
@@ -195,22 +260,28 @@ export function Board() {
    * ocupa justo a parte da tela que ele alcança.
    */
   function startPan(e: ReactPointerEvent<HTMLDivElement>) {
-    select(null)
     const el = e.currentTarget
-    if (e.pointerType === 'touch' || e.button !== 0 || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) return
+    if (!origin) select(null)
+    if (e.button !== 0 || !e.isPrimary) return
+    const pan = e.pointerType !== 'touch' && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)
+    if (!origin && !pan) return
     const from = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
     el.setPointerCapture(e.pointerId)
-    el.onpointermove = (ev) => {
-      el.scrollLeft = from.left - (ev.clientX - from.x)
-      el.scrollTop = from.top - (ev.clientY - from.y)
+    if (pan) {
+      el.onpointermove = (ev) => {
+        el.scrollLeft = from.left - (ev.clientX - from.x)
+        el.scrollTop = from.top - (ev.clientY - from.y)
+      }
     }
-    el.onpointerup = el.onpointercancel = () => {
+    el.onpointerup = el.onpointercancel = (ev) => {
+      // Deslizar a folha à procura de outra peça mantém a primeira ponta escolhida.
+      if (origin && ev.type === 'pointerup' && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < TAP) select(null)
       el.onpointermove = el.onpointerup = el.onpointercancel = null
     }
   }
 
-  const puller = pull ? byId.get(pull.from) : undefined
-  const target = pull?.over ? byId.get(pull.over) : undefined
+  const puller = pull ? byId.get(pull.from) : origin
+  const target = origin ? candidates.find((n) => n.id === aim) : pull?.over ? byId.get(pull.over) : undefined
   const verdict = puller && target ? resolveWire(design, puller.id, target.id) : null
   // Já mostra o sentido real da chamada, mesmo puxando o fio de trás pra frente.
   const preview = verdict?.ok ? wireShape(byId.get(verdict.from)!, byId.get(verdict.to)!) : null
@@ -230,19 +301,30 @@ export function Board() {
 
   const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (verdict?.ok ? ' is-ok' : ' is-bad') : ''
   const classes = ['board']
+  if (origin) classes.push('is-linking')
   if (firstWire) classes.push('is-tutorial')
   if (!editing) classes.push('is-playing')
   if (fresh) classes.push('is-fresh')
   if (onlyDrawing) classes.push('is-drawing-only')
 
   return (
-    <section className={classes.join(' ')} aria-label={t.board.region}>
+    <section className={classes.join(' ')} aria-label={t.board.region} onKeyDownCapture={linkKey}>
       {/* A folha só rola quando chega no tamanho mínimo legível e ainda assim não cabe. */}
       <div className={`board__view${fit.scroll ? ' is-scrollable' : ''}`} ref={ref} onPointerDown={startPan}>
         <div className="board__stage" style={{ width: fit.w, height: fit.h }}>
+          {/* A malha cobre o palco inteiro, e não só a folha. As cantoneiras marcam até onde
+              vai a folha, que é onde as peças podem ficar. */}
+          <div className="board__grid" aria-hidden="true">
+            <div style={gridStyle(fit)} />
+          </div>
           <div
             key={levelId}
             className="board__sheet"
+            onFocus={origin ? (e) => setAim((e.target as HTMLElement).dataset.piece ?? null) : undefined}
+            onPointerOver={origin ? (e) => {
+              if (e.pointerType === 'mouse' && e.target instanceof Element) setAim(e.target.closest<HTMLElement>('[data-piece]')?.dataset.piece ?? null)
+            } : undefined}
+            onPointerLeave={origin ? () => setAim(null) : undefined}
             style={{
               width: SHEET.w,
               height: SHEET.h,
@@ -266,7 +348,7 @@ export function Board() {
                       className="wire__hit"
                       d={shape.d}
                       role="button"
-                      tabIndex={0}
+                      tabIndex={origin ? -1 : 0}
                       aria-label={t.board.wire(t.pieceName(a), t.pieceName(b))}
                       aria-pressed={selected}
                       onPointerDown={(e) => {
@@ -295,6 +377,8 @@ export function Board() {
                           }
                         }}
                       >
+                        {/* O fio encolhe com a folha, a área de toque do corte continua acessível. */}
+                        <circle className="wire__cut-hit" r={18 / fit.k} />
                         <circle r="11" />
                         <path d="M-4 -4L4 4M4 -4L-4 4" />
                       </g>
@@ -302,6 +386,7 @@ export function Board() {
                   </g>
                 )
               })}
+              {origin && preview && <path className="wire__pull" d={`${preview.d} ${preview.arrow}`} />}
               {pull && puller && <path className={`wire__pull${pullState}`} d={preview ? `${preview.d} ${preview.arrow}` : looseWire(puller, pull.to).d} />}
             </svg>
 
@@ -310,9 +395,11 @@ export function Board() {
                 key={node.id}
                 node={node}
                 index={index}
-                selected={selection?.type === 'piece' && selection.id === node.id}
+                selected={origin ? origin.id === node.id : selection?.type === 'piece' && selection.id === node.id}
+                linkFrom={origin ? t.pieceName(origin) : null}
                 drop={pull && !pull.rejected && pull.over === node.id ? (verdict?.ok ? 'ok' : 'bad') : null}
-                candidate={!!pull && !pull.rejected && pull.over !== node.id && resolveWire(design, pull.from, node.id).ok}
+                candidate={origin ? candidates.includes(node) : !!pull && !pull.rejected && pull.over !== node.id && resolveWire(design, pull.from, node.id).ok}
+                trashRef={trash}
                 onWireStart={startWire}
               />
             ))}
@@ -329,7 +416,7 @@ export function Board() {
                 <Model kind={kind} size={68} />
               </div>
             ))}
-            {empty && editing && (
+            {empty && editing && !origin && (
               <p className="board__empty">
                 <strong>{t.board.empty[0]}</strong>
                 {t.board.empty[1]}
@@ -340,7 +427,23 @@ export function Board() {
           <Packets fit={fit} />
         </div>
       </div>
-      {editing && <Tools />}
+      {editing && (
+        <div ref={trash} className="board__trash" aria-hidden="true">
+          {/* Do tamanho das miniaturas da folha, que encolhem e crescem com ela. */}
+          <Wastebasket size={Math.round(68 * fit.k)} />
+        </div>
+      )}
+      {origin ? (
+        <div className="board__tools board__link">
+          <span role="status">{candidates.length ? t.board.choose(t.pieceName(origin), candidates.length) : t.board.noTarget(t.pieceName(origin))}</span>
+          <button type="button" className="tool tool--text pressable" onClick={() => select(null)}>
+            <Icon name="close" size={15} />
+            {t.board.cancelLink}
+          </button>
+        </div>
+      ) : editing && <Tools />}
+      {editing && !pull && <p className="board__keys">{t.board.keyboard}</p>}
+      {origin && refusal && <p className="board__refusal" role="status">{t.notice(refusal)}</p>}
       {verdict && !verdict.ok && (
         <p className="board__refusal" role="status">{t.notice({ type: 'wire-refused', why: verdict.why })}</p>
       )}

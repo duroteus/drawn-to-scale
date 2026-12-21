@@ -4,10 +4,11 @@ import { designOf, game, select } from '../state/game.ts'
 import { detailFor, screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { PieceDetail } from './Detail.tsx'
+import { Tutorial } from './Tutorial.tsx'
 import { Icon } from './Symbol.tsx'
 
 /**
- * Os detalhes da peça escolhida (tamanho da máquina, ligações, tirar da folha) fora do
+ * Os detalhes da peça escolhida (tamanho da máquina, números, tirar da folha) fora do
  * computador, onde a coluna de notas não fica à vista enquanto a pessoa mexe na folha.
  *
  * - Tablet: uma janela no centro, com o fundo escurecido. Fecha no X, tocando fora ou com Esc.
@@ -23,6 +24,10 @@ export function PieceSheet() {
   const asked = useStore(detailFor, (v) => v)
   // Só abre pra peça que a pessoa tocou, e enquanto ela continua escolhida.
   const id = selected !== null && selected === asked ? selected : null
+  // Uma peça removida pode voltar pelo Desfazer. Só um novo toque reabre a ficha.
+  useEffect(() => {
+    if (asked && asked !== selected) detailFor.set(null)
+  }, [asked, selected])
   if (!id || screen === 'wide') return null
   return screen === 'phone' ? <PhoneSheet id={id} /> : <TabletDialog id={id} />
 }
@@ -67,6 +72,7 @@ function PhoneSheet({ id }: { id: string }) {
       <div className="piece-sheet__body">
         <PieceDetail id={id} />
       </div>
+      <Tutorial panel />
     </aside>
   )
 }
@@ -91,8 +97,7 @@ function TabletDialog({ id }: { id: string }) {
       aria-label={t.notes.region}
       onClose={close}
       // Tocar no fundo escurecido, fora da janela, fecha. Só conta o toque que começou lá:
-      // a janela abre no instante em que o dedo encosta na peça, e o fim desse mesmo toque
-      // cairia no fundo e fecharia a janela na hora.
+      // arrastar de dentro da ficha para fora não fecha a janela.
       onPointerDown={(e) => {
         outside.current = e.target === e.currentTarget
       }}
@@ -105,6 +110,7 @@ function TabletDialog({ id }: { id: string }) {
       <div className="piece-sheet__body">
         <PieceDetail id={id} />
       </div>
+      <Tutorial panel />
     </dialog>
   )
 }

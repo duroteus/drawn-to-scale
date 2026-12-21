@@ -6,6 +6,7 @@ import type { Level, ReqKind, Verdict } from '../engine/types.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clock, clockView, onTick, seek, skipToEnd, stepEvent, togglePlay } from '../state/clock.ts'
 import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runSheet, setSpeed } from '../state/game.ts'
+import { tutorial } from '../state/tutorial.ts'
 import { useStore } from '../state/store.ts'
 import { Parts } from './Parts.tsx'
 import { BotGlyph, Icon, RequestGlyph } from './Symbol.tsx'
@@ -190,6 +191,7 @@ function Transport() {
 
 /** A linha de voz: durante o ensaio narra o que acontece; fora dele, orienta e explica erros de ligação. */
 function Voice() {
+  const guiding = useStore(tutorial, (v) => v !== null)
   const playing = useStore(game, (s) => s.mode === 'play')
   const note = useStore(game, (s) => s.note)
   const result = useStore(game, (s) => s.result)
@@ -222,6 +224,8 @@ function Voice() {
   } else if (note) {
     text = t.notice(note.notice)
     tone = note.tone
+  } else if (guiding && !current) {
+    return null
   } else if (untouched) {
     text = t.voice.untouched
   } else if (current && result) {

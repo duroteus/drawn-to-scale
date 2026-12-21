@@ -1,10 +1,11 @@
-import { addedCount, resolveWire } from '../engine/design.ts'
+import { addedCount } from '../engine/design.ts'
 import { DEFAULT_MACHINE, SIZES, SPECS, canResize, costAt, machineCost, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { PieceSpec } from '../engine/pieces.ts'
 import type { Level, PieceKind, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
-import { connect, designOf, disconnect, game, levelOf, removeSelected, resize } from '../state/game.ts'
+import { designOf, game, levelOf, removeSelected, resize } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
+import { Icon } from './Symbol.tsx'
 import { Model } from './art.tsx'
 import { BalancePicker, MachinePicker } from './Machines.tsx'
 
@@ -93,7 +94,7 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
   )
 }
 
-/** A peça selecionada: o que ela faz, com quem está ligada e com quem pode se ligar. */
+/** Configuração e números da peça. Os fios são editados na folha. */
 export function PieceDetail({ id }: { id: string }) {
   const design = useStore(game, designOf)
   const editing = useStore(game, (s) => s.mode === 'edit')
@@ -105,15 +106,6 @@ export function PieceDetail({ id }: { id: string }) {
   const node = design.nodes[index]
   if (!node) return null
 
-  const name = (other: string) => {
-    const piece = design.nodes.find((n) => n.id === other)
-    return piece ? t.pieceName(piece) : other
-  }
-  const wires = design.wires.filter((w) => w.from === id || w.to === id)
-  const linked = new Set(wires.map((w) => (w.from === id ? w.to : w.from)))
-  const options = editing
-    ? design.nodes.filter((n) => n.id !== id && !linked.has(n.id) && resolveWire(design, id, n.id).ok)
-    : []
   const stats = result ? result.stats[index] : null
   const onMachine = packets !== undefined && usesMachine(node.kind)
   const looked = stats ? stats.hits + stats.misses : 0
@@ -168,38 +160,16 @@ export function PieceDetail({ id }: { id: string }) {
         </dl>
       )}
 
-      {(wires.length > 0 || options.length > 0) && (
-        <div className="detail__wires">
-          <h3>{t.detail.wires}</h3>
-          <ul>
-            {wires.map((w) => (
-              <li key={w.id}>
-                <span>{w.from === id ? t.detail.sendsTo(name(w.to)) : t.detail.receivesFrom(name(w.from))}</span>
-                {editing && (
-                  <button type="button" className="link" onClick={() => disconnect(w.id)}>
-                    {t.detail.disconnect}
-                  </button>
-                )}
-              </li>
-            ))}
-            {options.map((n) => (
-              <li key={n.id}>
-                <button type="button" className="link" onClick={() => connect(id, n.id)}>
-                  {t.detail.connectTo(t.pieceName(n))}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       {editing &&
         (node.fixed ? (
           <p className="detail__meta">{t.detail.fixed}</p>
         ) : (
-          <button type="button" className="btn btn--quiet pressable" onClick={removeSelected}>
-            {t.detail.remove}
-          </button>
+          <div className="detail__footer">
+            <button type="button" className="detail__remove pressable" onClick={removeSelected}>
+              <Icon name="trash" size={17} />
+              {t.detail.remove}
+            </button>
+          </div>
         ))}
     </section>
   )

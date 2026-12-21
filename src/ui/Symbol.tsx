@@ -50,6 +50,7 @@ const ICONS = {
   undo: <path d="M9 7L4.5 11.5 9 16M5 11.5h9a5 5 0 0 1 0 10h-2" />,
   redo: <path d="M15 7l4.5 4.5L15 16M19 11.5h-9a5 5 0 0 0 0 10h2" />,
   reset: <path d="M4.5 5v5h5M5.2 10A7.5 7.5 0 1 1 4.6 14" />,
+  trash: <path d="M3.5 6h17M9 6V3.5h6V6M6 6l1 14h10l1-14M10 10v6M14 10v6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   left: <path d="M14.5 5.5L8 12l6.5 6.5" />,
   right: <path d="M9.5 5.5L16 12l-6.5 6.5" />,

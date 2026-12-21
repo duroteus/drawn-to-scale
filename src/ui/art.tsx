@@ -303,6 +303,36 @@ export function Model({ kind, size = 60 }: { kind: PieceKind; size?: number }) {
   )
 }
 
+/**
+ * A lixeira: o alvo que aparece na folha enquanto uma peça é arrastada. É da mesma família
+ * das miniaturas: contorno a tinta, a luz vindo da esquerda, sombra de contato no papel.
+ * A tampa é uma camada própria, pra abrir quando a peça chega em cima (ver .wastebasket no
+ * CSS), e os risquinhos a lápis aparecem junto.
+ */
+export function Wastebasket({ size = 56 }: { size?: number }) {
+  return (
+    <svg className="model wastebasket" width={size} height={f((size * 68) / 64)} viewBox="0 -4 64 68" aria-hidden="true" focusable="false">
+      <ellipse className="model__shadow" cx="35" cy="54" rx="19" ry="6.5" />
+      {/* O balde, mais estreito embaixo, com as caneluras e as duas alças. */}
+      <path className="m-body" d="M15 24l3.8 28a13.2 6.2 0 0 0 26.4 0L49 24Z" />
+      <path className="m-ink" d="M18.5 49.5a13.5 6.2 0 0 0 27 0M21 34l1.9 14.6M26.4 35.8l.9 15M32 36.5V51.7M37.6 35.8l-.9 15M43 34l-1.9 14.6" />
+      <path className="m-ink m-ink--bold" d="M15.5 29q-6-2-4.2 5l1 3.8q.6 2.1 4.8 1.5M48.5 29q6-2 4.2 5l-1 3.8q-.6 2.1-4.8 1.5" />
+      {/* A boca: a borda, e o escuro de dentro, que só se vê com a tampa aberta. */}
+      <path className="m-body" d="M14 23v3a18 8 0 0 0 36 0v-3" />
+      <ellipse className="m-top" cx="32" cy="23" rx="18" ry="8" />
+      <ellipse className="m-fill" cx="32" cy="23" rx="14.6" ry="5.8" />
+      <path className="m-shade" d="M18.2 25q13.8-5 27.6 0a14.6 5.8 0 0 1-27.6 0" />
+      <g className="wastebasket__lid">
+        <path className="m-body" d="M13 20.5V24a19 8.4 0 0 0 38 0v-3.5" />
+        <ellipse className="m-top" cx="32" cy="20.5" rx="19" ry="8.4" />
+        <ellipse className="m-ink" cx="32" cy="20.5" rx="14.5" ry="5.8" />
+        <path className="m-body" d="M26.5 19v-6.4q0-2 2-2h7q2 0 2 2V19l-2.7.8v-6.2h-5.6v6.2z" />
+      </g>
+      <path className="wastebasket__lines" d="M47 11l3-5m1 8 6-3m-3 7 5 1" />
+    </svg>
+  )
+}
+
 /** Marca de registro: a cruzinha de desenho técnico que amarra as ilustrações maiores. */
 function Mark({ x, y }: { x: number; y: number }) {
   return <path className="hero__mark" d={`M${x - 3.5} ${y}H${x + 3.5}M${x} ${y - 3.5}V${y + 3.5}`} />

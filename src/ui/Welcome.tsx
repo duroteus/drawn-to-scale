@@ -4,6 +4,8 @@ import { REPO } from '../links.ts'
 import { ONLINE } from '../online/online.ts'
 import { useStore } from '../state/store.ts'
 import { closeWelcome, introPlaying, welcomeOpen } from '../state/ui.ts'
+import { beginTutorial, tutorial } from '../state/tutorial.ts'
+import { Model } from './art.tsx'
 import { Icon } from './Symbol.tsx'
 
 
@@ -15,6 +17,7 @@ import { Icon } from './Symbol.tsx'
 export function WelcomeDialog() {
   const t = useT()
   const open = useStore(welcomeOpen, (v) => v)
+  const guiding = useStore(tutorial, (v) => v !== null)
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -56,22 +59,41 @@ export function WelcomeDialog() {
           </button>
         </header>
         <p className="welcome__lead">{t.welcome.lead}</p>
-        <ol className="welcome__steps">
-          {t.welcome.steps.map((step, i) => (
-            <li key={i}>{step}</li>
-          ))}
-        </ol>
-        <p>{t.welcome.path}</p>
-        <p className="welcome__note">
-          {t.welcome.saved}
-          {ONLINE && ` ${t.welcome.signIn}`} {t.welcome.source}{' '}
-          <a href={REPO} target="_blank" rel="noreferrer">
-            {t.welcome.github}
-          </a>
-        </p>
+        <div className="welcome__drawing" aria-hidden="true">
+          <Model kind="client" size={48} />
+          <span />
+          <Model kind="server" size={48} />
+          <span />
+          <Model kind="db" size={48} />
+        </div>
+        <p>{t.guide.intro}</p>
+        <details className="welcome__more">
+          <summary>{t.guide.how}</summary>
+          <ol className="welcome__steps">
+            {t.welcome.steps.map((step, i) => (
+              <li key={i}>{step}</li>
+            ))}
+          </ol>
+          <p>{t.welcome.path}</p>
+          <p className="welcome__note">
+            {t.welcome.saved}
+            {ONLINE && ` ${t.welcome.signIn}`} {t.welcome.source}{' '}
+            <a href={REPO} target="_blank" rel="noreferrer">
+              {t.welcome.github}
+            </a>
+          </p>
+        </details>
         <footer className="welcome__foot">
-          <button type="button" className="btn btn--main welcome__start" onClick={closeWelcome}>
-            {t.welcome.start}
+          {!guiding && <button type="button" className="link" onClick={closeWelcome}>{t.guide.skip}</button>}
+          <button
+            type="button"
+            className="btn btn--main welcome__start"
+            onClick={() => {
+              closeWelcome()
+              if (!guiding) beginTutorial()
+            }}
+          >
+            {guiding ? t.welcome.start : t.guide.start}
           </button>
         </footer>
       </div>

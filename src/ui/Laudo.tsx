@@ -26,6 +26,7 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   const result = useStore(game, (s) => s.result)
   const design = useStore(game, (s) => s.resultDesign)
   const level = useStore(game, levelOf)
+  const practice = useStore(game, (s) => !!s.practiceReturn)
   const next = useStore(game, nextLevel)
   const t = useT()
   if (!result || !design) return null
@@ -108,7 +109,7 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       {outcome && points && <RankLine levelId={level.id} />}
 
       {/* Aprovou: a frase pronta pra mostrar o resultado, com o link do jogo. */}
-      {outcome && verdict.passed && (
+      {outcome && verdict.passed && !practice && (
         <div className="share-line">
           <ShareButton
             text={t.share.result({
@@ -136,13 +137,13 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       )}
       {outcome && verdict.passed && level.kind === 'case' && !next && <p className="laudo__promo">{t.report.caseDone}</p>}
 
-      {outcome && verdict.passed && <GalleryLine levelId={level.id} />}
+      {outcome && verdict.passed && !practice && <GalleryLine levelId={level.id} />}
       {/* No fim do jogo (última prancha ou entrevista concluída), o convite pra apoiar. */}
       {outcome && verdict.passed && !next && <Support />}
 
       {outcome && (
         <div className="laudo__actions">
-          {verdict.passed && next && (
+          {verdict.passed && next && (!practice || next.id === 'maquina-maior') && (
             <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(next.id)}>
               {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
             </button>

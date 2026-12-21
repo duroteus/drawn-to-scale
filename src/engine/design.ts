@@ -147,6 +147,30 @@ export function movePiece(design: Design, id: string, x: number, y: number): Des
   return { nodes: design.nodes.map((n) => (n.id === id ? { ...n, ...pos } : n)), wires: design.wires }
 }
 
+/** Quanto uma peça pode sair da folha enquanto é arrastada, pra cada lado, nas unidades da folha. */
+export interface Room {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 }
+
+/**
+ * A peça no meio de um arrasto. Ela fica exatamente embaixo do cursor, sem pular de linha
+ * em linha da malha: o encaixe na grade só acontece ao soltar (`movePiece`). Com `room`,
+ * ela também pode sair da folha até essa folga, pra chegar na lixeira, que fica na margem;
+ * quem solta lá fora sem chegar na lixeira volta pra dentro, também com `movePiece`.
+ */
+export function dragPiece(design: Design, id: string, x: number, y: number, room: Room = NO_ROOM): Design {
+  const pos = {
+    x: Math.max(0 - room.left, Math.min(SHEET.w - PIECE.w + room.right, x)),
+    y: Math.max(0 - room.top, Math.min(SHEET.h - PIECE.h + room.bottom, y)),
+  }
+  return { nodes: design.nodes.map((n) => (n.id === id ? { ...n, ...pos } : n)), wires: design.wires }
+}
+
 export function addWire(design: Design, aId: string, bId: string): { design: Design; verdict: WireVerdict } {
   const verdict = resolveWire(design, aId, bId)
   if (!verdict.ok) return { design, verdict }

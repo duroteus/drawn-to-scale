@@ -4,6 +4,7 @@ import { SHEET } from '../engine/design.ts'
 import type { Cause, Design, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { designOf, game, resultIsCurrent } from '../state/game.ts'
+import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { CauseTip } from './CauseTip.tsx'
 import { center } from './geometry.ts'
@@ -164,7 +165,9 @@ function Marks({ marks, tested, passed }: { marks: Mark[]; tested: Design; passe
       show(mark, REST)
     }
     const down = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') {
+      // Em tela estreita, tocar na peça já abre a ficha. A anotação continua acessível pelo texto vermelho.
+      const opensDetails = screenSize.get() !== 'wide' && e.target instanceof Element && e.target.closest('.token')
+      if (e.pointerType === 'mouse' || opensDetails) {
         // Clicou pra mexer na peça: a dica sai, e só volta quando o cursor sair e entrar de novo.
         show(null, 0)
       } else {

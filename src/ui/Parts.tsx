@@ -84,6 +84,7 @@ export function Parts() {
               <button
                 type="button"
                 className="part pressable"
+                data-kind={kind}
                 disabled={disabled}
                 onPointerDown={(e) => !disabled && onPointerDown(e, kind)}
                 onClick={(e) => {

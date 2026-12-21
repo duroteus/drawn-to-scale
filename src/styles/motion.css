@@ -373,3 +373,56 @@
     animation: none;
   }
 }
+
+/* A lixeira: aparece pousando, a tampa abre com um pouco de mola e fecha sem ela. */
+.board:has(.token.is-held:not(.is-existing)) .board__trash {
+  animation: trash-in var(--dur-switch) var(--ease-out);
+}
+
+@keyframes trash-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.wastebasket__lid {
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.board:has(.is-over-trash) .wastebasket__lid,
+.board__trash.is-eating .wastebasket__lid {
+  transition: transform 240ms var(--spring);
+}
+
+/* Engoliu: a tampa bate e a lixeira dá uma engolida, achatando e voltando. */
+.board__trash.is-closing .wastebasket {
+  transform-origin: 50% 90%;
+  animation: trash-gulp 300ms var(--ease-out);
+}
+
+@keyframes trash-gulp {
+  35% {
+    transform: scale(1.1, 0.9);
+  }
+
+  70% {
+    transform: scale(0.97, 1.04);
+  }
+}
+
+.wastebasket__lines {
+  transition: opacity var(--dur-press) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board:has(.token.is-held:not(.is-existing)) .board__trash {
+    animation: none;
+  }
+
+  .wastebasket__lid,
+  .board:has(.is-over-trash) .wastebasket__lid,
+  .wastebasket__lines {
+    transition: none;
+  }
+}

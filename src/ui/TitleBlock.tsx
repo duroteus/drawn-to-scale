@@ -5,6 +5,7 @@ import { useT } from '../i18n/index.ts'
 import { advancedOpen, game, isUnlocked, levelOf, openSheet, relock, unlockEverything } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { indexOpen, welcomeOpen } from '../state/ui.ts'
+import { beginTutorial, endTutorial } from '../state/tutorial.ts'
 import { LangSwitch } from './LangSwitch.tsx'
 import { Drafter, SolutionsButton } from './Online.tsx'
 import { Social } from './Social.tsx'
@@ -23,6 +24,7 @@ const two = (n: number) => String(n).padStart(2, '0')
  * folha é esta e como ir pras outras.
  */
 export function TitleBlock() {
+  const practice = useStore(game, (s) => !!s.practiceReturn)
   const level = useStore(game, levelOf)
   const progress = useStore(game, (s) => s.progress)
   const unlockAll = useStore(game, (s) => s.unlockAll)
@@ -62,34 +64,40 @@ export function TitleBlock() {
           <dd className="num">{t.block.of(String(approved), String(track.length))}</dd>
         </div>
       </dl>
-      <Drafter />
-      <nav className="block__nav" aria-label={t.block.nav}>
-        <button
-          type="button"
-          className="tool pressable"
-          disabled={!previous}
-          onClick={() => previous && openSheet(previous.id)}
-          title={t.block.previous}
-        >
-          <Icon name="left" />
-          <span className="sr-only">{t.block.previous}</span>
-        </button>
-        <button type="button" className="tool tool--text pressable" onClick={() => indexOpen.set(true)} title={t.block.allHint}>
-          <Icon name="list" size={16} />
-          {t.block.all}
-        </button>
-        <SolutionsButton />
-        <button
-          type="button"
-          className="tool pressable"
-          disabled={!canNext}
-          onClick={() => next && openSheet(next.id)}
-          title={next && !canNext ? t.block.nextLocked : t.block.next}
-        >
-          <Icon name="right" />
-          <span className="sr-only">{t.block.next}</span>
-        </button>
-      </nav>
+      {practice ? (
+        <button type="button" className="btn pressable" onClick={endTutorial}>{t.guide.leave}</button>
+      ) : (
+        <>
+          <Drafter />
+          <nav className="block__nav" aria-label={t.block.nav}>
+            <button
+              type="button"
+              className="tool pressable"
+              disabled={!previous}
+              onClick={() => previous && openSheet(previous.id)}
+              title={t.block.previous}
+            >
+              <Icon name="left" />
+              <span className="sr-only">{t.block.previous}</span>
+            </button>
+            <button type="button" className="tool tool--text pressable" onClick={() => indexOpen.set(true)} title={t.block.allHint}>
+              <Icon name="list" size={16} />
+              {t.block.all}
+            </button>
+            <SolutionsButton />
+            <button
+              type="button"
+              className="tool pressable"
+              disabled={!canNext}
+              onClick={() => next && openSheet(next.id)}
+              title={next && !canNext ? t.block.nextLocked : t.block.next}
+            >
+              <Icon name="right" />
+              <span className="sr-only">{t.block.next}</span>
+            </button>
+          </nav>
+        </>
+      )}
     </footer>
   )
 }
@@ -210,6 +218,15 @@ export function SheetIndex() {
               <ol className="index__list">
                 {LEVELS.filter((l) => l.tier === tier).map(item)}
               </ol>
+              {tier === 'tutorial' && (
+                <div className="index__tutorial">
+                  <button type="button" className="link" onClick={() => {
+                    indexOpen.set(false)
+                    beginTutorial(true)
+                  }}>{t.guide.replay}</button>
+                  <span>{t.guide.practice}</span>
+                </div>
+              )}
             </section>
           ))}
         </div>

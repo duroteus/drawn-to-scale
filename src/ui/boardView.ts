@@ -1,4 +1,5 @@
 import { SHEET } from '../engine/design.ts'
+import type { Room } from '../engine/design.ts'
 import { WIDTHS, type Layout } from '../game/layout.ts'
 import type { Pt } from './geometry.ts'
 
@@ -48,6 +49,15 @@ export const boardView = {
       x: (clientX - (rect?.left ?? 0) + (el?.scrollLeft ?? 0) - tx) / k,
       y: (clientY - (rect?.top ?? 0) + (el?.scrollTop ?? 0) - ty) / k,
     }
+  },
+
+  /**
+   * A folga em volta da folha, nas unidades dela: até onde o palco vai além de cada borda.
+   * É por onde uma peça arrastada pode passar pra chegar na lixeira, que fica na margem.
+   */
+  room(): Room {
+    const { k, tx, ty, w, h } = this.fit
+    return { left: tx / k, top: ty / k, right: (w - tx) / k - SHEET.w, bottom: (h - ty) / k - SHEET.h }
   },
 
   /** O ponto da tela cai dentro da folha (e dentro da parte visível dela)? */

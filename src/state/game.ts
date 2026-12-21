@@ -1,12 +1,13 @@
-import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, setBalance, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, setBalance, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
+import type { Room } from '../engine/design.ts'
 import type { Balance, Design, MachineId, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
 import { homeOf, presetOf, rearrange, type Layout } from '../game/layout.ts'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
-import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
+import { clock, clockView, seek, setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
 import { onSignIn, online, pullSave, pushSave, sendPending, submit } from '../online/online.ts'
 import { pointsOf } from '../game/points.ts'
 import { fingerprint, scoreDesign, successOf } from '../game/score.ts'
@@ -16,7 +17,8 @@ import { SAVE_REV, mergeSaves, staleStart } from './merge.ts'
 import type { Saved } from './merge.ts'
 import { createStore } from './store.ts'
 
-export type Selection = { type: 'piece'; id: string } | { type: 'wire'; id: string }
+/** link é a primeira ponta escolhida por toque ou teclado, antes de escolher a segunda. */
+export type Selection = { type: 'piece' | 'wire' | 'link'; id: string }
 
 /**
  * Uma tentativa de ensaio, pra tabela de revisões da prancha. Guarda o número medido,
@@ -61,6 +63,8 @@ export interface GameState {
   unlockAll: boolean
   speed: number
   // ── só da sessão ──
+  /** Ao rever o tutorial, o projeto real fica intacto, inclusive o histórico de desfazer. */
+  practiceReturn?: { state: GameState; time: number; playing: boolean }
   mode: 'edit' | 'play'
   selection: Selection | null
   /** Último ensaio da prancha atual, e o desenho exato que foi ensaiado. */
@@ -193,7 +197,7 @@ setOnDone(reveal)
 
 /** A parte do estado que fica guardada entre visitas. */
 function snapshot(s: GameState): Saved {
-  const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = s
+  const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = s.practiceReturn?.state ?? s
   return { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed, rev: SAVE_REV }
 }
 
@@ -215,15 +219,19 @@ onSignIn(async () => {
   if (remote) {
     const merged = mergeSaves(local, snapshot(fromSaved(remote)), isBlank)
     if (JSON.stringify(merged) !== JSON.stringify(local)) {
-      stopClock()
       const next = fromSaved(merged)
-      setClockSpeed(next.speed)
-      game.set(next)
+      if (game.get().practiceReturn) {
+        game.set((s) => ({ ...s, practiceReturn: { state: next, time: 0, playing: false } }))
+      } else {
+        stopClock()
+        setClockSpeed(next.speed)
+        game.set(next)
+      }
     }
   }
   synced = await pushSave(snapshot(game.get()))
   // Só o que a galeria ainda não tem desta conta, e poucas de cada vez (ver online/pending.ts).
-  void sendPending(Object.entries(game.get().progress).flatMap(([levelId, p]): [string, Design][] => (p.passed && p.best ? [[levelId, p.best]] : [])))
+  void sendPending(Object.entries(snapshot(game.get()).progress).flatMap(([levelId, p]): [string, Design][] => (p.passed && p.best ? [[levelId, p.best]] : [])))
 })
 
 /** Sobe o progresso pra conta, alguns segundos depois da última mudança. */
@@ -356,34 +364,55 @@ export function place(kind: PieceKind, at?: { x: number; y: number }): void {
   commit(design, { type: 'piece', id })
 }
 
-let dragStart: Design | null = null
+let drag: { id: string; start: Design; latest: Design } | null = null
 
-/** Durante o arrasto a peça acompanha o cursor sem encher o histórico de desfazer. */
-export function dragTo(id: string, x: number, y: number): void {
+/**
+ * Durante o arrasto a peça fica exatamente embaixo do cursor, sem encaixar na malha e sem
+ * encher o histórico de desfazer: o encaixe é ao soltar (`dragEnd`). Com `room`, ela pode
+ * sair da folha até essa folga (é o caminho até a lixeira, na margem); sem ela, fica presa
+ * na folha.
+ */
+export function dragTo(id: string, x: number, y: number, room?: Room): void {
   game.set((s) => {
     if (s.mode !== 'edit') return s
     const current = designOf(s)
-    dragStart ??= current
-    const next = movePiece(current, id, x, y)
-    const node = next.nodes.find((n) => n.id === id)
     const before = current.nodes.find((n) => n.id === id)
-    if (!node || !before || (node.x === before.x && node.y === before.y)) return s
+    if (!before) return s
+    if (drag?.id !== id || drag.latest !== current) drag = { id, start: current, latest: current }
+    const next = dragPiece(current, id, x, y, room)
+    const node = next.nodes.find((n) => n.id === id)!
+    if (node.x === before.x && node.y === before.y) return s
+    drag.latest = next
     return { ...s, designs: { ...s.designs, [designKey(levelOf(s))]: next } }
   })
 }
 
-export function dragEnd(): void {
-  const start = dragStart
-  dragStart = null
-  if (!start) return
+/** Soltar na lixeira é uma ação só. Desfazer traz de volta a posição original e todos os fios. */
+export function dragEnd(action: 'move' | 'remove' | 'cancel' = 'move'): void {
+  const gesture = drag
+  drag = null
+  if (!gesture) return
+  const { start, latest, id } = gesture
   game.set((s) => {
-    const current = designOf(s)
-    const moved = start.nodes.some((n) => {
-      const now = current.nodes.find((m) => m.id === n.id)
-      return now && (now.x !== n.x || now.y !== n.y)
-    })
-    if (!moved) return { ...s, designs: { ...s.designs, [designKey(levelOf(s))]: start } }
-    return { ...s, past: [...s.past.slice(-60), start], future: [] }
+    // Uma troca de prancha ou um Desfazer pode ter encerrado a edição enquanto o dedo estava na tela.
+    if (s.mode !== 'edit' || designOf(s) !== latest) return s
+    const key = designKey(levelOf(s))
+    const before = start.nodes.find((n) => n.id === id)!
+    const now = latest.nodes.find((n) => n.id === id)!
+    // Ao soltar, a peça encaixa na linha mais próxima da malha. Solta fora da folha, sem
+    // chegar na lixeira, ela volta pra dentro, na borda mais próxima.
+    const inside = clampToSheet(now.x, now.y)
+    const settled = inside.x === now.x && inside.y === now.y ? latest : movePiece(latest, id, now.x, now.y)
+    const moved = before.x !== inside.x || before.y !== inside.y
+    const next = action === 'remove' ? removePiece(start, id) : action === 'move' && moved ? settled : start
+    if (next === start) return { ...s, designs: { ...s.designs, [key]: start } }
+    return {
+      ...s,
+      designs: { ...s.designs, [key]: next },
+      selection: action === 'remove' ? null : s.selection,
+      past: [...s.past.slice(-60), start],
+      future: [],
+    }
   })
 }
 
@@ -405,7 +434,7 @@ export function connect(a: string, b: string): boolean {
     say({ type: 'wire-refused', why: verdict.why }, 'bad')
     return false
   }
-  commit(design)
+  commit(design, s.selection?.type === 'link' ? null : undefined)
   if (verdict.replaces) {
     // O fio dos usuários trocou de lugar: avisa de onde saiu e pra onde foi.
     const piece = (id: string | undefined) => before.nodes.find((n) => n.id === id)
@@ -413,6 +442,16 @@ export function connect(a: string, b: string): boolean {
     if (to) say({ type: 'wire-moved', from: piece(verdict.movedFrom) ?? null, to })
   }
   return true
+}
+
+/** Um segundo toque na origem cancela. Uma ligação inválida mantém a origem para tentar de novo. */
+export function pickEndpoint(id: string): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || !designOf(s).nodes.some((n) => n.id === id)) return
+  clearWireRefusal()
+  if (s.selection?.type !== 'link') select({ type: 'link', id })
+  else if (s.selection.id === id) select(null)
+  else connect(s.selection.id, id)
 }
 
 export function disconnect(wireId: string): void {
@@ -425,6 +464,7 @@ export function removeSelected(): void {
   const s = game.get()
   if (s.mode !== 'edit' || !s.selection) return
   const design = designOf(s)
+  if (s.selection.type === 'link') return select(null)
   if (s.selection.type === 'wire') {
     commit(removeWire(design, s.selection.id), null)
     return
@@ -589,7 +629,7 @@ export function reveal(): void {
         : { ...was, passed: true }
   }
   // Aprovou: vai pra galeria (se o jogador entrou; senão, fica guardado pra quando entrar).
-  if (verdict.passed && s.resultDesign) void submit(s.levelId, s.resultDesign)
+  if (!s.practiceReturn && verdict.passed && s.resultDesign) void submit(s.levelId, s.resultDesign)
   game.set({
     ...s,
     revealed: true,
@@ -627,6 +667,28 @@ export function openSheet(levelId: string): void {
     future: [],
     peek: null,
   })
+}
+
+/** A repetição do tutorial roda numa cópia descartável, sem gravar ensaios na conta. */
+export function startPractice(): void {
+  if (game.get().practiceReturn) return
+  const state = game.get()
+  const practiceReturn = { state, time: clock.t, playing: clockView.get().playing }
+  stopClock()
+  game.set({ ...fromSaved({ speed: state.speed }), practiceReturn })
+}
+
+export function leavePractice(): void {
+  const original = game.get().practiceReturn
+  if (!original) return
+  stopClock()
+  const s = arranged(original.state)
+  setClockSpeed(s.speed)
+  game.set(s)
+  if (s.mode === 'play' && s.result) {
+    startClock(s.result)
+    seek(original.time, !original.playing)
+  }
 }
 
 /** A folha seguinte na mesma trilha: a próxima prancha, ou a próxima etapa da entrevista. */

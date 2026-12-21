@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ADVANCED, LEVELS, levelById } from '../game/levels.ts'
-import { advancedOpen, chooseMachine, designOf, furthestOpen, game, isUnlocked, openSheet, place, relock, unlockEverything } from './game.ts'
+import { advancedOpen, chooseMachine, connect, designOf, dragEnd, dragTo, furthestOpen, game, isUnlocked, openSheet, place, relock, undo, unlockEverything } from './game.ts'
 
 // O relógio da reprodução usa o quadro de animação do navegador; aqui ele não precisa rodar.
 vi.stubGlobal('requestAnimationFrame', () => 0)
@@ -80,5 +80,68 @@ describe('modo avançado', () => {
     place('server')
     chooseMachine('server-1', 'C4')
     expect(designOf(game.get()).nodes.find((n) => n.id === 'server-1')?.machine).toBe('C4')
+  })
+})
+
+describe('arrastar uma peça', () => {
+  const room = { left: 40, top: 20, right: 60, bottom: 30 }
+  const server = () => designOf(game.get()).nodes.find((n) => n.id === 'server-1')
+
+  beforeEach(() => {
+    game.set((s) => ({ ...s, levelId: 'no-ar', unlockAll: false, progress: {}, mode: 'edit', past: [], future: [], designs: { ...s.designs, 'no-ar': structuredClone(levelById('no-ar').preset) } }))
+    place('server')
+    connect('client-1', 'server-1')
+  })
+
+  it('na mão, fica exatamente onde o cursor leva, sem pular pra linha da malha', () => {
+    dragTo('server-1', 333, 217)
+    expect(server()).toMatchObject({ x: 333, y: 217 })
+  })
+
+  it('ao soltar, encaixa na linha mais próxima, e conta como uma ação só', () => {
+    const steps = game.get().past.length
+    dragTo('server-1', 333, 217)
+    dragTo('server-1', 349, 231)
+    dragEnd()
+    expect(server()).toMatchObject({ x: 340, y: 240 })
+    expect(game.get().past.length).toBe(steps + 1)
+  })
+
+  it('solta a menos de meia casa de onde estava: volta pro lugar e não entra no histórico', () => {
+    const before = { x: server()!.x, y: server()!.y }
+    const steps = game.get().past.length
+    dragTo('server-1', before.x + 7, before.y - 6)
+    dragEnd()
+    expect(server()).toMatchObject(before)
+    expect(game.get().past.length).toBe(steps)
+  })
+
+  it('sem folga, não sai da folha', () => {
+    dragTo('server-1', -80, 9000)
+    expect(server()).toMatchObject({ x: 0, y: 480 })
+  })
+
+  it('com folga, sai da folha até a margem (o caminho da lixeira) e volta pra dentro ao soltar', () => {
+    dragTo('server-1', 5000, 5000, room)
+    expect(server()).toMatchObject({ x: 980 + 60, y: 480 + 30 })
+    dragEnd()
+    expect(server()).toMatchObject({ x: 980, y: 480 })
+  })
+
+  it('soltar na lixeira tira a peça e os fios, e desfazer traz tudo de volta no lugar de antes', () => {
+    const before = structuredClone(designOf(game.get()))
+    dragTo('server-1', 1030, 505, room)
+    dragEnd('remove')
+    expect(server()).toBeUndefined()
+    expect(designOf(game.get()).wires).toHaveLength(0)
+    undo()
+    expect(designOf(game.get())).toEqual(before)
+  })
+
+  it('arrasto cancelado deixa tudo como estava', () => {
+    const before = structuredClone(designOf(game.get()))
+    dragTo('server-1', 1030, 505, room)
+    dragEnd('cancel')
+    expect(designOf(game.get())).toEqual(before)
   })
 })

@@ -8,6 +8,7 @@ import { useT, wordsOf } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
 import { designOf, game, levelOf, resultIsCurrent } from '../state/game.ts'
 import { screenSize } from '../state/narrow.ts'
+import { tutorial } from '../state/tutorial.ts'
 import { useStore } from '../state/store.ts'
 import { Brief } from './Brief.tsx'
 import { KindDetail, PieceDetail } from './Detail.tsx'
@@ -139,7 +140,7 @@ function Requirements() {
  * não aparece e a parte de baixo fica sempre à vista.
  */
 function NotesPanel({ title, report, children }: { title: string; report: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(() => report || !tutorial.get())
   const toggle = useRef<HTMLButtonElement | null>(null)
   // Fecha sozinho só uma vez. Com o laudo aberto, não: a pessoa está lendo o resultado.
   const auto = useRef(!report)
@@ -186,6 +187,7 @@ function NotesPanel({ title, report, children }: { title: string; report: boolea
 
 /** A coluna de notas da prancha: o que o cliente quer, o que o projeto precisa cumprir e o laudo. */
 export function Notes() {
+  const guiding = useStore(tutorial, (v) => v !== null)
   const level = useStore(game, levelOf)
   const playing = useStore(game, (s) => s.mode === 'play')
   const selected = useStore(game, (s) => {
@@ -259,7 +261,7 @@ export function Notes() {
         </header>
         <Requirements />
       </div>
-      <NotesPanel key={`${level.id}:${playing && revealed}`} title={title} report={playing && revealed}>
+      <NotesPanel key={`${level.id}:${playing && revealed}:${guiding}`} title={title} report={playing && revealed}>
         <div id="notes-body" className="notes__body" key={view}>
           {body}
         </div>
