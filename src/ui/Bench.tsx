@@ -197,6 +197,7 @@ function Voice() {
   const current = useStore(game, resultIsCurrent)
   const revealed = useStore(game, (s) => s.revealed)
   const untouched = useStore(game, (s) => designOf(s).nodes.length === 1)
+  const noWires = useStore(game, (s) => designOf(s).wires.length === 0)
   const event = useStore(clockView, (v) => v.event)
   const atEnd = useStore(clockView, (v) => v.done && !v.playing)
   const level = useStore(game, levelOf)
@@ -226,6 +227,8 @@ function Voice() {
   } else if (current && result) {
     text = result.verdict.passed ? t.voice.passedKeepGoing : failedVoice(result.verdict)
     tone = result.verdict.passed ? 'good' : 'bad'
+  } else if (level.kind === 'project' && level.tier === 'tutorial' && noWires) {
+    text = t.board.empty[1]
   } else {
     text = t.voice.ready
   }

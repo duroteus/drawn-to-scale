@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react'
+import { useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { costOf, meets } from '../engine/evaluate.ts'
 import type { Requirement } from '../engine/types.ts'
 import { ADVANCED, CASES, LEVELS } from '../game/levels.ts'
@@ -10,6 +11,7 @@ import { Brief } from './Brief.tsx'
 import { KindDetail, PieceDetail } from './Detail.tsx'
 import { Diary } from './Diary.tsx'
 import { Laudo } from './Laudo.tsx'
+import { Icon } from './Symbol.tsx'
 
 type RowState = 'idle' | 'ok' | 'bad' | 'pass' | 'fail'
 
@@ -126,11 +128,29 @@ function Requirements() {
   )
 }
 
+/** No celular, abrir as notas é uma escolha explícita. Trocar de peça mantém a folha
+ * no lugar. Ao sair o laudo, o painel começa aberto para mostrar o resultado. */
+function NotesPanel({ title, report, children }: { title: string; report: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(report)
+  return (
+    <>
+      <button type="button" className="notes__toggle" aria-expanded={open} aria-controls="notes-body" onClick={() => setOpen(!open)}>
+        {title}
+        <Icon name="right" />
+      </button>
+      {children}
+    </>
+  )
+}
+
 /** A coluna de notas da prancha: o que o cliente quer, o que o projeto precisa cumprir e o laudo. */
 export function Notes() {
   const level = useStore(game, levelOf)
   const playing = useStore(game, (s) => s.mode === 'play')
-  const selected = useStore(game, (s) => (s.selection?.type === 'piece' ? s.selection.id : null))
+  const selected = useStore(game, (s) => {
+    const chosen = s.selection
+    return chosen?.type === 'piece' ? designOf(s).nodes.find((node) => node.id === chosen.id) : null
+  })
   const peeked = useStore(game, (s) => s.peek)
   const current = useStore(game, resultIsCurrent)
   const revealed = useStore(game, (s) => s.revealed)
@@ -139,12 +159,15 @@ export function Notes() {
 
   // `view` identifica o que a parte de baixo mostra. Quando muda, ela é remontada e a
   // rolagem volta pro topo: o laudo aparece inteiro, não no meio do diário.
+  let title: string
   let view: string
   let body
   if (selected) {
-    view = `piece:${selected}`
-    body = <PieceDetail id={selected} />
+    title = t.notes.detail(t.pieceName(selected))
+    view = `piece:${selected.id}`
+    body = <PieceDetail id={selected.id} />
   } else if (playing) {
+    title = revealed ? t.notes.report : t.diary.title
     view = revealed ? 'laudo' : 'diary'
     body = (
       <>
@@ -155,9 +178,11 @@ export function Notes() {
       </>
     )
   } else if (peeked) {
+    title = t.notes.detail(t.pieces[peeked].name)
     view = 'kind'
     body = <KindDetail kind={peeked} />
   } else {
+    title = t.notes.brief
     view = 'brief'
     body = (
       <>
@@ -190,9 +215,11 @@ export function Notes() {
         </header>
         <Requirements />
       </div>
-      <div className="notes__body" key={`${level.id}:${view}`}>
-        {body}
-      </div>
+      <NotesPanel key={`${level.id}:${playing && revealed}`} title={title} report={playing && revealed}>
+        <div id="notes-body" className="notes__body" key={view}>
+          {body}
+        </div>
+      </NotesPanel>
     </aside>
   )
 }

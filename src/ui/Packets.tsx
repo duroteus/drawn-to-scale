@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { clock, onTick } from '../state/clock.ts'
-import { game } from '../state/game.ts'
+import { designOf, game } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import type { Fit } from './boardView.ts'
 import { tracksOf } from './geometry.ts'
@@ -10,7 +10,9 @@ import { paintFrame, readPalette } from './paint.ts'
 export function Packets({ fit }: { fit: Fit }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const result = useStore(game, (s) => (s.mode === 'play' ? s.result : null))
-  const design = useStore(game, (s) => s.resultDesign)
+  // Uma mudança de largura pode reposicionar o desenho inicial durante o ensaio.
+  // Os pacotes seguem as mesmas coordenadas que os fios visíveis.
+  const design = useStore(game, (s) => (s.mode === 'play' ? designOf(s) : null))
 
   useEffect(() => {
     const canvas = ref.current

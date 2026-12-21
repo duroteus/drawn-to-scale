@@ -237,28 +237,24 @@
   animation: ui-enter var(--dur-enter) var(--ease-out) backwards;
 }
 
-/* A parte de baixo troca muito (ao passar o cursor nas peças): só aparece, sem subir. */
+/* A ficha acompanha o cursor sem fazer os dados deslizarem a cada troca. */
 .notes__body {
   animation: ui-fade var(--dur-switch) ease-out backwards;
 }
 
-.laudo > *,
-.detail > * {
+.laudo > * {
   animation: ui-enter var(--dur-enter) var(--ease-out) backwards;
 }
 
-.laudo > :nth-child(2),
-.detail > :nth-child(2) {
+.laudo > :nth-child(2) {
   animation-delay: 50ms;
 }
 
-.laudo > :nth-child(3),
-.detail > :nth-child(3) {
+.laudo > :nth-child(3) {
   animation-delay: 100ms;
 }
 
-.laudo > :nth-child(n + 4),
-.detail > :nth-child(n + 4) {
+.laudo > :nth-child(n + 4) {
   animation-delay: 150ms;
 }
 
@@ -301,6 +297,22 @@
     color var(--dur-switch) ease;
 }
 
+/* O contorno se firma uma vez, quando o fio alcança uma peça compatível. */
+@keyframes socket-in {
+  from {
+    transform: scale(1.22);
+    opacity: 0.4;
+  }
+}
+
+.token.is-drop-ok .token__ring {
+  animation: socket-in var(--dur-switch) var(--ease-out);
+}
+
+.board__refusal {
+  animation: ui-fade var(--dur-press) ease-out;
+}
+
 /* ── movimento reduzido: tudo nasce no estado final ── */
 
 @media (prefers-reduced-motion: reduce) {
@@ -314,6 +326,13 @@
     scroll-behavior: auto !important;
   }
 
+  .part:enabled:is(:hover, :focus-visible) .model__body,
+  .token.is-held .model__body,
+  .token.is-held .model__shadow,
+  .ghost .model__body,
+  .ghost .model__shadow,
+  .token__port:hover,
+  .timeline.is-live .timeline__track:is(:hover, :active) .timeline__needle::before,
   .pressable:active:not(:disabled) {
     transform: none !important;
   }

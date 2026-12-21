@@ -33,10 +33,6 @@ export function ShareButton({ text, compact = false }: { text: string; compact?:
     return () => window.removeEventListener('pointerdown', away, true)
   }, [open, id])
 
-  useEffect(() => {
-    if (!open) setCopied(null)
-  }, [open])
-
   const copy = (what: 'link' | 'linkedin') => {
     void navigator.clipboard?.writeText(message).then(() => setCopied(what))
   }
@@ -47,6 +43,7 @@ export function ShareButton({ text, compact = false }: { text: string; compact?:
       navigator.share({ text, url: SITE }).catch(() => {})
       return
     }
+    setCopied(null)
     setOpen((v) => !v)
   }
 

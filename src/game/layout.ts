@@ -1,3 +1,4 @@
+import { SHEET } from '../engine/design.ts'
 import type { Design, Level, PieceKind } from '../engine/types.ts'
 import { HOME } from './catalog.ts'
 
@@ -10,7 +11,8 @@ import { HOME } from './catalog.ts'
  * Isto muda só onde as peças começam. O desenho é o mesmo (as posições não entram na
  * conta do ensaio nem na comparação entre soluções), e o jogador move tudo como quiser.
  */
-export const NARROW = { w: 540 } as const
+export const WIDTHS = { narrow: 540, medium: 840, wide: SHEET.w } as const
+export type Layout = keyof typeof WIDTHS
 
 /** Só o que o arranjo precisa saber de uma prancha: o que já vem nela e o que dá pra acrescentar. */
 type Sheet = Pick<Level, 'preset' | 'inventory'>
@@ -35,12 +37,10 @@ const COLUMN: Record<PieceKind, 0 | 1 | 2 | 3> = {
   partner: 3,
 }
 
-const WITH_LB = [0, 140, 280, 420] as const
-const WITHOUT_LB = [0, 100, 200, 400] as const
-
-function columnsOf(sheet: Sheet): readonly number[] {
+function columnsOf(sheet: Sheet, layout: 'narrow' | 'medium'): readonly number[] {
   const hasLb = (sheet.inventory.lb ?? 0) > 0 || sheet.preset.nodes.some((n) => n.kind === 'lb')
-  return hasLb ? WITH_LB : WITHOUT_LB
+  if (layout === 'medium') return hasLb ? [0, 240, 480, 720] : [0, 180, 360, 720]
+  return hasLb ? [0, 140, 280, 420] : [0, 100, 200, 400]
 }
 
 /** A altura em que cada peça pousa na faixa estreita quando o jogador só clica pra acrescentar. */
@@ -60,15 +60,15 @@ const NARROW_Y: Record<PieceKind, number> = {
 }
 
 /** Onde uma peça pousa quando o jogador só clica pra acrescentar (e onde aparece o fantasma dela). */
-export function homeOf(kind: PieceKind, sheet: Sheet, narrow: boolean): { x: number; y: number } {
-  return narrow ? { x: columnsOf(sheet)[COLUMN[kind]], y: NARROW_Y[kind] } : HOME[kind]
+export function homeOf(kind: PieceKind, sheet: Sheet, layout: Layout): { x: number; y: number } {
+  return layout !== 'wide' ? { x: columnsOf(sheet, layout)[COLUMN[kind]], y: NARROW_Y[kind] } : HOME[kind]
 }
 
 /** O que já vem desenhado na prancha, no arranjo que cabe na tela. */
-export function presetOf(sheet: Sheet, narrow: boolean): Design {
+export function presetOf(sheet: Sheet, layout: Layout): Design {
   const design = structuredClone(sheet.preset)
-  if (narrow) {
-    const columns = columnsOf(sheet)
+  if (layout !== 'wide') {
+    const columns = columnsOf(sheet, layout)
     for (const node of design.nodes) node.x = columns[COLUMN[node.kind]]
   }
   return design
@@ -92,6 +92,11 @@ function sameDrawing(a: Design, b: Design): boolean {
  * Desenho em que o jogador já mexeu fica como ele deixou. Devolve o mesmo objeto
  * quando não há o que trocar.
  */
-export function rearrange(design: Design, sheet: Sheet, narrow: boolean): Design {
-  return sameDrawing(design, presetOf(sheet, !narrow)) ? presetOf(sheet, narrow) : design
+export function rearrange(design: Design, sheet: Sheet, layout: Layout): Design {
+  const next = presetOf(sheet, layout)
+  if (sameDrawing(design, next)) return design
+  for (const other of ['narrow', 'medium', 'wide'] as const) {
+    if (other !== layout && sameDrawing(design, presetOf(sheet, other))) return next
+  }
+  return design
 }

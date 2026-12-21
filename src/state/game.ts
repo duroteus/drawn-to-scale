@@ -2,7 +2,7 @@ import { addPiece, addWire, canAdd, freeSpot, movePiece, removePiece, removeWire
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
 import type { Balance, Design, MachineId, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
-import { homeOf, presetOf, rearrange } from '../game/layout.ts'
+import { homeOf, presetOf, rearrange, type Layout } from '../game/layout.ts'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
@@ -110,15 +110,15 @@ function load(): GameState {
 
 // ───────────── arranjo da folha ─────────────
 
-/** A tela é estreita demais pra folha inteira (celular)? Quem diz é a folha, ao se medir. */
-let narrow = false
+/** Faixa de desenho inicial, escolhida pela folha ao se medir. */
+let layout: Layout = 'wide'
 
 /** As pranchas em que ninguém mexeu passam pro arranjo que cabe na tela. */
 function arranged(s: GameState): GameState {
   let designs = s.designs
   const fix = (key: string, sheet: GameLevel) => {
     const current = designs[key]
-    const next = current && rearrange(current, sheet, narrow)
+    const next = current && rearrange(current, sheet, layout)
     if (next && next !== current) designs = { ...designs, [key]: next }
   }
   for (const level of [...LEVELS, ...ADVANCED]) fix(level.id, level)
@@ -312,14 +312,18 @@ export function say(notice: Notice, tone: Note['tone'] = 'info'): void {
 
 // ───────────── arranjo da folha ─────────────
 
-/** A folha avisa quando a tela passa a ser (ou deixa de ser) estreita. */
-export function setNarrow(next: boolean): void {
-  if (next === narrow) return
-  narrow = next
+export function setLayout(next: Layout): void {
+  if (next === layout) return
+  layout = next
   game.set(arranged)
 }
 
 // ───────────── edição do desenho ─────────────
+
+/** O motivo da recusa anterior não se aplica ao novo fio. */
+export function clearWireRefusal(): void {
+  game.set((s) => (s.note?.notice.type === 'wire-refused' ? { ...s, note: null } : s))
+}
 
 /** Troca o desenho da prancha atual e guarda o anterior pra desfazer. */
 function commit(next: Design, selection?: Selection | null): void {
@@ -331,6 +335,7 @@ function commit(next: Design, selection?: Selection | null): void {
       designs: { ...s.designs, [designKey(levelOf(s))]: next },
       past: [...s.past.slice(-60), current],
       future: [],
+      note: s.note?.notice.type === 'wire-refused' ? null : s.note,
       selection: selection === undefined ? s.selection : selection,
     }
   })
@@ -345,7 +350,7 @@ export function place(kind: PieceKind, at?: { x: number; y: number }): void {
     say({ type: 'none-left', kind }, 'bad')
     return
   }
-  const home = homeOf(kind, level, narrow)
+  const home = homeOf(kind, level, layout)
   const spot = freeSpot(designOf(s), at?.x ?? home.x, at?.y ?? home.y)
   const { design, id } = addPiece(designOf(s), kind, spot.x, spot.y)
   commit(design, { type: 'piece', id })
@@ -529,7 +534,7 @@ export function redo(): void {
 export function resetSheet(): void {
   const s = game.get()
   if (s.mode !== 'edit') return
-  commit(presetOf(levelOf(s), narrow), null)
+  commit(presetOf(levelOf(s), layout), null)
 }
 
 // ───────────── ensaio ─────────────

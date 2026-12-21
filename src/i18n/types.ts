@@ -246,6 +246,9 @@ export interface Messages {
   }
 
   notes: {
+    brief: string
+    report: string
+    detail(name: string): string
     region: string
     /** "Prancha 3 de 9, nível júnior" */
     sheet(number: number, total: number, tier: Tier): string

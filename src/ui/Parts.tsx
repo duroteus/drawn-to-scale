@@ -37,15 +37,18 @@ export function Parts() {
   const kinds = KIND_ORDER.filter((k) => (level.inventory[k] ?? 0) > 0)
 
   function onPointerDown(e: ReactPointerEvent, kind: PieceKind) {
-    if (e.button !== 0) return
+    if (e.button !== 0 || !e.isPrimary) return
     dragged.current = false
     const start = { x: e.clientX, y: e.clientY }
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return
       if (!dragged.current && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return
+      if (!dragged.current) peek(null)
       dragged.current = true
       setGhost({ kind, x: ev.clientX, y: ev.clientY, over: boardView.contains(ev.clientX, ev.clientY) })
     }
     const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return
       stop.current?.()
       if (!dragged.current || ev.type !== 'pointerup' || !boardView.contains(ev.clientX, ev.clientY)) return
       const p = boardView.toSheet(ev.clientX, ev.clientY)
@@ -83,14 +86,18 @@ export function Parts() {
                 className="part pressable"
                 disabled={disabled}
                 onPointerDown={(e) => !disabled && onPointerDown(e, kind)}
-                onClick={() => {
+                onClick={(e) => {
                   // Um arrasto termina num clique no mesmo botão: esse não conta.
-                  if (!dragged.current) place(kind)
+                  if (!dragged.current || e.detail === 0) place(kind)
                   dragged.current = false
                 }}
-                onPointerEnter={() => peek(kind)}
+                onPointerEnter={(e) => {
+                  if (!disabled && e.pointerType !== 'touch' && e.buttons === 0) peek(kind)
+                }}
                 onPointerLeave={() => peek(null)}
-                onFocus={() => peek(kind)}
+                onFocus={(e) => {
+                  if (e.currentTarget.matches(':focus-visible')) peek(kind)
+                }}
                 onBlur={() => peek(null)}
                 aria-label={t.parts.describe(t.pieces[kind].name, left, total, onMachine ? t.machines.from(price) : price)}
               >

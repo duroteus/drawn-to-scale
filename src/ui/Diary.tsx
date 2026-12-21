@@ -21,7 +21,13 @@ export function Diary({ follow }: { follow: boolean }) {
   useEffect(() => {
     if (!follow) return
     const el = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
-    el?.scrollIntoView({ block: 'nearest' })
+    // Só as notas acompanham a reprodução. Rolar a página tiraria o desenho de vista.
+    const panel = el?.closest<HTMLElement>('.notes__body')
+    if (!el || !panel || !panel.clientHeight) return
+    const row = el.getBoundingClientRect()
+    const box = panel.getBoundingClientRect()
+    if (row.bottom > box.bottom) panel.scrollTop += row.bottom - box.bottom
+    else if (row.top < box.top) panel.scrollTop += row.top - box.top
   }, [now, follow])
 
   if (!result || !design) return null

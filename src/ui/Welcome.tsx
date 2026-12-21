@@ -26,7 +26,7 @@ export function WelcomeDialog() {
       if (show && !el.open) {
         el.showModal()
         // O foco vai pro "Começar", não pro fechar: é a ação esperada.
-        el.querySelector<HTMLButtonElement>('.welcome__start')?.focus()
+        el.querySelector<HTMLButtonElement>('.welcome__start')?.focus({ preventScroll: true })
       }
       if (!open && el.open) el.close()
     }

@@ -180,6 +180,10 @@
   padding: 18px 18px 0;
 }
 
+.notes__toggle {
+  display: none;
+}
+
 .notes__body {
   /* Referência de posição pros textos de leitor de tela lá dentro: sem isso, os que
      ficam abaixo da dobra esticam a página e criam uma barra de rolagem fantasma. */
@@ -208,8 +212,8 @@
 
 .notes__ask {
   margin-top: 8px;
-  font-size: 15px;
-  font-weight: 560;
+  font-size: 16px;
+  font-weight: 620;
   line-height: 1.35;
 }
 
@@ -303,6 +307,11 @@
   margin-bottom: 5px;
 }
 
+.brief p {
+  line-height: 1.52;
+  text-wrap: pretty;
+}
+
 .brief p + p {
   margin-top: 8px;
 }
@@ -341,6 +350,10 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 1;
+}
+
+.need__label {
+  font-weight: 540;
 }
 
 .need__value {
@@ -857,24 +870,23 @@
   gap: 4px;
 }
 
-/* Folha vazia: o que falta desenhar aparece em fantasma, com a instrução embaixo. */
+/* Folha vazia: o que falta desenhar aparece em fantasma, com a instrução em cima. */
 .board__empty {
   position: absolute;
-  top: 430px;
-  left: 240px;
-  right: 40px;
+  top: 132px;
+  width: var(--drawing-width);
   color: var(--ink-2);
-  font-size: 17px;
+  font-size: clamp(16px, 14px / var(--scale), 22px);
   line-height: 1.5;
   text-align: center;
+  pointer-events: none;
 }
 
-/* Tela estreita: o recado fica na faixa onde as peças começam, que é o que cabe na tela. */
-.board__sheet.is-narrow .board__empty {
-  top: 424px;
-  left: 0;
-  right: auto;
-  width: 520px;
+.board__empty strong {
+  display: block;
+  color: var(--ink);
+  font-size: 1.12em;
+  font-weight: 720;
 }
 
 /* O fantasma ocupa o mesmo espaço de uma peça de verdade: a miniatura cai em cima dele. */
@@ -883,8 +895,23 @@
   display: flex;
   justify-content: center;
   width: 120px;
-  opacity: 0.42;
+  opacity: 0.6;
   pointer-events: none;
+  transition: opacity var(--dur-press) ease;
+}
+
+.board__ghost.is-preview {
+  opacity: 1;
+}
+
+.board__ghost.is-preview .model {
+  --m-top: var(--paper-hi);
+  --m-left: var(--paper-deep);
+  --m-right: var(--rule-soft);
+}
+
+.board__ghost.is-preview .m-body {
+  fill: var(--paper-deep);
 }
 
 .board__ghost .model {
@@ -910,6 +937,24 @@
   display: none;
 }
 
+/* A recusa acompanha a tentativa, mesmo com a linha de voz fora da tela. */
+.board__refusal {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 10px;
+  bottom: 10px;
+  width: fit-content;
+  max-width: min(46ch, 100% - 20px);
+  margin-inline: auto;
+  padding: 6px 10px;
+  background: var(--paper-hi);
+  border: 1px dashed currentColor;
+  color: var(--pencil);
+  font-weight: 600;
+  font-size: 13px;
+  pointer-events: none;
+}
+
 /* fios */
 
 .wire__line,
@@ -930,7 +975,7 @@
 .wire__hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 16;
+  stroke-width: max(16px, 18px / var(--scale));
   pointer-events: stroke;
   cursor: pointer;
 }
@@ -942,6 +987,11 @@
 
 .wire__hit:hover + .wire__line {
   stroke-width: 2.4;
+}
+
+.wire.is-related .wire__line,
+.wire.is-related .wire__arrow {
+  stroke-width: 2.3;
 }
 
 .wire.is-selected .wire__line,
@@ -988,6 +1038,7 @@
 .wire__arrow {
   transition:
     stroke var(--dur-switch) ease,
+    stroke-width var(--dur-press) ease,
     opacity var(--dur-switch) ease;
 }
 
@@ -1026,17 +1077,17 @@
 
 .token__name {
   margin-top: 1px;
-  font-size: 13px;
+  font-size: clamp(14px, 12px / var(--scale), 18px);
   font-weight: 760;
-  line-height: 15px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
 .token__meta,
 .token__tag {
   color: var(--ink-2);
-  font-size: 11.5px;
-  line-height: 14px;
+  font-size: clamp(12px, 10.5px / var(--scale), 16px);
+  line-height: 15px;
   white-space: nowrap;
 }
 
@@ -1160,6 +1211,7 @@
 
 /* O anel no chão da peça: aparece quando um fio pode (ou não pode) ligar nela, e quando ela lota. */
 .token__ring {
+  z-index: -1;
   position: absolute;
   top: 43px;
   left: 50%;
@@ -1172,8 +1224,20 @@
   transition: border-color var(--dur-press) ease;
 }
 
+/* Fio no ar: o pontilhado convida a ligar. O traço fecha quando o fio encaixa. */
+.token.is-candidate .token__ring {
+  border-color: var(--ink-2);
+  border-style: dashed;
+}
+
+/* A seta de prévia termina na silhueta e precisa ficar visível. */
+.token:is(.is-drop-ok, .is-drop-bad) .token__port {
+  opacity: 0;
+}
+
 .token.is-drop-ok .token__ring {
   border-color: var(--ink);
+  background: rgb(var(--shade) / 0.16);
 }
 
 .token.is-drop-bad .token__ring,
@@ -1202,7 +1266,11 @@
 .token__port::after {
   content: '';
   position: absolute;
-  inset: -9px;
+  inset: -10px;
+}
+
+.board.is-tutorial .token__port {
+  opacity: 0.72;
 }
 
 .token:hover .token__port,
@@ -1216,9 +1284,19 @@
   transform: scale(1.3);
 }
 
-@media (hover: none) {
+@media (any-pointer: coarse) {
   .token__port {
     opacity: 1;
+    box-shadow: 0 0 0 3px rgb(var(--shade) / 0.12);
+  }
+
+  .token__port::after {
+    inset: -15px;
+  }
+
+  .wire__cut circle {
+    stroke-width: 2;
+    r: 16px;
   }
 }
 
@@ -1423,7 +1501,7 @@
 
 /* ───────────── bancada de ensaio ───────────── */
 
-/* As três faixas têm altura fixa: a bancada não muda de tamanho entre desenhar e ensaiar. */
+/* Bandeja ou controles em cima, ensaio e gráfico no meio, narração e legenda embaixo. */
 .bench {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1449,10 +1527,11 @@
 
 .bench__main {
   grid-area: main;
-  align-self: start;
+  align-self: center;
+  padding-bottom: 33px; /* altura das fases e da régua abaixo do gráfico */
 }
 
-/* A bandeja de peças: um compartimento por tipo, separados por uma linha fina. */
+/* Os botões da bandeja têm a mesma borda e relevo das ferramentas. */
 .parts {
   display: flex;
   align-items: stretch;
@@ -1468,6 +1547,7 @@
   display: flex;
   flex: 1;
   flex-wrap: wrap;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -1481,16 +1561,22 @@
 .part {
   display: grid;
   grid-template-columns: 40px auto auto;
-  column-gap: 8px;
+  column-gap: 6px;
   align-items: center;
-  padding: 1px 13px 1px 7px;
-  border: 0;
-  border-left: 1px solid var(--rule-soft);
-  background: none;
+  min-height: 46px;
+  padding: 2px 10px 2px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-hi);
+  box-shadow: var(--elev-button);
   text-align: left;
   white-space: nowrap;
   cursor: grab;
   touch-action: none;
+}
+
+.part:enabled:active {
+  cursor: grabbing;
 }
 
 .part .model {
@@ -1498,7 +1584,12 @@
 }
 
 /* Passar o cursor levanta a miniatura um nada: é o convite pra pegar. */
-.part:not(:disabled):hover .model__body {
+.part:enabled:is(:hover, :focus-visible) {
+  border-color: var(--ink);
+  background: #fff;
+}
+
+.part:enabled:is(:hover, :focus-visible) .model__body {
   transform: translateY(-3px);
 }
 
@@ -1523,7 +1614,10 @@
 }
 
 .part:disabled {
-  opacity: 0.42;
+  border-color: var(--rule-soft);
+  background: none;
+  box-shadow: none;
+  opacity: 0.65;
   cursor: default;
 }
 
@@ -1540,6 +1634,26 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* Alinha as colunas quando a bandeja tem mais de uma fileira de peças. */
+@media (min-width: 701px) {
+  .parts:has(li:nth-child(4)) {
+    width: 100%;
+  }
+
+  .parts__list:has(li:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  }
+
+  .parts__list:has(li:nth-child(4)) .part {
+    width: 100%;
+    height: 100%;
+    padding-inline: 5px;
+    column-gap: 4px;
+    white-space: normal;
+  }
 }
 
 /* Sem largura pros dois grupos lado a lado (uns 610 px), cada um ocupa uma linha de ponta
@@ -1699,7 +1813,20 @@
 }
 
 .load {
-  opacity: 0.42;
+  opacity: 0.28;
+  transition: opacity var(--dur-switch) ease;
+}
+
+.timeline.is-live .load {
+  opacity: 0.46;
+}
+
+.timeline.is-live .timeline__track:is(:hover, :active) {
+  background: rgb(var(--shade) / 0.06);
+}
+
+.timeline.is-live .timeline__track:is(:hover, :active) .timeline__needle::before {
+  transform: scale(1.4);
 }
 
 .load--read {
@@ -1773,6 +1900,7 @@
   left: -4px;
   border: 5px solid transparent;
   border-top-color: var(--ink);
+  transition: transform var(--dur-press) var(--ease-out);
 }
 
 .timeline__phases {
@@ -2773,26 +2901,38 @@
   }
 
   .board {
-    height: clamp(320px, 56dvh, 560px);
+    height: clamp(406px, 46svh, 540px);
   }
 
   /* Com a coluna em cima do desenho, título e requisitos ficam lado a lado com o resto. */
   .notes {
     flex-direction: row;
-    max-height: 32dvh;
+    /* Trocar o texto pela ficha da peça não pode mover a folha sob o cursor. */
+    height: clamp(200px, 26svh, 290px);
     border-right: 0;
     border-bottom: 1px solid var(--rule);
   }
 
   .notes__top {
     flex: 0 0 42%;
-    padding-bottom: 14px;
+    padding: 14px;
     overflow-y: auto;
   }
 
   .notes__body {
-    padding-top: 4px;
+    padding: 0 14px 12px;
     border-left: 1px solid var(--rule-soft);
+  }
+
+  .notes__body > section {
+    margin-top: 9px;
+    padding-top: 8px;
+  }
+
+  .notes__body > section:first-child {
+    margin-top: 0;
+    padding-top: 12px;
+    border: 0;
   }
 
   .lower {
@@ -2874,22 +3014,106 @@
 
   .notes {
     flex-direction: column;
-    max-height: none;
+    height: auto;
   }
 
   .notes__top {
     flex: none;
-    padding-bottom: 0;
+    padding: 12px 14px 6px;
     overflow: visible;
+  }
+
+  .notes h1 {
+    font-size: 26px;
+  }
+
+  .notes__ask {
+    margin-top: 4px;
+    font-size: 14px;
+  }
+
+  .needs {
+    margin-top: 9px;
+    padding-top: 7px;
+  }
+
+  .needs__list {
+    margin-top: 1px;
+  }
+
+  .notes__toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 40px;
+    padding: 6px 14px;
+    border: 0;
+    border-top: 1px solid var(--rule-soft);
+    background: rgb(var(--shade) / 0.045);
+    font-size: 13px;
+    font-weight: 660;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .notes__toggle:is(:active, [aria-expanded='true']) {
+    background: var(--paper-deep);
+  }
+
+  .notes__toggle .icon {
+    transform: rotate(90deg);
+    transition: transform var(--dur-switch) var(--ease-out);
+  }
+
+  .notes__toggle[aria-expanded='true'] .icon {
+    transform: rotate(-90deg);
+  }
+
+  .notes__toggle:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .notes__toggle[aria-expanded='false'] + .notes__body {
+    display: none;
   }
 
   .notes__body {
-    overflow: visible;
-    padding-top: 0;
+    flex: none;
+    height: clamp(190px, 36svh, 350px);
     border-left: 0;
   }
 
+  /* O laudo termina nos botões de revisão e de próxima prancha. Deixe a
+     página rolar até eles, sem outra barra de rolagem no meio do texto. */
+  .notes__body:has(.laudo--outcome) {
+    height: auto;
+  }
+
+  .board {
+    height: clamp(360px, 46svh, 490px);
+  }
+
+  /* A primeira linha da grade também pode receber peças. */
+  .board:not(.is-playing) .board__view {
+    top: 44px;
+  }
+
+  .board__tools {
+    top: 7px;
+    left: 7px;
+  }
+
+  .board__tools .tool {
+    height: 34px;
+    min-width: 34px;
+  }
+
+  .board__tools .tool--text {
+    padding-inline: 6px;
+  }
+
   .parts {
+    width: 100%;
     flex-wrap: wrap;
   }
 
@@ -2898,28 +3122,69 @@
     margin-bottom: 4px;
   }
 
-  .part:first-child {
-    border-left: 0;
-    padding-left: 0;
+  .parts__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    flex: 1 0 100%;
+  }
+
+  .part {
+    width: 100%;
+    height: 100%;
+    grid-template-columns: 32px auto auto;
+    padding: 3px 5px;
+    column-gap: 4px;
+    white-space: normal;
+  }
+
+  .part .model {
+    width: 32px;
   }
 
   .bench {
+    padding: 9px 10px;
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'top'
       'main'
+      'voice'
       'timeline'
-      'foot';
+      'legend';
+  }
+
+  /* A explicação da ligação ou do ensaio fica junto dos controles. */
+  .bench__foot {
+    display: contents;
+  }
+
+  .voice {
+    grid-area: voice;
+    height: auto;
+    min-height: 42px;
+    font-size: 14px;
+  }
+
+  .page[data-mode='edit'] .voice__line {
+    display: block;
+  }
+
+  .bench__main {
+    padding-bottom: 0;
   }
 
   .btn--run {
     width: 100%;
   }
 
-  /* Em coluna única a legenda fica embaixo da voz, encostada na esquerda. */
   .legend {
+    grid-area: legend;
     justify-content: flex-start;
     margin-left: 0;
+  }
+
+  .legend ul {
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 
   .block {
@@ -2950,7 +3215,7 @@
     align-content: center;
     align-items: center;
     gap: 5px 6px;
-    padding: 7px 12px 8px;
+    padding: 7px 8px 8px;
     border-right: 0;
     border-bottom: 1px solid var(--rule-soft);
   }
@@ -2975,9 +3240,80 @@
 }
 
 /* Celular estreito (360px): com Instalar e Compartilhar, o nome encolhe pra caber a fileira de ícones. */
-@media (max-width: 380px) {
+@media (max-width: 385px) {
   .block__brand {
     font-size: 12.5px;
+  }
+}
+
+@media (max-width: 359px) {
+  .transport__time {
+    min-width: 42px;
+    margin-inline: 0;
+    font-size: 13px;
+  }
+
+  .speed button {
+    min-width: 29px;
+    padding-inline: 3px;
+  }
+
+  .transport__actions .btn {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+
+  .legend ul {
+    gap: 2px 8px;
+  }
+
+  .board__tools .tool--text .icon {
+    display: none;
+  }
+
+  .part {
+    padding-inline: 2px;
+    column-gap: 3px;
+  }
+
+  .part__name {
+    font-size: 12px;
+  }
+
+  .block__brand {
+    display: grid;
+    gap: 0;
+    font-size: 14px;
+  }
+
+  .block__fields > div {
+    padding-inline: 6px;
+  }
+}
+
+/* Na faixa intermediária, cabem as 580 unidades da grade a 65% e as ferramentas. */
+@media (min-width: 580px) and (max-width: 700px) {
+  .board {
+    min-height: 434px;
+  }
+}
+
+@media (max-width: 700px) and (max-height: 680px) {
+  .notes__top {
+    padding-top: 7px;
+  }
+
+  .notes__no {
+    font-size: 12px;
+  }
+
+  .notes h1 {
+    font-size: 23px;
+  }
+
+  .needs {
+    margin-top: 5px;
+    padding-top: 4px;
   }
 }
 
@@ -3008,6 +3344,8 @@
   }
 
   .notes__top {
+    max-height: 68%;
+    overflow-y: auto;
     padding-top: 14px;
   }
 
@@ -3179,6 +3517,39 @@
   min-width: 132px;
   padding: 8px 18px;
   font-size: 15px;
+}
+
+@media (max-width: 520px) {
+  .index {
+    padding: 9px 12px 20px;
+  }
+
+  .index__sheet,
+  .welcome .index__sheet {
+    padding: 14px;
+  }
+
+  .index__item {
+    gap: 6px;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    padding-inline: 3px;
+  }
+
+  .welcome__brand {
+    font-size: clamp(20px, 6vw, 26px);
+  }
+
+  .welcome__hello {
+    font-size: 14px;
+  }
+
+  .welcome .welcome__lead {
+    font-size: 15px;
+  }
+
+  .welcome__start {
+    width: 100%;
+  }
 }
 
 /* O link que reabre as boas-vindas, no índice: sem a régua, o apoio logo abaixo já tem a dele. */

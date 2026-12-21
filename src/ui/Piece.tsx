@@ -103,6 +103,7 @@ interface Props {
   selected: boolean
   /** Um fio está sendo arrastado por cima desta peça: pode ligar ou não? */
   drop: 'ok' | 'bad' | null
+  candidate: boolean
   onWireStart: (id: string, e: PointerEvent) => void
 }
 
@@ -110,7 +111,7 @@ interface Props {
  * Uma peça na folha: a miniatura em pé, o nome embaixo. Pegar levanta a miniatura do
  * papel (a sombra cresce e clareia); soltar faz ela pousar com um quique curto.
  */
-export function Piece({ node, index, selected, drop, onWireStart }: Props) {
+export function Piece({ node, index, selected, drop, candidate, onWireStart }: Props) {
   const editing = useStore(game, (s) => s.mode === 'edit')
   const live = useLive(index)
   const t = useT()
@@ -197,6 +198,7 @@ export function Piece({ node, index, selected, drop, onWireStart }: Props) {
   if (selected) classes.push('is-selected')
   if (held) classes.push('is-held')
   if (settling) classes.push('is-settling')
+  if (candidate) classes.push('is-candidate')
   if (drop) classes.push(`is-drop-${drop}`)
   if (full) classes.push('is-full')
   if (down) classes.push('is-down')

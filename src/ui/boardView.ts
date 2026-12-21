@@ -1,5 +1,5 @@
 import { SHEET } from '../engine/design.ts'
-import { NARROW } from '../game/layout.ts'
+import { WIDTHS, type Layout } from '../game/layout.ts'
 import type { Pt } from './geometry.ts'
 
 /**
@@ -16,14 +16,14 @@ export interface Fit {
   /** Tamanho do palco em pixels: a área visível, ou mais que ela quando a folha não cabe. */
   w: number
   h: number
-  /** A tela é estreita: vale o arranjo concentrado na faixa da esquerda. */
-  narrow: boolean
+  /** Faixa em que começam as peças. */
+  layout: Layout
   /** O palco é maior que a área visível: dá pra arrastar a vista. */
   scroll: boolean
 }
 
 /** Abaixo disso os nomes das peças ficam ilegíveis: em vez de encolher mais, a folha passa a rolar. */
-const MIN_SCALE = 0.72
+const MIN_SCALE = 0.65
 const MAX_SCALE = 1.3
 const PAD = 14
 
@@ -31,12 +31,11 @@ const PAD = 14
  * Tela estreita (celular): a folha inteira não cabe legível. Em vez dela, o que se encaixa
  * na largura é a faixa da esquerda, onde as peças começam; o resto se alcança arrastando.
  */
-const NARROW_MIN = 0.6
-const NARROW_MAX = 1
+const NARROW_MIN = 0.52
 const NARROW_PAD = 6
 
 export const boardView = {
-  fit: { k: 1, tx: 0, ty: 0, w: SHEET.w, h: SHEET.h, narrow: false, scroll: false } as Fit,
+  fit: { k: 1, tx: 0, ty: 0, w: SHEET.w, h: SHEET.h, layout: 'wide', scroll: false } as Fit,
   /** O elemento que rola (a janela por onde se vê o palco). */
   el: null as HTMLElement | null,
 
@@ -66,21 +65,24 @@ export const boardView = {
  * estreita onde as peças começam.
  */
 export function fitSheet(w: number, h: number): Fit {
-  const narrow = (w - PAD * 2) / SHEET.w < MIN_SCALE
-  const pad = narrow ? NARROW_PAD : PAD
-  const k = narrow
-    ? Math.max(NARROW_MIN, Math.min(NARROW_MAX, (w - pad * 2) / NARROW.w, (h - pad * 2) / SHEET.h))
-    : Math.max(MIN_SCALE, Math.min(MAX_SCALE, (w - pad * 2) / SHEET.w, (h - pad * 2) / SHEET.h))
-  const stageW = Math.max(w, Math.ceil(SHEET.w * k + pad * 2))
+  // Escolhe a maior faixa que ainda deixa os nomes legíveis. A altura só afeta
+  // o zoom, assim a troca da bandeja pelos controles não rearranja as peças.
+  const wide = w >= WIDTHS.wide * MIN_SCALE + PAD * 2
+  const pad = wide ? PAD : NARROW_PAD
+  const layout = wide ? 'wide' : w >= WIDTHS.medium * MIN_SCALE + pad * 2 ? 'medium' : 'narrow'
+  const width = WIDTHS[layout]
+  const min = layout === 'narrow' ? NARROW_MIN : MIN_SCALE
+  const k = Math.max(min, Math.min(MAX_SCALE, (w - pad * 2) / width, (h - pad * 2) / SHEET.h))
+  const tx = Math.max(pad, (w - width * k) / 2)
+  const stageW = Math.max(w, Math.ceil(SHEET.w * k + tx + pad))
   const stageH = Math.max(h, Math.ceil(SHEET.h * k + pad * 2))
   return {
     k,
-    // Estreita, a folha começa encostada na esquerda: é onde está o desenho.
-    tx: narrow ? pad : (stageW - SHEET.w * k) / 2,
+    tx,
     ty: (stageH - SHEET.h * k) / 2,
     w: stageW,
     h: stageH,
-    narrow,
+    layout,
     scroll: stageW > w || stageH > h,
   }
 }
