@@ -29,6 +29,19 @@ export interface PieceText {
   does: string
   /** O que vale saber antes de usar, com os números da peça no tamanho dela. */
   facts(spec: PieceSpec): string[]
+  /** Peça que muda de estado no ensaio (o disjuntor): o que ela faz em cada um. */
+  states?: Record<PieceStateId, PieceState>
+  /** Uma frase que fecha a explicação dos estados. */
+  statesNote?: string
+}
+
+/** Os estados do disjuntor. */
+export type PieceStateId = 'closed' | 'open' | 'half'
+
+/** Um estado de uma peça: o nome que aparece embaixo dela no ensaio e o que ela faz nele. */
+export interface PieceState {
+  name: string
+  does: string
 }
 
 /**
@@ -361,6 +374,8 @@ export interface Messages {
     queued(n: number): string
     /** O que aparece no lugar do custo na peça dos usuários. */
     customers: string
+    /** Embaixo do serviço de fora, no lugar do preço: ele não é do jogador e não custa nada. */
+    outside: string
     describe(name: string, down: boolean, size: Size): string
   }
 

@@ -1,5 +1,5 @@
 import type { Design, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
-import type { Format, PieceRef, PieceText } from './types.ts'
+import type { Format, PieceRef, PieceStateId, PieceText } from './types.ts'
 
 /** O que os idiomas têm em comum: como arredondar um número não muda com a língua. */
 
@@ -36,6 +36,9 @@ export function sharesReads(design: Design, db: PieceNode): boolean {
 export function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
+
+/** Os estados do disjuntor, na ordem em que acontecem. */
+export const PIECE_STATES: readonly PieceStateId[] = ['closed', 'open', 'half']
 
 /** A chave de um par de tipos de peça, igual nos dois sentidos. */
 export const pairKey = (a: PieceKind, b: PieceKind): string => [a, b].sort().join('+')

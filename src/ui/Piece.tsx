@@ -269,6 +269,8 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
   const tripped = live !== null && node.kind === 'breaker' && live.aux === 1
   // Modo avançado: o algoritmo do balanceador vai escrito embaixo dele, no lugar do preço fixo.
   const balance = packets && node.kind === 'lb' ? t.balance.short[balanceOf(node)] : null
+  // O que vai no lugar do preço em quem não custa nada: os usuários, e o serviço de fora.
+  const free = node.kind === 'partner' ? t.piece.outside : t.piece.customers
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !e.isPrimary) return
@@ -389,7 +391,7 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
         <Status node={node} live={live} packets={packets} />
       ) : (
         <span className="token__meta token__meta--static">
-          {balance ?? (spec.cost ? t.format.money(spec.cost) : t.piece.customers)}
+          {balance ?? (spec.cost ? t.format.money(spec.cost) : free)}
           {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
           {machine && <span className="token__size">{machine.id}</span>}
         </span>
@@ -398,7 +400,7 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
       <span className="token__tip" aria-hidden="true">
         <strong>{t.pieceName(node)}</strong>
         <span>
-          {spec.cost ? t.format.money(spec.cost) : t.piece.customers}
+          {spec.cost ? t.format.money(spec.cost) : free}
           {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
         </span>
       </span>

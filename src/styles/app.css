@@ -699,6 +699,49 @@
   background: var(--ink);
 }
 
+.detail__states {
+  display: grid;
+  gap: 8px;
+}
+
+.detail__states li {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  column-gap: 10px;
+  align-items: start;
+}
+
+.detail__states strong {
+  font-weight: 800;
+}
+
+/* A chave de cada estado do disjuntor: fechada, aberta e meio aberta. */
+.switch {
+  margin-top: 0.12em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.switch circle {
+  fill: var(--paper, #fff);
+}
+
+.switch--open .switch__lever {
+  stroke: var(--pencil);
+}
+
+.switch--half .switch__lever {
+  stroke: var(--warn-ink);
+  stroke-dasharray: 3 2.6;
+}
+
+.switch .switch__probe {
+  fill: var(--warn-ink);
+  stroke: none;
+}
+
 .detail__meta {
   color: var(--ink-2);
   font-size: 13px;

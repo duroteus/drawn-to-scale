@@ -12,7 +12,7 @@ import type { Locale } from './detect.ts'
 import { en, whyNot as whyNotEn } from './en.ts'
 import { pt, whyNot as whyNotPt } from './pt.ts'
 import { wordsOf } from './index.ts'
-import { pairKey } from './shared.ts'
+import { PIECE_STATES, pairKey } from './shared.ts'
 import type { Messages, Notice } from './types.ts'
 
 /**
@@ -161,6 +161,18 @@ describe('os dois idiomas', () => {
     }
     expect(pt.pieces.server.facts(specOf({ kind: 'server', size: 4 }))[0]).toBe('Atende 12 pedidos por vez')
     expect(en.pieces.db.facts(specOf({ kind: 'db', size: 2 }))[0]).toBe('Handles 6 operations at a time')
+  })
+
+  it('explicam os três estados do disjuntor com os mesmos nomes que aparecem embaixo da peça', () => {
+    for (const code of LOCALES) {
+      const { states } = ALL[code].pieces.breaker
+      const shown = ALL[code].piece.breaker
+      // O jogador lê "meio aberto" embaixo da peça no ensaio e acha a mesma palavra na explicação.
+      expect(PIECE_STATES.map((id) => states?.[id].name.toLowerCase()), code).toEqual([shown.closed, shown.open, shown.testing])
+    }
+    expect(pt.pieces.breaker.states?.open.does).toBe('com 3 falhas seguidas, desarma e devolve erro na hora por 3 s.')
+    expect(pt.piece.breaker.testing).toBe('meio aberto')
+    expect(en.piece.breaker.testing).toBe('half-open')
   })
 
   it('não têm texto esquecido sem traduzir', () => {

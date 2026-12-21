@@ -99,12 +99,14 @@ const pieces: Record<PieceKind, PieceText> = {
   breaker: {
     label: 'Disjuntor',
     name: 'Disjuntor',
-    does: 'Fica entre o servidor e um serviço de fora. Quando o serviço trava, ele para de esperar e devolve erro na hora, pra não prender as vagas do servidor.',
-    facts: () => [
-      `Espera a resposta por ${seconds(RESILIENCE.wait)}`,
-      `Com ${breaker.cap} falhas seguidas, abre por ${seconds(RESILIENCE.open)}`,
-      'Depois deixa um pedido passar pra testar',
-    ],
+    does: 'Fica entre o servidor e um serviço de fora. Como o disjuntor do quadro de luz, desarma quando o serviço começa a falhar, pra não prender as vagas do servidor.',
+    facts: () => [],
+    states: {
+      closed: { name: 'Fechado', does: `as chamadas passam. Espera cada resposta por ${seconds(RESILIENCE.wait)}.` },
+      open: { name: 'Aberto', does: `com ${breaker.cap} falhas seguidas, desarma e devolve erro na hora por ${seconds(RESILIENCE.open)}.` },
+      half: { name: 'Meio aberto', does: 'depois deixa um pedido passar, de teste. Voltou bem, fecha. Falhou, abre de novo.' },
+    },
+    statesNote: 'Os nomes vêm da elétrica: circuito fechado deixa passar, aberto corta.',
   },
   partner: {
     label: 'Parceiro',
@@ -452,7 +454,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'limited':
       return `O limitador conta os pedidos de cada endereço: passou de ${SPECS.limiter.cap} por segundo, corta o resto na hora. É assim que ele segura um robô sem atrapalhar quem usa o site normalmente.`
     case 'breaker-open':
-      return `O disjuntor abre depois de ${SPECS.breaker.cap} falhas seguidas do serviço de fora. Aberto, recusa na hora, sem chamar o serviço: o pedido falha, mas rápido, e o servidor não fica preso esperando. A cada ${secs(RESILIENCE.open)} ele deixa um pedido passar pra testar se o serviço voltou.`
+      return `O disjuntor abre depois de ${SPECS.breaker.cap} falhas seguidas do serviço de fora. Aberto, recusa na hora, sem chamar o serviço: o pedido falha, mas rápido, e o servidor não fica preso esperando. Passados ${secs(RESILIENCE.open)} ele fica meio aberto: deixa um pedido só passar, pra testar se o serviço voltou.`
     case 'breaker-timeout':
       return `O disjuntor espera o serviço de fora por ${secs(RESILIENCE.wait)} e desiste. Esses são os pedidos que ele ainda deixou passar: depois de ${SPECS.breaker.cap} desistências seguidas, ele abre.`
     case 'no-partner':
@@ -872,12 +874,12 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Tudo normal', 'Movimento subindo', 'Parceiro lento', 'Parceiro de volta'],
     hints: [
       'Monte o sistema pro pico e ligue os servidores no parceiro. Rode e olhe as vagas quando ele fica lento: elas enchem de compras esperando, e as consultas ficam de fora.',
-      `Um Disjuntor entra entre o servidor e o parceiro. Ele espera só ${seconds(RESILIENCE.wait)} e, com ${breaker.cap} falhas seguidas, passa a recusar na hora, sem nem chamar.`,
+      `Um Disjuntor entra entre o servidor e o parceiro. Ele espera só ${seconds(RESILIENCE.wait)} e, com ${breaker.cap} falhas seguidas, abre: passa a recusar na hora, sem nem chamar.`,
       'Ligue cada servidor no disjuntor, e o disjuntor no parceiro, em vez de ligar os servidores direto nele. A compra falha rápido e a vaga volta pra quem quer ver o cardápio.',
     ],
     lesson: {
       title: 'Errar rápido',
-      body: 'Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, para de chamar por um tempo e testa de vez em quando pra ver se voltou. Você perde as compras daqueles segundos, que já estavam perdidas, e salva todo o resto.',
+      body: 'Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, abre (para de chamar por um tempo) e, meio aberto, deixa um pedido passar pra ver se o serviço voltou. Você perde as compras daqueles segundos, que já estavam perdidas, e salva todo o resto.',
     },
   },
 
@@ -1512,7 +1514,7 @@ export const pt: Messages = {
     down: 'fora do ar',
     faulty: 'com defeito',
     slow: 'lento',
-    breaker: { closed: 'fechado', open: 'aberto', testing: 'testando' },
+    breaker: { closed: 'fechado', open: 'aberto', testing: 'meio aberto' },
     cut: (n) => `cortou ${n}`,
     load: (busy, slots, waiting) => `${busy} de ${slots} vagas ocupadas, ${waiting} esperando`,
     primary: 'principal',
@@ -1520,6 +1522,7 @@ export const pt: Messages = {
     hits: (percent) => `acerta ${percent}%`,
     queued: (n) => `${n} na fila`,
     customers: 'clientes',
+    outside: 'de fora',
     describe: (piece, down, size) => `${piece}${size > 1 ? `, máquina ${SIZES_PT[size].name}` : ''}${down ? ', fora do ar' : ''}`,
   },
 

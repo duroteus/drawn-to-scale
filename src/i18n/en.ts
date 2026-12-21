@@ -112,12 +112,14 @@ const pieces: Record<PieceKind, PieceText> = {
   breaker: {
     label: 'Breaker',
     name: 'Circuit breaker',
-    does: "Sits between the server and an outside service. When the service stalls, it stops waiting and returns an error right away, so the server's slots are not held up.",
-    facts: () => [
-      `Waits ${seconds(RESILIENCE.wait)} for the answer`,
-      `After ${breaker.cap} failures in a row, it opens for ${seconds(RESILIENCE.open)}`,
-      'Then it lets one request through as a test',
-    ],
+    does: "Sits between the server and an outside service. Like a fuse-box breaker, it trips when the service starts failing, so the server's slots are not held up.",
+    facts: () => [],
+    states: {
+      closed: { name: 'Closed', does: `calls go through. It waits ${seconds(RESILIENCE.wait)} for each answer.` },
+      open: { name: 'Open', does: `after ${breaker.cap} failures in a row, it trips: errors right away for ${seconds(RESILIENCE.open)}.` },
+      half: { name: 'Half-open', does: 'then one request goes through as a test. If it works, it closes. If not, it opens again.' },
+    },
+    statesNote: 'As in electricity: a closed circuit lets current through, an open one cuts it.',
   },
   partner: {
     label: 'Partner',
@@ -428,7 +430,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'limited':
       return `The limiter counts the requests from each address: past ${SPECS.limiter.cap} per second, it cuts the rest right away. That is how it holds back a bot without getting in the way of people using the site normally.`
     case 'breaker-open':
-      return `The breaker opens after ${SPECS.breaker.cap} failures in a row from the outside service. Open, it refuses right away without calling the service: the request fails, but fast, and the server isn't left stuck waiting. Every ${secs(RESILIENCE.open)} it lets one request through to test whether the service is back.`
+      return `The breaker opens after ${SPECS.breaker.cap} failures in a row from the outside service. Open, it refuses right away without calling the service: the request fails, but fast, and the server isn't left stuck waiting. After ${secs(RESILIENCE.open)} it goes half-open: it lets a single request through, to test whether the service is back.`
     case 'breaker-timeout':
       return `The breaker waits ${secs(RESILIENCE.wait)} for the outside service and gives up. These are the requests it still let through: after ${SPECS.breaker.cap} in a row, it opens.`
     case 'no-partner':
@@ -842,12 +844,12 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['All normal', 'Traffic climbing', 'Partner slow', 'Partner back'],
     hints: [
       'Build the system for the peak and connect the servers to the partner. Run it and watch the slots when it gets slow: they fill up with orders waiting, and the lookups are left out.',
-      `A Circuit breaker goes between the server and the partner. It waits only ${seconds(RESILIENCE.wait)} and, after ${breaker.cap} failures in a row, starts refusing right away, without even calling.`,
+      `A Circuit breaker goes between the server and the partner. It waits only ${seconds(RESILIENCE.wait)} and, after ${breaker.cap} failures in a row, it opens: it starts refusing right away, without even calling.`,
       'Connect each server to the breaker, and the breaker to the partner, instead of connecting the servers straight to it. The order fails fast and the slot goes back to whoever wants to see the menu.',
     ],
     lesson: {
       title: 'Fail fast',
-      body: 'A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, stops calling for a while and tests now and then to see if the service is back. You lose the orders of those seconds, which were already lost, and save everything else.',
+      body: 'A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, opens (stops calling for a while) and, half-open, lets one request through to see if the service is back. You lose the orders of those seconds, which were already lost, and save everything else.',
     },
   },
 
@@ -1474,7 +1476,7 @@ export const en: Messages = {
     down: 'down',
     faulty: 'broken',
     slow: 'slow',
-    breaker: { closed: 'closed', open: 'open', testing: 'testing' },
+    breaker: { closed: 'closed', open: 'open', testing: 'half-open' },
     cut: (n) => `cut ${n}`,
     load: (busy, slots, waiting) => `${busy} of ${slots} slots busy, ${waiting} waiting`,
     primary: 'primary',
@@ -1482,6 +1484,7 @@ export const en: Messages = {
     hits: (percent) => `${percent}% hits`,
     queued: (n) => `${n} queued`,
     customers: 'customers',
+    outside: 'outside',
     describe: (piece, down, size) => `${piece}${size > 1 ? `, ${SIZES_EN[size].name} machine` : ''}${down ? ', down' : ''}`,
   },
 

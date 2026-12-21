@@ -3,11 +3,31 @@ import { DEFAULT_MACHINE, SIZES, SPECS, canResize, costAt, machineCost, machineO
 import type { PieceSpec } from '../engine/pieces.ts'
 import type { Level, PieceKind, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
+import { PIECE_STATES } from '../i18n/shared.ts'
+import type { PieceStateId } from '../i18n/types.ts'
 import { designOf, game, levelOf, removeSelected, resize } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Icon } from './Symbol.tsx'
 import { Model } from './art.tsx'
 import { BalancePicker, MachinePicker } from './Machines.tsx'
+
+/**
+ * Uma chave elétrica, pra cada estado do disjuntor: fechada, a alavanca encosta nos dois
+ * contatos e deixa passar; aberta, levanta e corta; meio aberta, fica a meio caminho, com
+ * o pedido de teste passando por baixo.
+ */
+function Switch({ state }: { state: PieceStateId }) {
+  const [x, y] = state === 'closed' ? [27, 13] : state === 'open' ? [23.5, 2.5] : [26, 7.5]
+  return (
+    <svg className={`switch switch--${state}`} viewBox="0 0 36 18" width="36" height="18" aria-hidden="true">
+      <path d="M1 13h5.5M29.5 13H35" />
+      <path className="switch__lever" d={`M9 13L${x} ${y}`} />
+      <circle cx="9" cy="13" r="2.4" />
+      <circle cx="27" cy="13" r="2.4" />
+      {state === 'half' && <circle className="switch__probe" cx="18" cy="13" r="1.7" />}
+    </svg>
+  )
+}
 
 /**
  * O que a peça faz e o que vale saber dela, com os números do tamanho em que ela está.
@@ -27,6 +47,19 @@ function About({ kind, spec, on }: { kind: PieceKind; spec: PieceSpec; on?: { no
           ))}
         </ul>
       )}
+      {info.states && (
+        <ul className="detail__states">
+          {PIECE_STATES.map((id) => (
+            <li key={id}>
+              <Switch state={id} />
+              <span>
+                <strong>{info.states![id].name}:</strong> {info.states![id].does}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {info.statesNote && <p className="detail__meta">{info.statesNote}</p>}
     </>
   )
 }
