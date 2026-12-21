@@ -28,3 +28,6 @@ for (const m of [tablet, phone]) m?.addEventListener('change', () => screenSize.
  * ela escolhida, mas não abre nada: senão a janela cobriria a bancada a cada peça nova.
  */
 export const detailFor = createStore<string | null>(null)
+
+/** Quanto o dedo pode se mexer (em pixels da tela) e ainda contar como toque, não como arrasto. */
+export const TAP = 10

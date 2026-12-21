@@ -17,6 +17,7 @@ import type { Pt } from './geometry.ts'
 import { Markup } from './Markup.tsx'
 import { Packets } from './Packets.tsx'
 import { Piece } from './Piece.tsx'
+import { TAP, detailFor } from '../state/narrow.ts'
 
 /** Um fio sendo puxado de uma peça até o cursor. */
 interface Pull {
@@ -156,6 +157,13 @@ export function Board() {
       const last = ev.type === 'pointerup' && boardView.contains(ev.clientX, ev.clientY) ? track(ev) : null
       listen(false)
       stop.current = null
+      // Tocou na bolinha e soltou sem puxar: era um toque na peça. No celular a área de
+      // toque da bolinha cobre boa parte da peça, então o dedo cai nela sem querer.
+      if (ev.type === 'pointerup' && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < TAP) {
+        setPull(null)
+        detailFor.set(id)
+        return
+      }
       if (last?.over && !connect(id, last.over)) {
         // Não ligou: o fio treme em vermelho por um instante, pra mostrar a recusa.
         setPull({ ...last, rejected: true })

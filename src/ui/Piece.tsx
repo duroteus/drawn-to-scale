@@ -10,7 +10,7 @@ import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
 import { reachOf } from './geometry.ts'
-import { detailFor } from '../state/narrow.ts'
+import { TAP, detailFor } from '../state/narrow.ts'
 
 interface Live {
   busy: number
@@ -159,7 +159,8 @@ export function Piece({ node, index, selected, drop, candidate, onWireStart }: P
     const d = drag.current
     if (!d) return
     if (!d.moved) {
-      if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < 4) return
+      // O dedo mexe uns pixels num toque: com ele, a folga antes de virar arrasto é maior.
+      if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < (e.pointerType === 'touch' ? TAP : 4)) return
       d.moved = true
       setHeld(true)
     }
