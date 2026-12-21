@@ -2811,25 +2811,10 @@
     border-bottom: 0;
   }
 
-  /* Com o carimbo deitado, o nome vai numa linha só. */
-  .block__brand {
-    display: flex;
-    gap: 0.3em;
-    align-items: baseline;
-    font-size: 15px;
-  }
-
   /* No dedo, a chave de idioma precisa de um alvo maior. */
   .lang button {
     min-width: 30px;
     height: 26px;
-  }
-
-  /* Com o carimbo deitado, os dois endereços vão ao lado da chave, e não embaixo. */
-  .block__side {
-    flex-direction: row;
-    gap: 6px;
-    align-items: center;
   }
 
   .social__link {
@@ -2941,31 +2926,6 @@
     flex-wrap: wrap;
   }
 
-  /* Falta largura pro nome e a chave de idioma lado a lado: o nome em cima, e embaixo a
-     chave à esquerda e os dois endereços à direita, fechando na mesma largura do nome. */
-  .block__top {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-content: center;
-    align-items: center;
-    gap: 5px 6px;
-    padding: 7px 12px 8px;
-  }
-
-  .block__side {
-    display: contents;
-  }
-
-  .block__brand {
-    grid-column: 1 / -1;
-    padding: 0;
-  }
-
-  .social {
-    justify-self: end;
-    gap: 4px;
-  }
-
   .block__nav {
     flex-basis: 100%;
     border-top: 1px solid var(--rule-soft);
@@ -2974,7 +2934,9 @@
 }
 
 /* Celular: os campos do carimbo já desceram pra linha de baixo, então o do nome ocupa a
-   largura toda. O nome fica à esquerda, e a chave de idioma e os dois endereços à direita. */
+   largura toda, numa linha só: o nome à esquerda, e a chave de idioma e os ícones à direita.
+   No tablet, o carimbo fica como no computador (o nome em três linhas, e ao lado a chave
+   em cima dos ícones), que é o arranjo mais compacto. */
 @media (max-width: 520px) {
   .drafter {
     grid-auto-flow: row;
@@ -2982,14 +2944,33 @@
   }
 
   .block__top {
+    display: grid;
     flex-basis: 100%;
     grid-template-columns: 1fr auto auto;
+    align-content: center;
+    align-items: center;
+    gap: 5px 6px;
+    padding: 7px 12px 8px;
     border-right: 0;
     border-bottom: 1px solid var(--rule-soft);
   }
 
+  .block__side {
+    display: contents;
+  }
+
   .block__brand {
+    display: flex;
     grid-column: 1;
+    gap: 0.3em;
+    align-items: baseline;
+    padding: 0;
+    font-size: 15px;
+  }
+
+  .social {
+    justify-self: end;
+    gap: 4px;
   }
 }
 
