@@ -237,6 +237,30 @@ export function removeWire(design: Design, id: string): Design {
   return { nodes: design.nodes, wires: design.wires.filter((w) => w.id !== id) }
 }
 
+/**
+ * Põe uma peça solta no meio de um fio: o fio de A pra B vira A → peça → B. Só vale pra
+ * peça sem fio nenhum, e só se as duas ligações novas forem válidas no mesmo sentido do
+ * fio (limitador entre os usuários e o balanceador entra; cache entre o servidor e o
+ * banco não, porque o cache não chama o banco). Devolve o desenho novo, ou `null` se a
+ * peça não pode entrar ali.
+ */
+export function spliceInto(design: Design, pieceId: string, wireId: string): Design | null {
+  const wire = design.wires.find((w) => w.id === wireId)
+  if (!wire || wire.from === pieceId || wire.to === pieceId) return null
+  if (design.wires.some((w) => w.from === pieceId || w.to === pieceId)) return null
+  const first = addWire(removeWire(design, wireId), wire.from, pieceId)
+  if (!first.verdict.ok || first.verdict.from !== wire.from) return null
+  const second = addWire(first.design, pieceId, wire.to)
+  if (!second.verdict.ok || second.verdict.from !== pieceId) return null
+  return second.design
+}
+
+/** Uma peça nova deste tipo, que ainda nem está na folha, poderia entrar no meio do fio? */
+export function canSplice(design: Design, kind: PieceKind, wireId: string): boolean {
+  const { design: withPiece, id } = addPiece(design, kind, 0, 0)
+  return spliceInto(withPiece, id, wireId) !== null
+}
+
 /** A peça num tamanho. O tamanho pequeno não fica escrito: é o de toda peça nova. */
 function withSize(node: PieceNode, size: Size): PieceNode {
   const { size: _old, ...rest } = node

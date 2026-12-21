@@ -7,7 +7,7 @@ import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
 import { clearWireRefusal, connect, designOf, disconnect, game, levelOf, pickEndpoint, redo, resetSheet, select, setLayout, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
-import { drawingOnly, setDrawingOnly } from '../state/ui.ts'
+import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
 import type { Fit } from './boardView.ts'
 import { Icon } from './Symbol.tsx'
@@ -116,6 +116,8 @@ export function Board() {
   const editing = useStore(game, (s) => s.mode === 'edit')
   const selection = useStore(game, (s) => s.selection)
   const peeked = useStore(game, (s) => s.peek)
+  // O fio em que a peça na mão entra se for solta agora.
+  const splice = useStore(spliceAt, (v) => v)
   const [ref, fit] = useFit()
   const trash = useRef<HTMLDivElement>(null)
   const [pull, setPull] = useState<Pull | null>(null)
@@ -343,7 +345,7 @@ export function Board() {
                 const selected = selection?.type === 'wire' && selection.id === wire.id
                 const related = editing && selection?.type === 'piece' && (selection.id === wire.from || selection.id === wire.to)
                 return (
-                  <g key={wire.id} className={`wire${selected ? ' is-selected' : related ? ' is-related' : ''}`} style={{ '--i': i } as CSSProperties}>
+                  <g key={wire.id} className={`wire${selected ? ' is-selected' : related ? ' is-related' : ''}${wire.id === splice ? ' is-splice' : ''}`} style={{ '--i': i } as CSSProperties}>
                     <path
                       className="wire__hit"
                       d={shape.d}

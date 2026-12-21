@@ -1,4 +1,4 @@
-import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, removeWire, resizePiece, restore, setBalance, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, spliceInto, removeWire, resizePiece, restore, setBalance, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
@@ -349,14 +349,26 @@ function commit(next: Design, selection?: Selection | null): void {
   })
 }
 
-/** Acrescenta uma peça. Sem posição, ela vai pro lugar de costume daquele tipo. */
-export function place(kind: PieceKind, at?: { x: number; y: number }): void {
+/**
+ * Acrescenta uma peça. Sem posição, ela vai pro lugar de costume daquele tipo. Solta em
+ * cima de um fio em que ela pode entrar (`into`), fica ali e entra no meio dele: é uma
+ * ação só, e um Desfazer tira a peça e devolve o fio.
+ */
+export function place(kind: PieceKind, at?: { x: number; y: number }, into?: string | null): void {
   const s = game.get()
   if (s.mode !== 'edit') return
   const level = levelOf(s)
   if (!canAdd(designOf(s), level, kind)) {
     say({ type: 'none-left', kind }, 'bad')
     return
+  }
+  if (at && into) {
+    const added = addPiece(designOf(s), kind, at.x, at.y)
+    const spliced = spliceInto(added.design, added.id, into)
+    if (spliced) {
+      commit(spliced, { type: 'piece', id: added.id })
+      return
+    }
   }
   const home = homeOf(kind, level, layout)
   const spot = freeSpot(designOf(s), at?.x ?? home.x, at?.y ?? home.y)
@@ -387,8 +399,12 @@ export function dragTo(id: string, x: number, y: number, room?: Room): void {
   })
 }
 
-/** Soltar na lixeira é uma ação só. Desfazer traz de volta a posição original e todos os fios. */
-export function dragEnd(action: 'move' | 'remove' | 'cancel' = 'move'): void {
+/**
+ * Soltar na lixeira é uma ação só: Desfazer traz de volta a posição original e todos os
+ * fios. Soltar uma peça sem fios em cima de um fio em que ela pode entrar (`into`) também:
+ * ela muda de lugar e entra no meio dele de uma vez.
+ */
+export function dragEnd(action: 'move' | 'remove' | 'cancel' = 'move', into?: string | null): void {
   const gesture = drag
   drag = null
   if (!gesture) return
@@ -404,7 +420,8 @@ export function dragEnd(action: 'move' | 'remove' | 'cancel' = 'move'): void {
     const inside = clampToSheet(now.x, now.y)
     const settled = inside.x === now.x && inside.y === now.y ? latest : movePiece(latest, id, now.x, now.y)
     const moved = before.x !== inside.x || before.y !== inside.y
-    const next = action === 'remove' ? removePiece(start, id) : action === 'move' && moved ? settled : start
+    const spliced = action === 'move' && into ? spliceInto(settled, id, into) : null
+    const next = action === 'remove' ? removePiece(start, id) : spliced ? spliced : action === 'move' && moved ? settled : start
     if (next === start) return { ...s, designs: { ...s.designs, [key]: start } }
     return {
       ...s,

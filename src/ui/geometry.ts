@@ -139,6 +139,51 @@ export function pieceAt(design: Design, p: Pt, margin = 6): PieceNode | undefine
   return undefined
 }
 
+// ───────────── peça em cima de um fio ─────────────
+
+/** A que distância do fio (em unidades da folha) o meio da miniatura precisa estar pra entrar nele. */
+const SPLICE_REACH = 18
+/** Mais perto que isso de uma das pontas, a peça estaria em cima de outra peça, não do fio. */
+const SPLICE_CLEAR = 72
+
+/**
+ * O fio em cima do qual está o ponto `at`: o meio da miniatura de uma peça na mão. A mira
+ * é apertada de propósito (o meio da peça tem que estar em cima do traço, não só a caixa
+ * dela encostando), pra ninguém ligar sem querer numa folha cheia. Com mais de um fio no
+ * alcance, vale o mais próximo. Os fios da própria peça (`skip`) não contam.
+ */
+export function wireAt(design: Design, at: Pt, skip?: string): Design['wires'][number] | null {
+  const byId = new Map(design.nodes.map((n) => [n.id, n]))
+  let best: Design['wires'][number] | null = null
+  let reach = SPLICE_REACH
+  for (const wire of design.wires) {
+    if (wire.from === skip || wire.to === skip) continue
+    const a = byId.get(wire.from)
+    const b = byId.get(wire.to)
+    if (!a || !b) continue
+    const ends = [center(a), center(b)]
+    if (ends.some((end) => Math.hypot(at.x - end.x, at.y - end.y) < SPLICE_CLEAR)) continue
+    const track = trackOf(wireShape(a, b))
+    for (let i = 1; i < track.xs.length; i++) {
+      const d = toSegment(at, track.xs[i - 1], track.ys[i - 1], track.xs[i], track.ys[i])
+      if (d < reach) {
+        reach = d
+        best = wire
+      }
+    }
+  }
+  return best
+}
+
+/** A distância de um ponto a um trecho de reta. */
+function toSegment(p: Pt, x0: number, y0: number, x1: number, y1: number): number {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  const len = dx * dx + dy * dy
+  const t = len ? Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.y - y0) * dy) / len)) : 0
+  return Math.hypot(p.x - (x0 + dx * t), p.y - (y0 + dy * t))
+}
+
 // ───────────── caminho da animação ─────────────
 
 const SAMPLES = 28

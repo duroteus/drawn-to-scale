@@ -67,3 +67,9 @@ function readFlag(key: string): boolean {
     return false
   }
 }
+
+/**
+ * O fio em que a peça na mão vai entrar se for solta agora (o id dele). A folha acende
+ * esse fio: sem o aviso, a ligação automática seria uma surpresa.
+ */
+export const spliceAt = createStore<string | null>(null)

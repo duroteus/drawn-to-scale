@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent, RefObject } from 'react'
-import { PIECE, SHEET } from '../engine/design.ts'
+import { PIECE, SHEET, spliceInto } from '../engine/design.ts'
 import { balanceOf, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
-import { dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select } from '../state/game.ts'
+import { designOf, dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
-import { reachOf } from './geometry.ts'
+import { center, reachOf, wireAt } from './geometry.ts'
 import { TAP, detailFor } from '../state/narrow.ts'
+import { spliceAt } from '../state/ui.ts'
 
 interface Live {
   busy: number
@@ -182,6 +183,18 @@ function swallow(token: HTMLElement, trash: HTMLElement, k: number) {
     .finished.then(done, done)
 }
 
+/**
+ * O fio em que a peça na mão entraria se fosse solta agora. Só pra peça sem fio nenhum:
+ * peça já ligada, ao ser arrastada, só muda de lugar.
+ */
+function spliceFor(id: string): string | null {
+  const design = designOf(game.get())
+  const me = design.nodes.find((n) => n.id === id)
+  if (!me || design.wires.some((w) => w.from === id || w.to === id)) return null
+  const wire = wireAt(design, center(me), id)
+  return wire && spliceInto(design, id, wire.id) ? wire.id : null
+}
+
 function overTrash(trash: HTMLElement | null, e: PointerEvent) {
   if (!trash) return false
   const box = trash.getBoundingClientRect()
@@ -227,6 +240,7 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
     function cancel() {
       if (!drag.current?.moved) return
       drag.current = null
+      spliceAt.set(null)
       dragEnd('cancel')
       setHeld(null)
     }
@@ -279,10 +293,13 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
       detailFor.set(null)
       if (trash) positionTrash(trash, d.px, d.py)
     }
-    setHeld(overTrash(trash, e) ? 'trash' : 'move')
+    const binned = overTrash(trash, e)
+    setHeld(binned ? 'trash' : 'move')
     const { k } = boardView.fit
     // Peça que pode ir pra lixeira acompanha o cursor também fora da folha, até a margem do palco.
     dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k, node.fixed ? undefined : boardView.room())
+    // Em cima de um fio em que ela pode entrar, o fio acende (e é nele que ela entra ao soltar).
+    spliceAt.set(binned ? null : spliceFor(node.id))
   }
 
   function onPointerUp(e: PointerEvent<HTMLDivElement>) {
@@ -295,7 +312,9 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
     // Apenas soltar de propósito sobre a lixeira apaga a peça.
     const dropped = e.type === 'pointerup' && remove
     if (dropped && trashRef.current) swallow(e.currentTarget, trashRef.current, boardView.fit.k)
-    dragEnd(e.type !== 'pointerup' ? 'cancel' : remove ? 'remove' : 'move')
+    const into = remove ? null : spliceAt.get()
+    spliceAt.set(null)
+    dragEnd(e.type !== 'pointerup' ? 'cancel' : remove ? 'remove' : 'move', into)
     if (remove) return
     setSettling(true)
     clearTimeout(timer.current)

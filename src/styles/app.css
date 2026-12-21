@@ -1110,6 +1110,14 @@
   stroke-width: 2.8;
 }
 
+/* A peça na mão está em cima deste fio e pode entrar no meio dele: ele acende no verde
+   de "encaixa". Soltando agora, o fio de A pra B vira A, a peça, B. */
+.wire.is-splice .wire__line,
+.wire.is-splice .wire__arrow {
+  stroke: var(--stamp-ok);
+  stroke-width: 3.4;
+}
+
 .wire__cut {
   pointer-events: all;
   cursor: pointer;

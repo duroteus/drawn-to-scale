@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { PIECE, addedCount } from '../engine/design.ts'
+import { PIECE, addedCount, canSplice } from '../engine/design.ts'
 import { DEFAULT_MACHINE, SPECS, machineCost, usesMachine } from '../engine/pieces.ts'
 import type { PieceKind } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
@@ -9,7 +9,8 @@ import { designOf, game, levelOf, peek, place } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
-import { MODEL } from './geometry.ts'
+import { MODEL, wireAt } from './geometry.ts'
+import { spliceAt } from '../state/ui.ts'
 
 interface Ghost {
   kind: PieceKind
@@ -45,21 +46,28 @@ export function Parts() {
       if (!dragged.current && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return
       if (!dragged.current) peek(null)
       dragged.current = true
-      setGhost({ kind, x: ev.clientX, y: ev.clientY, over: boardView.contains(ev.clientX, ev.clientY) })
+      const over = boardView.contains(ev.clientX, ev.clientY)
+      setGhost({ kind, x: ev.clientX, y: ev.clientY, over })
+      // Em cima de um fio em que esta peça pode entrar, o fio acende.
+      const design = designOf(game.get())
+      const wire = over ? wireAt(design, boardView.toSheet(ev.clientX, ev.clientY)) : null
+      spliceAt.set(wire && canSplice(design, kind, wire.id) ? wire.id : null)
     }
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return
+      const into = spliceAt.get()
       stop.current?.()
       if (!dragged.current || ev.type !== 'pointerup' || !boardView.contains(ev.clientX, ev.clientY)) return
       const p = boardView.toSheet(ev.clientX, ev.clientY)
       // O cursor segura a miniatura pelo meio dela, não pelo meio da peça inteira.
-      place(kind, { x: p.x - PIECE.w / 2, y: p.y - MODEL.cy })
+      place(kind, { x: p.x - PIECE.w / 2, y: p.y - MODEL.cy }, into)
     }
     stop.current = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
       stop.current = null
+      spliceAt.set(null)
       setGhost(null)
     }
     window.addEventListener('pointermove', move)
