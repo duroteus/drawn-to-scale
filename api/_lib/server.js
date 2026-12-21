@@ -4247,12 +4247,23 @@ function groupGallery(rows, me) {
 * `attachDatabasePool` solta as conexões paradas antes de ela dormir.
 */
 var pool = null;
+/**
+* A URL do Neon vem com `sslmode=require`. O `pg` de hoje já trata isso como `verify-full`
+* (confere o certificado e o nome do servidor), mas avisa em toda instância que na próxima
+* versão maior `require` passa a conferir menos, e a Vercel mostra o aviso como erro. Pedir
+* `verify-full` por extenso mantém a conferência de hoje, agora e depois, e cala o aviso.
+* URL sem `sslmode` (o Postgres local) e URL que pede a semântica do libpq ficam como estão.
+*/
+function strictSsl(url) {
+	if (/[?&]uselibpqcompat=/.test(url)) return url;
+	return url.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=&|$)/, "$1verify-full");
+}
 function db() {
 	if (!pool) {
 		const url = process.env.DATABASE_URL;
 		if (!url) throw new Error("DATABASE_URL não configurada");
 		pool = new pg.Pool({
-			connectionString: url,
+			connectionString: strictSsl(url),
 			max: 5
 		});
 		attachDatabasePool(pool);
