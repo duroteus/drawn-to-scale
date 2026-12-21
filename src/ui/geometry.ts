@@ -65,11 +65,20 @@ function anchor(n: PieceNode, side: Side): Pt {
   return { x: c.x, y: n.y + PIECE.h - 6 }
 }
 
-/** De que lado de cada peça o fio sai e chega: pelos lados, a não ser que uma esteja em cima da outra. */
-function sidesBetween(a: Pt, b: Pt): [Side, Side] {
+/** Folga mínima entre as silhuetas pra o fio ir pelos lados quando as peças estão perto. */
+const SIDE_GAP = 16
+
+/**
+ * De que lado de cada peça o fio sai e chega. Pelos lados quando há espaço entre as
+ * miniaturas: sempre que estão a uma peça de distância, e também mais perto, se estão
+ * na mesma faixa de altura e sobra folga entre os desenhos. Por cima ou por baixo só
+ * quando uma está mesmo em cima da outra; senão o fio daria a volta pela peça.
+ */
+function sidesBetween(a: Pt, b: Pt, reachA: number, reachB: number): [Side, Side] {
   const dx = b.x - a.x
   const dy = b.y - a.y
-  if (Math.abs(dx) >= PIECE.w) return dx >= 0 ? ['right', 'left'] : ['left', 'right']
+  const level = Math.abs(dy) < PIECE.h && Math.abs(dx) - reachA - reachB >= SIDE_GAP
+  if (Math.abs(dx) >= PIECE.w || level) return dx >= 0 ? ['right', 'left'] : ['left', 'right']
   return dy >= 0 ? ['bottom', 'top'] : ['top', 'bottom']
 }
 
@@ -109,13 +118,13 @@ function shape(p0: Pt, n0: Pt, p3: Pt, n3: Pt): WireShape {
 }
 
 export function wireShape(from: PieceNode, to: PieceNode): WireShape {
-  const [sa, sb] = sidesBetween(center(from), center(to))
+  const [sa, sb] = sidesBetween(center(from), center(to), reachOf(from.kind), reachOf(to.kind))
   return shape(anchor(from, sa), NORMAL[sa], anchor(to, sb), NORMAL[sb])
 }
 
 /** Fio provisório, enquanto o jogador arrasta de uma peça até o cursor. */
 export function looseWire(from: PieceNode, to: Pt): WireShape {
-  const [sa, sb] = sidesBetween(center(from), to)
+  const [sa, sb] = sidesBetween(center(from), to, reachOf(from.kind), 0)
   return shape(anchor(from, sa), NORMAL[sa], to, NORMAL[sb])
 }
 
