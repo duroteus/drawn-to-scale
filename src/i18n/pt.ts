@@ -891,7 +891,6 @@ const levels: Record<LevelId, LevelText> = {
     story: [
       'A pergunta: projete um serviço que transforma um endereço comprido num curto. Quem abre o curto é mandado pro endereço original.',
       'São uns 80 milhões de links novos por mês, e cada link é aberto, em média, 10 vezes. A resposta tem que ser rápida e o serviço não pode recusar acesso.',
-      'Antes de desenhar, faça as contas: elas dizem que tipo de sistema é esse.',
     ],
     scenario: `O movimento sobe até 300 acessos e 30 links novos por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 300 acessos viram 6.`,
     phases: ['Madrugada', 'Horário comercial'],
@@ -951,7 +950,6 @@ const levels: Record<LevelId, LevelText> = {
     story: [
       'A pergunta: projete o sistema que manda avisos pro celular das pessoas (o pedido saiu pra entrega, alguém comentou a sua foto). Outros sistemas pedem o envio, e o aplicativo consulta a caixa de avisos de cada pessoa.',
       'São uns 5 milhões de avisos por dia. Mandar um aviso é lento: falar com o serviço de avisos do celular leva alguns segundos. Quem pediu o envio não pode ficar esperando, e abrir a caixa de avisos tem que ser rápido.',
-      'Antes de desenhar, faça as contas.',
     ],
     scenario: `O movimento sobe até 200 consultas e 60 avisos por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 200 consultas viram ${200 / INTERVIEW_SCALE}.`,
     phases: ['Madrugada', 'Dia cheio'],
@@ -1009,7 +1007,6 @@ const levels: Record<LevelId, LevelText> = {
     story: [
       'A pergunta: projete um site em que as pessoas enviam vídeos e assistem aos dos outros.',
       'São uns 40 milhões de visualizações e 1,3 milhão de envios por dia. Cada vídeo enviado precisa ser convertido antes de ir pro ar, e isso é demorado. Os envios chegam em ondas: quando acaba um jogo, todo mundo manda o seu ao mesmo tempo.',
-      'Antes de desenhar, faça as contas: elas mostram que aqui são dois problemas diferentes.',
     ],
     scenario: `O movimento sobe até 450 vídeos assistidos e 150 páginas por segundo. Aos 12 s vem uma onda de envios: 200 por segundo durante 4 segundos. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 450 vídeos viram ${450 / INTERVIEW_SCALE}.`,
     phases: ['Madrugada', 'Dia cheio', 'Onda de envios', 'Depois da onda'],
@@ -1208,12 +1205,17 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'acesso', many: 'acessos' },
       write: { one: 'link novo', many: 'links novos' },
     },
-    given: ['80 milhões de links novos por mês', 'Cada link é aberto umas 10 vezes', 'Um dia tem 86.400 segundos; um mês, uns 2,6 milhões', '1 GB é 1 bilhão de bytes'],
+    given: [
+      ['80 milhões', 'de links por mês'],
+      ['10 acessos', 'por link, em média'],
+      ['2,6 milhões', 'de segundos por mês'],
+      ['1 bilhão', 'de bytes em 1 GB'],
+    ],
     estimates: {
       writes: {
         question: 'Quantos links novos por segundo, em média?',
         unit: 'por segundo',
-        how: 'Links novos por mês ÷ segundos de um mês.',
+        how: 'Links novos por mês ÷ segundos de um mês (30 dias × 86.400 segundos).',
         explain: '80 milhões por mês ÷ (30 dias × 86.400 segundos) dá uns 31 por segundo. Arredondar pra 30 basta: o que importa é a ordem de grandeza.',
       },
       reads: {
@@ -1237,7 +1239,11 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'consulta', many: 'consultas', female: true },
       job: { one: 'aviso', many: 'avisos' },
     },
-    given: ['5 milhões de avisos por dia', 'Um dia tem 86.400 segundos', '1 GB é 1 bilhão de bytes'],
+    given: [
+      ['5 milhões', 'de avisos por dia'],
+      ['86.400', 'segundos por dia'],
+      ['1 bilhão', 'de bytes em 1 GB'],
+    ],
     estimates: {
       sends: {
         question: 'Quantos avisos por segundo, em média?',
@@ -1246,7 +1252,7 @@ const cases: Record<CaseId, CaseText> = {
         explain: '5 milhões por dia ÷ 86.400 segundos dá uns 58 por segundo. Arredondar pra 60 basta: o que importa é a ordem de grandeza.',
       },
       campaign: {
-        question: 'E durante uma campanha, que manda 75 mil avisos em 5 minutos?',
+        question: 'E por segundo numa campanha de 75 mil avisos em 5 minutos?',
         unit: 'por segundo',
         how: 'Avisos da campanha ÷ segundos que ela dura (5 minutos são 300 segundos).',
         explain: '75 mil ÷ 300 segundos dá 250 por segundo: mais de quatro vezes a média. O sistema tem que aguentar esse pico sem ser montado pra ele o dia inteiro.',
@@ -1267,7 +1273,12 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'página', many: 'páginas', female: true },
       job: { one: 'envio', many: 'envios' },
     },
-    given: ['40 milhões de visualizações por dia', '1,3 milhão de envios por dia', 'Um dia tem 86.400 segundos', '1 TB é 1 milhão de MB'],
+    given: [
+      ['40 milhões', 'de visualizações por dia'],
+      ['1,3 milhão', 'de envios por dia'],
+      ['86.400', 'segundos por dia'],
+      ['1 milhão', 'de MB em 1 TB'],
+    ],
     estimates: {
       views: {
         question: 'Quantas visualizações por segundo, em média?',
@@ -1467,12 +1478,19 @@ export const pt: Messages = {
 
   brief: {
     estimates: 'As contas',
-    estimatesLead: 'Conta de padaria, como numa entrevista: use os dados pra estimar o tamanho do sistema antes de desenhar. É treino e não vale nota. Acerta quem ficar entre a metade e o dobro.',
+    estimatesOpen: 'Fazer as contas',
+    estimatesReview: 'Rever as contas',
+    estimatesOptional: 'Treino opcional, sem nota',
+    estimatesProgress: (n, total) => `${n} de ${total} conferidas`,
+    estimatesLead: 'Use os dados para estimar o tamanho do sistema. É treino, sem nota.',
     estimatesGiven: 'Dados',
     estimateHow: 'Como faço essa conta?',
+    estimateMargin: 'Vale de metade até o dobro do valor de referência.',
+    estimateInvalid: 'Digite um número.',
     check: 'Conferir',
-    estimateOk: (answer) => `Na mosca: dá uns ${answer}.`,
-    estimateOff: (answer) => `Longe: dá uns ${answer}.`,
+    estimateDone: 'Voltar à prancheta',
+    estimateOk: (answer) => `Dentro da margem · ≈ ${answer}`,
+    estimateOff: (answer) => `Fora da margem · ≈ ${answer}`,
     scenario: 'No ensaio',
     hints: 'Dicas',
     askHint: 'Pedir uma dica',

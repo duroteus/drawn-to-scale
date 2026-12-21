@@ -1,0 +1,350 @@
+/* A chamada ocupa só uma linha da coluna. A folha aberta usa a largura do índice. */
+.estimates-open {
+  width: 100%;
+  margin-top: 12px;
+  padding: 6px 10px;
+  gap: 10px;
+  white-space: normal;
+  text-align: left;
+  font-weight: 730;
+}
+
+.estimates-open span {
+  flex: 1;
+}
+
+.estimates-open small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 480;
+}
+
+.estimates-open .icon {
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.estimates-open:is(:hover, :focus-visible) .icon {
+  transform: translateX(3px);
+}
+
+/* O cabeçalho fica no mesmo lugar ao abrir uma fórmula. Só o miolo rola. */
+.index.estimates {
+  --sheet-top: max(3dvh, 50dvh - 322px);
+  margin: var(--sheet-top) auto auto;
+  overscroll-behavior: contain;
+}
+
+.estimates .index__sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(97dvh - var(--sheet-top) - 50px);
+  padding: 0;
+}
+
+.estimates .index__head {
+  margin: 0;
+  padding: 16px 24px 8px;
+  gap: 12px;
+}
+
+.estimates .index__head div {
+  flex: 1;
+}
+
+.estimates .index__head h2 {
+  font-size: 26px;
+}
+
+.estimates .tool {
+  width: 36px;
+  height: 36px;
+  align-self: flex-start;
+}
+
+.estimates__body {
+  padding: 0 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.estimates__lead {
+  text-wrap: pretty;
+}
+
+.estimates__given {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin: 14px 0 2px;
+  padding: 12px 0;
+  border-block: 1px solid var(--rule);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 12px 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.estimates__given li {
+  padding-inline: 8px;
+}
+
+.estimates__given li + li {
+  border-left: 1px solid var(--rule);
+}
+
+.estimates__given strong {
+  display: block;
+  font-size: 18px;
+  color: var(--ink);
+  font-weight: 780;
+}
+
+.estimates__list li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 194px;
+  grid-template-areas: 'number question field' '. note field';
+  gap: 2px 10px;
+  padding: 15px 0 11px;
+}
+
+.estimates__list li + li {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.estimates__number {
+  grid-area: number;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 650;
+  text-align: right;
+}
+
+.estimates__list label {
+  grid-area: question;
+  font-size: 15px;
+  font-weight: 640;
+  text-wrap: pretty;
+  cursor: text;
+}
+
+.estimates__field {
+  grid-area: field;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.estimates__field input {
+  width: 100px;
+  height: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-hi);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--dur-press) ease, box-shadow var(--dur-press) ease;
+}
+
+.estimates__field input:hover {
+  border-color: var(--ink);
+}
+
+.estimates__field input:focus {
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.estimates__field input[aria-invalid='true'] {
+  outline-color: var(--pencil);
+  border-color: var(--pencil);
+}
+
+.estimates__note {
+  grid-area: note;
+  scroll-margin-block: 10px;
+  font-size: 13px;
+}
+
+.estimates__note summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  min-height: 30px;
+  color: var(--ink-2);
+  font-weight: 560;
+  list-style: none;
+  cursor: pointer;
+}
+
+.estimates__note summary::-webkit-details-marker {
+  display: none;
+}
+
+.estimates__note summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.estimates__note .icon {
+  flex: none;
+}
+
+.estimates__note .icon:last-child {
+  transform: rotate(90deg);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.estimates__note [open] .icon:last-child {
+  transform: rotate(-90deg);
+}
+
+.estimates__note details[open] p {
+  margin: 2px 0 5px;
+  padding-left: 10px;
+  border-left: 2px solid var(--rule);
+  animation: ui-swap var(--dur-switch) var(--ease-out) backwards;
+}
+
+.estimates__verdict summary {
+  animation: ui-swap var(--dur-switch) var(--ease-out) backwards;
+  font-weight: 680;
+}
+
+.estimates__verdict.is-ok summary {
+  color: var(--stamp-ok);
+}
+
+.estimates__verdict.is-off summary,
+.estimates__note [role='alert'] {
+  color: var(--pencil);
+}
+
+.estimates__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-2);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+
+.estimates__foot button {
+  font-size: 14px;
+  min-width: 120px;
+  min-height: 40px;
+}
+
+.estimates__foot button:disabled {
+  color: var(--ink-2);
+  border-color: var(--rule-soft);
+  background: var(--paper-deep);
+  box-shadow: none;
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .index.estimates {
+    --sheet-top: max(3dvh, 50dvh - 370px);
+    padding: 9px 12px 20px;
+  }
+
+  .estimates .index__sheet {
+    max-height: calc(97dvh - var(--sheet-top) - 32px);
+  }
+}
+
+@container (max-width: 555px) {
+
+  .estimates .index__head {
+    padding: 10px 14px 6px;
+    gap: 8px;
+  }
+
+  .estimates .index__head h2 {
+    font-size: 22px;
+  }
+
+  .estimates .index__head .model {
+    width: 46px;
+    height: 46px;
+  }
+
+  .estimates__body {
+    padding-inline: 14px;
+  }
+
+  .estimates__given {
+    grid-auto-flow: row;
+    gap: 4px;
+    margin: 10px 0 0;
+    padding: 8px;
+    text-align: left;
+  }
+
+  .estimates__given li {
+    display: grid;
+    grid-template-columns: 6.5em 1fr;
+    align-items: baseline;
+    gap: 10px;
+    padding: 0;
+  }
+
+  .estimates__given li + li {
+    border: 0;
+  }
+
+  .estimates__given strong {
+    font-size: 14px;
+    text-align: right;
+  }
+
+  .estimates__list li {
+    grid-template-columns: 16px minmax(0, 1fr);
+    grid-template-areas: 'number question' '. field' '. note';
+    gap: 2px 6px;
+    padding: 10px 0 5px;
+  }
+
+  .estimates__list label,
+  .estimates__number {
+    font-size: 14px;
+  }
+
+  .estimates__field {
+    white-space: normal;
+    margin-top: 5px;
+  }
+
+  .estimates__note summary {
+    min-height: 34px;
+  }
+
+  .estimates__foot {
+    padding: 10px 14px;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .estimates__foot button {
+    min-width: 94px;
+    white-space: normal;
+  }
+}

@@ -12,7 +12,7 @@ import type { Locale } from './detect.ts'
 import { en, whyNot as whyNotEn } from './en.ts'
 import { pt, whyNot as whyNotPt } from './pt.ts'
 import { wordsOf } from './index.ts'
-import { PIECE_STATES, pairKey } from './shared.ts'
+import { PIECE_STATES, pairKey, parseEstimate } from './shared.ts'
 import type { Messages, Notice } from './types.ts'
 
 /**
@@ -22,6 +22,26 @@ import type { Messages, Notice } from './types.ts'
  */
 
 const ALL: Record<Locale, Messages> = { pt, en }
+
+describe('estimativas das entrevistas', () => {
+  it('lê os milhares e as casas decimais no idioma da folha', () => {
+    expect(parseEstimate('2.400,5', 'pt')).toBe(2400.5)
+    expect(parseEstimate('2,400.5', 'en')).toBe(2400.5)
+    expect(parseEstimate('2.400', 'pt')).toBe(2400)
+    expect(parseEstimate('2.400', 'en')).toBe(2.4)
+  })
+
+  it('aceita a tecla decimal de outro idioma sem multiplicar a resposta por dez', () => {
+    expect(parseEstimate('30.5', 'pt')).toBe(30.5)
+    expect(parseEstimate('30,5', 'en')).toBe(30.5)
+  })
+
+  it('não corrige um campo vazio ou um número malformado', () => {
+    for (const text of ['', ' ', '1..2', '1,,2', '2 GB', '0x50']) {
+      for (const locale of LOCALES) expect(parseEstimate(text, locale)).toBeNaN()
+    }
+  })
+})
 
 const piece = (kind: PieceKind, tag = ''): PieceNode => ({ id: `${kind}-${tag || 1}`, kind, tag, x: 0, y: 0 })
 
@@ -181,6 +201,10 @@ describe('os dois idiomas', () => {
         const text = ALL[code].cases[id]
         expect(text.given.length, `${code}: ${id}`).toBe(pt.cases[id].given.length)
         expect(text.given.length, `${code}: ${id}`).toBeGreaterThanOrEqual(3)
+        for (const [figure, description] of text.given) {
+          sound(figure, `${code}: ${id}.given`)
+          sound(description, `${code}: ${id}.given`)
+        }
         for (const est of ESTIMATES[id]) {
           const { how, explain, unit } = text.estimates[est.id]
           sound(how, `${code}: ${id}.${est.id}`)
@@ -191,10 +215,10 @@ describe('os dois idiomas', () => {
           expect(explain.length, `${code}: ${id}.${est.id}`).toBeGreaterThan(how.length)
         }
       }
-      // A abertura diz "entre a metade e o dobro": vale enquanto toda conta aceitar esse intervalo.
+      // O rodapé aceita de metade até o dobro: vale enquanto toda conta aceitar esse intervalo.
       for (const est of ESTIMATES[id]) expect(est.tolerance, `${id}.${est.id}`).toBe(2)
     }
-    expect(pt.cases.notificacoes.given[0]).toBe('5 milhões de avisos por dia')
+    expect(pt.cases.notificacoes.given[0].join(' ')).toBe('5 milhões de avisos por dia')
     expect(pt.cases.notificacoes.estimates.sends.how).toBe('Avisos por dia ÷ segundos de um dia.')
   })
 

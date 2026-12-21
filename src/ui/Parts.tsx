@@ -100,7 +100,9 @@ export function Parts() {
                   if (!dragged.current || e.detail === 0) place(kind)
                   dragged.current = false
                 }}
-                onPointerEnter={(e) => {
+                // Ao fechar uma janela sobre a bancada, a peça reaparece sob o ponteiro parado.
+                // Só trocar o enunciado quando a pessoa realmente mover o mouse.
+                onPointerMove={(e) => {
                   if (!disabled && e.pointerType !== 'touch' && e.buttons === 0) peek(kind)
                 }}
                 onPointerLeave={() => peek(null)}

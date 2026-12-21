@@ -861,7 +861,6 @@ const levels: Record<LevelId, LevelText> = {
     story: [
       'The question: design a service that turns a long address into a short one. Whoever opens the short one is sent to the original address.',
       "There are about 80 million new links a month, and each link is opened 10 times on average. Responses have to be fast and the service can't turn redirects away.",
-      'Before drawing, do the math: it tells you what kind of system this is.',
     ],
     scenario: `Traffic climbs to 300 redirects and 30 new links per second. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 300 redirects become 6.`,
     phases: ['Overnight', 'Business hours'],
@@ -921,7 +920,6 @@ const levels: Record<LevelId, LevelText> = {
     story: [
       "The question: design the system that sends alerts to people's phones (your order is out for delivery, someone commented on your photo). Other systems ask for the send, and the app looks up each person's alert inbox.",
       'There are about 5 million alerts a day. Sending one is slow: talking to the phone alert service takes a few seconds. Whoever asked for the send can not be left waiting, and opening the alert inbox has to be fast.',
-      'Before drawing, do the math.',
     ],
     scenario: `Traffic climbs to 200 lookups and 60 alerts per second. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 200 lookups become ${200 / INTERVIEW_SCALE}.`,
     phases: ['Small hours', 'Busy day'],
@@ -979,7 +977,6 @@ const levels: Record<LevelId, LevelText> = {
     story: [
       "The question: design a site where people upload videos and watch other people's.",
       'There are about 40 million views and 1.3 million uploads a day. Every uploaded video has to be converted before it goes live, and that takes a while. Uploads come in waves: when a match ends, everyone sends theirs at the same time.',
-      'Before drawing, do the math: it shows there are two different problems here.',
     ],
     scenario: `Traffic climbs to 450 videos watched and 150 pages per second. At 12 s a wave of uploads comes in: 200 per second for 4 seconds. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 450 videos become ${450 / INTERVIEW_SCALE}.`,
     phases: ['Small hours', 'Busy day', 'Wave of uploads', 'After the wave'],
@@ -1178,12 +1175,17 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'redirect', many: 'redirects' },
       write: { one: 'new link', many: 'new links' },
     },
-    given: ['80 million new links a month', 'Each link is opened about 10 times', 'A day has 86,400 seconds; a month, about 2.6 million', '1 GB is 1 billion bytes'],
+    given: [
+      ['80 million', 'new links per month'],
+      ['10 visits', 'per link on average'],
+      ['2.6 million', 'seconds per month'],
+      ['1 billion', 'bytes in 1 GB'],
+    ],
     estimates: {
       writes: {
         question: 'How many new links per second, on average?',
         unit: 'per second',
-        how: 'New links a month ÷ seconds in a month.',
+        how: 'New links per month ÷ seconds in a month (30 days × 86,400 seconds).',
         explain: '80 million a month ÷ (30 days × 86,400 seconds) is about 31 per second. Rounding to 30 is fine: what matters is the order of magnitude.',
       },
       reads: {
@@ -1207,7 +1209,11 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'lookup', many: 'lookups' },
       job: { one: 'alert', many: 'alerts' },
     },
-    given: ['5 million alerts a day', 'A day has 86,400 seconds', '1 GB is 1 billion bytes'],
+    given: [
+      ['5 million', 'alerts per day'],
+      ['86,400', 'seconds per day'],
+      ['1 billion', 'bytes in 1 GB'],
+    ],
     estimates: {
       sends: {
         question: 'How many alerts per second, on average?',
@@ -1216,7 +1222,7 @@ const cases: Record<CaseId, CaseText> = {
         explain: '5 million a day ÷ 86,400 seconds is about 58 per second. Rounding to 60 is fine: what matters is the order of magnitude.',
       },
       campaign: {
-        question: 'And during a campaign that sends 75 thousand alerts in 5 minutes?',
+        question: 'How many per second for a campaign of 75,000 alerts in 5 minutes?',
         unit: 'per second',
         how: 'Alerts in the campaign ÷ how many seconds it lasts (5 minutes is 300 seconds).',
         explain: '75 thousand ÷ 300 seconds is 250 per second: more than four times the average. The system has to take that peak without being built for it all day long.',
@@ -1237,7 +1243,12 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'page', many: 'pages' },
       job: { one: 'upload', many: 'uploads' },
     },
-    given: ['40 million views a day', '1.3 million uploads a day', 'A day has 86,400 seconds', '1 TB is 1 million MB'],
+    given: [
+      ['40 million', 'views per day'],
+      ['1.3 million', 'uploads per day'],
+      ['86,400', 'seconds per day'],
+      ['1 million', 'MB in 1 TB'],
+    ],
     estimates: {
       views: {
         question: 'How many views per second, on average?',
@@ -1430,12 +1441,19 @@ export const en: Messages = {
 
   brief: {
     estimates: 'The math',
-    estimatesLead: 'Back-of-the-envelope math, as in an interview: use the figures to size the system before drawing. It is practice and is not graded. Anything between half and double the answer counts.',
+    estimatesOpen: 'Do the math',
+    estimatesReview: 'Review the math',
+    estimatesOptional: 'Optional, ungraded practice',
+    estimatesProgress: (n, total) => `${n} of ${total} checked`,
+    estimatesLead: 'Use the figures to estimate the size of the system. This is ungraded practice.',
     estimatesGiven: 'Figures',
     estimateHow: 'How do I work this out?',
+    estimateMargin: 'Anything from half to twice the reference value counts.',
+    estimateInvalid: 'Enter a number.',
     check: 'Check',
-    estimateOk: (answer) => `Spot on: it's about ${answer}.`,
-    estimateOff: (answer) => `Off: it's about ${answer}.`,
+    estimateDone: 'Back to the drawing',
+    estimateOk: (answer) => `In range · ≈ ${answer}`,
+    estimateOff: (answer) => `Out of range · ≈ ${answer}`,
     scenario: 'In the test',
     hints: 'Hints',
     askHint: 'Ask for a hint',

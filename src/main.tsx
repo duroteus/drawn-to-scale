@@ -10,6 +10,7 @@ import { startOnline } from './online/online.ts'
 import './styles/tokens.css'
 import './styles/art.css'
 import './styles/app.css'
+import './styles/estimates.css'
 import './styles/tutorial.css'
 import './styles/motion.css'
 

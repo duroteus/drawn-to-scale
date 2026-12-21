@@ -1,9 +1,22 @@
 import type { Design, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
+import type { Locale } from './detect.ts'
 import type { Format, PieceRef, PieceStateId, PieceText } from './types.ts'
 
 /** O que os idiomas têm em comum: como arredondar um número não muda com a língua. */
 
 export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/**
+ * Lê as contas da entrevista. O idioma decide casos ambíguos como "2.400".
+ * O teclado do celular pode usar outro separador decimal que o idioma do jogo.
+ */
+export function parseEstimate(raw: string, locale: Locale): number {
+  const text = raw.trim().replace(/\s/g, '')
+  const grouped = locale === 'pt' ? /^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/ : /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/
+  if (grouped.test(text)) return Number(locale === 'pt' ? text.replaceAll('.', '').replace(',', '.') : text.replaceAll(',', ''))
+  if (!/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(text)) return NaN
+  return Number(text.replace(',', '.'))
+}
 
 /**
  * Onde uma peça guarda dados, pelo desenho: `primary` se ela está ligada num banco principal,

@@ -292,6 +292,28 @@ export function ArtDefs() {
   )
 }
 
+/** A calculadora da folha de contas, com a mesma projeção das peças. */
+export function Calculator({ size }: { size: number }) {
+  const o: V2 = [38, 15]
+  return (
+    <svg className="model" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <ellipse className="model__shadow" cx="32" cy="39" rx="22" ry="9" />
+      <Box
+        o={o}
+        size={[25, 37, 6]}
+        top={
+          <>
+            <rect className="m-fill" x="3" y="3" width="19" height="8" />
+            <path className="m-top" d="M17 5h3v4h-3zM13 7h2v2h-2z" />
+            <path className="m-ink" d="M3 14h4v4H3zM10.5 14h4v4h-4zM18 14h4v4h-4zM3 22h4v4H3zM10.5 22h4v4h-4zM18 22h4v4h-4zM3 30h4v4H3zM10.5 30h4v4h-4z" />
+            <rect className="m-led" x="17" y="29" width="6" height="6" />
+          </>
+        }
+      />
+    </svg>
+  )
+}
+
 /** Uma miniatura. Decorativa: o nome da peça sempre vem em texto ao lado. */
 export function Model({ kind, size = 60 }: { kind: PieceKind; size?: number }) {
   const [cx, cy, rx, ry] = SHADOW[kind]
