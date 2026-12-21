@@ -1656,8 +1656,8 @@ export const en: Messages = {
     title: 'Share',
     copy: 'Copy link',
     copied: 'Copied!',
-    linkedinNote: "LinkedIn doesn't take the text, so it's copied for you: just paste it into the post.",
-    pasteOnLinkedin: 'Text copied: paste it into your LinkedIn post.',
+    linkedinNote: 'LinkedIn opens with the post written: just publish. If it comes up empty, paste: the text is copied.',
+    pasteOnLinkedin: 'If the post comes up empty, paste: the text is already copied.',
     game: 'Drawn to Scale: a system design game in the browser. Build the architecture from pieces and watch the requests flow through it.',
     result: ({ sheet, medal, success, cost, points }) => {
       if (points) return `I scored ${points} points on "${sheet}" in Drawn to Scale, a system design game. Can you beat it?`

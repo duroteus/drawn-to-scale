@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useT } from '../i18n/index.ts'
 import { SITE } from '../links.ts'
 import { HintCard } from './Hint.tsx'
-import { linkedinUrl, nativeShare, whatsappUrl, withLink } from './share.ts'
+import { linkedinPostUrl, nativeShare, whatsappUrl, withLink } from './share.ts'
 import { LinkedInMark, WhatsAppMark } from './Marks.tsx'
 import { Icon } from './Symbol.tsx'
 
@@ -99,7 +99,7 @@ export function ShareButton({ text, compact = false }: { text: string; compact?:
           <strong>{t.share.title}</strong>
           {/* Um jeito por linha, com a marca de cada um na frente do nome. */}
           <div className="share__ways">
-            <a className="btn btn--quiet pressable" href={linkedinUrl(SITE)} target="_blank" rel="noreferrer" onClick={() => copy('linkedin')}>
+            <a className="btn btn--quiet pressable" href={linkedinPostUrl(message)} target="_blank" rel="noreferrer" onClick={() => copy('linkedin')}>
               <LinkedInMark size={16} />
               LinkedIn
             </a>

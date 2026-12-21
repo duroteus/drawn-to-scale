@@ -1695,8 +1695,8 @@ export const pt: Messages = {
     title: 'Compartilhar',
     copy: 'Copiar link',
     copied: 'Copiado!',
-    linkedinNote: 'No LinkedIn, a frase vai copiada: é só colar no post.',
-    pasteOnLinkedin: 'Frase copiada: cole no post do LinkedIn.',
+    linkedinNote: 'O LinkedIn abre com o post escrito: é só publicar. Se vier vazio, cole: a frase vai copiada.',
+    pasteOnLinkedin: 'Se o post vier vazio, cole: a frase já está copiada.',
     game: 'Drawn to Scale: um jogo de projeto de sistemas no navegador. Você monta a arquitetura com peças e vê os pedidos passando por ela.',
     result: ({ sheet, medal, success, cost, points }) => {
       const won = { gold: 'a medalha de ouro', silver: 'a medalha de prata', bronze: 'a medalha de bronze' }

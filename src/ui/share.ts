@@ -8,6 +8,15 @@ export function linkedinUrl(url: string): string {
   return `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`
 }
 
+/**
+ * O LinkedIn já com a caixa de publicar aberta e a frase escrita (o link vai dentro dela,
+ * e o LinkedIn monta a prévia a partir dele). Este endereço não é documentado pelo
+ * LinkedIn: se um dia ele parar de preencher o texto, a frase continua copiada pra colar.
+ */
+export function linkedinPostUrl(message: string): string {
+  return `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(message)}`
+}
+
 export function whatsappUrl(message: string): string {
   return `https://wa.me/?text=${encodeURIComponent(message)}`
 }
