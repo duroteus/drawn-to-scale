@@ -17,7 +17,7 @@ import { profileOpen, solutionsOpen } from '../state/ui.ts'
 import { Model, Vignette } from './art.tsx'
 import { wireShape } from './geometry.ts'
 import { Medal } from './Medal.tsx'
-import { GitHubMark } from './Social.tsx'
+import { GitHubMark } from './Marks.tsx'
 import { Icon } from './Symbol.tsx'
 
 /**

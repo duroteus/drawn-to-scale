@@ -3825,22 +3825,28 @@
 }
 
 /* O cartão com os jeitos de compartilhar: o mesmo papel da dica, com botões. */
+/* O cartão de dica não recebe clique (é só leitura). Este tem botões: precisa receber. */
 .share__card {
-  max-width: min(320px, calc(100vw - 16px));
+  width: min(250px, calc(100vw - 16px));
+  pointer-events: auto;
 }
 
 .share__ways {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 6px;
 }
 
+/* LinkedIn e WhatsApp são links com cara de botão: a tinta da folha, sem o azul e o sublinhado de link. */
 .share__ways .btn {
-  padding-inline: 10px;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 7px 11px;
+  color: var(--ink);
+  text-decoration: none;
 }
 
-.share__ways .btn {
-  text-decoration: none;
+.share__ways .btn svg {
+  flex: none;
 }
 
 /* ───────────── modo avançado: classificação e perfil ───────────── */
