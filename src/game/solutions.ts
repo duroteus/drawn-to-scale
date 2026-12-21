@@ -133,21 +133,33 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.wire(USERS, cdn).wire(cdn, lb)
   },
   'banco-tropecou': (d) => {
-    // Os dois consertos: o banco passa a replicar, e o servidor que faltava conhece a réplica.
-    d.wire('db-1', 'replica-1').wire('server-3', 'replica-1')
+    // Do zero: três servidores atrás do balanceador pro pico, cache pras consultas, e os dois
+    // bancos. O principal replica pra réplica, e todo servidor conhece os dois.
+    const { servers, db } = skeleton(d, 3)
+    const cache = d.add('cache', 700, 20)
+    const replica = d.add('replica', 920, 460)
+    d.wire(db, replica)
+    for (const s of servers) d.wire(s, cache).wire(s, replica)
   },
-  'dia-das-maes': (d) => capstone(d, {}),
   'robo-na-porta': (d) => {
-    // O limitador entra na frente do balanceador: o fio dos usuários troca de lugar.
-    const limiter = d.add('limiter', 210, 300)
-    d.wire(USERS, limiter).wire(limiter, 'lb-1')
+    // Do zero: o sistema do pico (balanceador, três servidores, cache e banco), com o
+    // limitador na entrada, entre os usuários e o balanceador.
+    const { lb, servers } = skeleton(d, 3)
+    const cache = d.add('cache', 700, 20)
+    for (const s of servers) d.wire(s, cache)
+    const limiter = d.add('limiter', 140, 460)
+    d.wire(USERS, limiter).wire(limiter, lb)
   },
   'parceiro-travou': (d) => {
-    // O disjuntor entra no meio do caminho: cada servidor passa a chamar o parceiro por ele.
-    const breaker = d.add('breaker', 700, 100)
+    // Do zero: balanceador, quatro servidores, cache e banco. Os servidores chamam o
+    // parceiro pelo disjuntor, nunca direto.
+    const { servers } = skeleton(d, 4)
+    const cache = d.add('cache', 700, 20)
+    const breaker = d.add('breaker', 700, 220)
     d.wire(breaker, 'partner-1')
-    for (const s of d.ids('server')) d.unwire(s, 'partner-1').wire(s, breaker)
+    for (const s of servers) d.wire(s, cache).wire(s, breaker)
   },
+  'dia-das-maes': (d) => capstone(d, {}),
   laboratorio: (d) => {
     // A conta: revelar pede 6 núcleos de worker (C4 + C2), o servidor e o banco, 2 cada.
     // E a memória: um álbum são 4 fotos de 600 MB de uma vez, 2,4 GB. Por isso o servidor

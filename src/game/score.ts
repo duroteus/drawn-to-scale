@@ -25,11 +25,19 @@ function hash(text: string): string {
 }
 
 /**
+ * Folha que mudou de lugar na ordem sem mudar em mais nada: a versão dela continua a do
+ * número com que foi publicada, pra galeria não recomeçar só por causa da ordem.
+ */
+const PUBLISHED_AS: Record<string, number> = { 'dia-das-maes': 9 }
+
+/**
  * A versão de uma prancha: muda quando muda qualquer coisa que mexe na nota (tráfego,
  * quedas, requisitos, estoque, o preço ou a capacidade das peças). A galeria só mostra
  * soluções da versão atual, então mudar uma prancha recomeça a galeria dela.
  */
 export function levelVersion(level: GameLevel): string {
+  const published = PUBLISHED_AS[level.id]
+  if (published !== undefined) level = { ...level, number: published }
   // O catálogo de máquinas só entra na versão das pranchas que usam ele (modo avançado).
   const catalog = level.packets ? { MACHINES, SPEED } : {}
   // As peças do fim do sênior também: a prancha que não usa nenhuma fica com os números

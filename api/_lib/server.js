@@ -419,58 +419,214 @@ var LEVELS = [
 		drain: 7,
 		traffic: { [USERS$1]: [{
 			kind: "read",
-			rate: [[0, 5]],
+			rate: [
+				[0, 5],
+				[4, 5],
+				[9, 12],
+				[28, 12]
+			],
 			keys: MENU
 		}, {
 			kind: "write",
-			rate: [[0, 1.5]]
+			rate: [
+				[0, 1.5],
+				[4, 1.5],
+				[9, 2.5],
+				[28, 2.5]
+			]
 		}] },
 		events: [{
-			at: 12,
+			at: 14,
 			type: "crash",
-			target: { id: "db-1" }
+			target: {
+				kind: "db",
+				pick: "first"
+			}
 		}],
-		phases: [{
-			from: 0,
-			to: 12,
-			tone: "calm"
-		}, {
-			from: 12,
-			to: 28,
-			tone: "chaos"
-		}],
+		phases: [
+			{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			},
+			{
+				from: 4,
+				to: 14,
+				tone: "peak"
+			},
+			{
+				from: 14,
+				to: 28,
+				tone: "chaos"
+			}
+		],
 		requirements: [{
 			type: "success",
-			min: .9
+			min: .93
+		}, {
+			type: "budget",
+			max: 800
+		}],
+		inventory: {
+			lb: 1,
+			server: 4,
+			cache: 1,
+			db: 1,
+			replica: 1
+		},
+		resize: true,
+		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		kind: "project",
+		id: "robo-na-porta",
+		tier: "senior",
+		number: 9,
+		seed: 173,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS$1]: [
+			{
+				kind: "read",
+				rate: [
+					[0, 5],
+					[4, 5],
+					[9, 10],
+					[26, 10]
+				],
+				keys: MENU
+			},
+			{
+				kind: "write",
+				rate: [[0, 1]]
+			},
+			{
+				kind: "read",
+				rate: [
+					[0, 0],
+					[8, 0],
+					[9, 14],
+					[26, 14]
+				],
+				keys: WHOLE_MENU,
+				bot: true
+			}
+		] },
+		events: [],
+		phases: [
+			{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			},
+			{
+				from: 4,
+				to: 8,
+				tone: "peak"
+			},
+			{
+				from: 8,
+				to: 26,
+				tone: "chaos"
+			}
+		],
+		requirements: [{
+			type: "success",
+			min: .96
 		}, {
 			type: "budget",
 			max: 700
 		}],
-		inventory: {},
+		inventory: {
+			limiter: 1,
+			lb: 1,
+			server: 4,
+			cache: 1,
+			cdn: 1,
+			db: 1,
+			replica: 1
+		},
 		resize: true,
-		preset: design([
-			p("client", 1, 40, 300),
-			p("lb", 1, 260, 300),
-			p("server", 1, 480, 160, "A"),
-			p("server", 2, 480, 300, "B"),
-			p("server", 3, 480, 440, "C"),
-			p("db", 1, 920, 200),
-			p("replica", 1, 920, 400)
-		], [
-			[USERS$1, "lb-1"],
-			["lb-1", "server-1"],
-			["lb-1", "server-2"],
-			["lb-1", "server-3"],
-			["server-1", "db-1"],
-			["server-2", "db-1"],
-			["server-3", "db-1"],
-			["server-1", "replica-1"],
-			["server-2", "replica-1"]
-		])
+		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		kind: "project",
+		id: "parceiro-travou",
+		tier: "senior",
+		number: 10,
+		seed: 179,
+		duration: 26,
+		drain: 7,
+		traffic: { [USERS$1]: [{
+			kind: "read",
+			rate: [
+				[0, 4],
+				[4, 4],
+				[9, 9],
+				[26, 9]
+			],
+			keys: MENU
+		}, {
+			kind: "write",
+			rate: [[0, 2]]
+		}] },
+		events: [{
+			at: 10,
+			type: "slow",
+			target: { id: "partner-1" },
+			recoverAfter: 6
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			},
+			{
+				from: 4,
+				to: 10,
+				tone: "peak"
+			},
+			{
+				from: 10,
+				to: 16,
+				tone: "chaos"
+			},
+			{
+				from: 16,
+				to: 26,
+				tone: "peak"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .99,
+				kinds: ["read"]
+			},
+			{
+				type: "success",
+				min: .6,
+				kinds: ["write"]
+			},
+			{
+				type: "budget",
+				max: 750
+			}
+		],
+		inventory: {
+			breaker: 1,
+			lb: 1,
+			server: 4,
+			cache: 1,
+			db: 1
+		},
+		resize: true,
+		preset: design([p("client", 1, 40, 300), p("partner", 1, 920, 100)], [])
 	},
 	{
 		id: "dia-das-maes",
-		number: 9,
+		number: 11,
 		kind: "project",
 		tier: "senior",
 		seed: 89,
@@ -570,163 +726,6 @@ var LEVELS = [
 			p("server", 1, 480, 300, "A"),
 			p("db", 1, 920, 260)
 		], [[USERS$1, "server-1"], ["server-1", "db-1"]])
-	},
-	{
-		kind: "project",
-		id: "robo-na-porta",
-		tier: "senior",
-		number: 10,
-		seed: 173,
-		duration: 26,
-		drain: 7,
-		traffic: { [USERS$1]: [
-			{
-				kind: "read",
-				rate: [[0, 5]],
-				keys: MENU
-			},
-			{
-				kind: "write",
-				rate: [[0, 1]]
-			},
-			{
-				kind: "read",
-				rate: [
-					[0, 0],
-					[8, 0],
-					[9, 14],
-					[26, 14]
-				],
-				keys: WHOLE_MENU,
-				bot: true
-			}
-		] },
-		events: [],
-		phases: [{
-			from: 0,
-			to: 8,
-			tone: "calm"
-		}, {
-			from: 8,
-			to: 26,
-			tone: "chaos"
-		}],
-		requirements: [{
-			type: "success",
-			min: .98
-		}, {
-			type: "budget",
-			max: 720
-		}],
-		inventory: {
-			limiter: 1,
-			server: 3,
-			cdn: 1,
-			replica: 1
-		},
-		resize: true,
-		preset: design([
-			p("client", 1, 40, 300),
-			p("lb", 1, 380, 300),
-			p("server", 1, 580, 100, "A"),
-			p("server", 2, 580, 280, "B"),
-			p("server", 3, 580, 460, "C"),
-			p("cache", 1, 780, 40),
-			p("db", 1, 980, 300)
-		], [
-			[USERS$1, "lb-1"],
-			["lb-1", "server-1"],
-			["lb-1", "server-2"],
-			["lb-1", "server-3"],
-			["server-1", "cache-1"],
-			["server-2", "cache-1"],
-			["server-3", "cache-1"],
-			["server-1", "db-1"],
-			["server-2", "db-1"],
-			["server-3", "db-1"]
-		])
-	},
-	{
-		kind: "project",
-		id: "parceiro-travou",
-		tier: "senior",
-		number: 11,
-		seed: 179,
-		duration: 26,
-		drain: 7,
-		traffic: { [USERS$1]: [{
-			kind: "read",
-			rate: [[0, 4]],
-			keys: MENU
-		}, {
-			kind: "write",
-			rate: [[0, 1.5]]
-		}] },
-		events: [{
-			at: 10,
-			type: "slow",
-			target: { id: "partner-1" },
-			recoverAfter: 6
-		}],
-		phases: [
-			{
-				from: 0,
-				to: 10,
-				tone: "calm"
-			},
-			{
-				from: 10,
-				to: 16,
-				tone: "chaos"
-			},
-			{
-				from: 16,
-				to: 26,
-				tone: "calm"
-			}
-		],
-		requirements: [
-			{
-				type: "success",
-				min: .99,
-				kinds: ["read"]
-			},
-			{
-				type: "success",
-				min: .6,
-				kinds: ["write"]
-			},
-			{
-				type: "budget",
-				max: 620
-			}
-		],
-		inventory: {
-			breaker: 1,
-			server: 3,
-			cache: 1
-		},
-		resize: true,
-		preset: design([
-			p("client", 1, 40, 300),
-			p("lb", 1, 260, 300),
-			p("server", 1, 480, 100, "A"),
-			p("server", 2, 480, 280, "B"),
-			p("server", 3, 480, 460, "C"),
-			p("db", 1, 920, 440),
-			p("partner", 1, 920, 100)
-		], [
-			[USERS$1, "lb-1"],
-			["lb-1", "server-1"],
-			["lb-1", "server-2"],
-			["lb-1", "server-3"],
-			["server-1", "db-1"],
-			["server-2", "db-1"],
-			["server-3", "db-1"],
-			["server-1", "partner-1"],
-			["server-2", "partner-1"],
-			["server-3", "partner-1"]
-		])
 	}
 ];
 /**
@@ -3648,16 +3647,16 @@ var GOLD = {
 		cost: 470,
 		success: .99
 	},
-	"banco-tropecou": { cost: 700 },
+	"banco-tropecou": { cost: 760 },
+	"robo-na-porta": {
+		cost: 680,
+		success: .99
+	},
+	"parceiro-travou": { cost: 670 },
 	"dia-das-maes": {
 		cost: 940,
 		success: .99
 	},
-	"robo-na-porta": {
-		cost: 660,
-		success: .99
-	},
-	"parceiro-travou": { cost: 590 },
 	"encurtador-1": {
 		cost: 420,
 		success: .99
@@ -3789,11 +3788,21 @@ function hash(text) {
 	return (h >>> 0).toString(16).padStart(8, "0");
 }
 /**
+* Folha que mudou de lugar na ordem sem mudar em mais nada: a versão dela continua a do
+* número com que foi publicada, pra galeria não recomeçar só por causa da ordem.
+*/
+var PUBLISHED_AS = { "dia-das-maes": 9 };
+/**
 * A versão de uma prancha: muda quando muda qualquer coisa que mexe na nota (tráfego,
 * quedas, requisitos, estoque, o preço ou a capacidade das peças). A galeria só mostra
 * soluções da versão atual, então mudar uma prancha recomeça a galeria dela.
 */
 function levelVersion(level) {
+	const published = PUBLISHED_AS[level.id];
+	if (published !== void 0) level = {
+		...level,
+		number: published
+	};
 	const catalog = level.packets ? {
 		MACHINES,
 		SPEED
@@ -4012,18 +4021,27 @@ var SOLUTIONS = {
 		d.wire(USERS, cdn).wire(cdn, lb);
 	},
 	"banco-tropecou": (d) => {
-		d.wire("db-1", "replica-1").wire("server-3", "replica-1");
+		const { servers, db } = skeleton(d, 3);
+		const cache = d.add("cache", 700, 20);
+		const replica = d.add("replica", 920, 460);
+		d.wire(db, replica);
+		for (const s of servers) d.wire(s, cache).wire(s, replica);
 	},
-	"dia-das-maes": (d) => capstone(d, {}),
 	"robo-na-porta": (d) => {
-		const limiter = d.add("limiter", 210, 300);
-		d.wire(USERS, limiter).wire(limiter, "lb-1");
+		const { lb, servers } = skeleton(d, 3);
+		const cache = d.add("cache", 700, 20);
+		for (const s of servers) d.wire(s, cache);
+		const limiter = d.add("limiter", 140, 460);
+		d.wire(USERS, limiter).wire(limiter, lb);
 	},
 	"parceiro-travou": (d) => {
-		const breaker = d.add("breaker", 700, 100);
+		const { servers } = skeleton(d, 4);
+		const cache = d.add("cache", 700, 20);
+		const breaker = d.add("breaker", 700, 220);
 		d.wire(breaker, "partner-1");
-		for (const s of d.ids("server")) d.unwire(s, "partner-1").wire(s, breaker);
+		for (const s of servers) d.wire(s, cache).wire(s, breaker);
 	},
+	"dia-das-maes": (d) => capstone(d, {}),
 	laboratorio: (d) => {
 		const server = d.add("server", 480, 300);
 		const db = d.add("db", 920, 300);

@@ -14,7 +14,7 @@ describe('medalhas', () => {
   })
 
   it('onde a folha só pede custo, a fração não importa', () => {
-    expect(medalOf('parceiro-travou', 590, 0.91)).toBe('gold')
+    expect(medalOf('parceiro-travou', 670, 0.91)).toBe('gold')
   })
 
   it('a meta tolera a fração guardada com precisão simples no banco', () => {

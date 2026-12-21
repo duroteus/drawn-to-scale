@@ -131,10 +131,10 @@ São onze, em quatro níveis. Cada nível traz peças novas, e só abre depois d
 | Pleno | 5 | Cardápio na ponta da língua | Cache na frente do banco (mais barato que um banco maior) |
 | | 6 | Nota fiscal | Fila e workers pra trabalho lento |
 | | 7 | Foto de pão em 4K | CDN pra arquivo estático |
-| Sênior | 8 | O banco tropeçou | Réplica e failover |
-| | 9 | Dia das Mães | Tudo junto, com orçamento justo |
-| | 10 | Robô na porta | Limitador de taxa: recusar na entrada o excesso de um robô |
-| | 11 | O parceiro travou | Disjuntor: um serviço de fora lento não pode travar o site inteiro |
+| Sênior | 8 | O banco tropeçou | Réplica e failover, num sistema montado do zero pra aguentar o pico |
+| | 9 | Robô na porta | Limitador de taxa: recusar na entrada o excesso de um robô |
+| | 10 | O parceiro travou | Disjuntor: um serviço de fora lento não pode travar o site inteiro |
+| | 11 | Dia das Mães | Tudo junto, com orçamento justo |
 
 Os tamanhos de máquina custam: servidor R$ 100 / 220 / 500, banco R$ 200 / 440 / 1.000, réplica R$ 160 / 350 / 800 (`SIZE_COSTS` em `src/engine/pieces.ts`). O balanceador manda pra cada servidor na proporção do tamanho dele.
 

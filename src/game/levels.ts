@@ -22,9 +22,9 @@ export const PROJECT_IDS = [
   'nota-fiscal',
   'foto-de-pao',
   'banco-tropecou',
-  'dia-das-maes',
   'robo-na-porta',
   'parceiro-travou',
+  'dia-das-maes',
 ] as const
 
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
@@ -319,7 +319,10 @@ export const LEVELS: ProjectLevel[] = [
     preset: design([p('client', 1, 40, 300)], []),
   },
   {
-    // O banco principal cai: réplica e failover.
+    // O banco principal cai no meio do pico: réplica e failover, num sistema montado do zero.
+    // O pico pede balanceador e mais de um servidor (a máquina grande não cabe no orçamento),
+    // o cache segura as consultas, e a réplica só salva se o banco replicar pra ela e todo
+    // servidor conhecer os dois bancos.
     id: 'banco-tropecou',
     number: 8,
     kind: 'project',
@@ -329,51 +332,102 @@ export const LEVELS: ProjectLevel[] = [
     drain: 7,
     traffic: {
       [USERS]: [
-        { kind: 'read', rate: [[0, 5]], keys: MENU },
-        { kind: 'write', rate: [[0, 1.5]] },
+        { kind: 'read', rate: [[0, 5], [4, 5], [9, 12], [28, 12]], keys: MENU },
+        { kind: 'write', rate: [[0, 1.5], [4, 1.5], [9, 2.5], [28, 2.5]] },
       ],
     },
-    events: [{ at: 12, type: 'crash', target: { id: 'db-1' } }],
+    // A folha começa em branco, então quem cai é "o banco principal", seja qual for o desenho.
+    events: [{ at: 14, type: 'crash', target: { kind: 'db', pick: 'first' } }],
     phases: [
-      { from: 0, to: 12, tone: 'calm' },
-      { from: 12, to: 28, tone: 'chaos' },
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 14, tone: 'peak' },
+      { from: 14, to: 28, tone: 'chaos' },
     ],
+    // Na troca do principal pela réplica, as compras falham por uns segundos: daí os 93%.
     requirements: [
-      { type: 'success', min: 0.9 },
-      { type: 'budget', max: 700 },
+      { type: 'success', min: 0.93 },
+      { type: 'budget', max: 800 },
     ],
-    // Nada pra comprar: a réplica já está na folha, só que ligada errado.
-    inventory: {},
+    inventory: { lb: 1, server: 4, cache: 1, db: 1, replica: 1 },
     resize: true,
-    preset: design(
-      [
-        p('client', 1, 40, 300),
-        p('lb', 1, 260, 300),
-        p('server', 1, 480, 160, 'A'),
-        p('server', 2, 480, 300, 'B'),
-        p('server', 3, 480, 440, 'C'),
-        p('db', 1, 920, 200),
-        p('replica', 1, 920, 400),
-      ],
-      // A réplica veio ligada errado, em dois pontos: o banco não replica pra ela (então
-      // ela não tem os dados), e o servidor C não está ligado nela.
-      [
-        [USERS, 'lb-1'],
-        ['lb-1', 'server-1'],
-        ['lb-1', 'server-2'],
-        ['lb-1', 'server-3'],
-        ['server-1', 'db-1'],
-        ['server-2', 'db-1'],
-        ['server-3', 'db-1'],
-        ['server-1', 'replica-1'],
-        ['server-2', 'replica-1'],
-      ],
-    ),
+    preset: design([p('client', 1, 40, 300)], []),
   },
   {
-    // Tudo junto, com orçamento justo e uma queda no pior momento.
-    id: 'dia-das-maes',
+    // Robô na porta, bem na hora do pico: um robô varre o cardápio inteiro, 14 pedidos por
+    // segundo saindo de um endereço só. Quase nada do que ele pede está no cache, então cai
+    // tudo nos servidores e no banco. A folha começa em branco: o sistema tem que aguentar
+    // o pico dos clientes, e crescer pra aguentar também o robô não cabe no orçamento. O
+    // limitador de taxa, na entrada, corta o excesso dele por R$ 60. A CDN e a réplica estão
+    // na lista, mas não resolvem: o robô não pede arquivo, e o problema não é o banco cair.
+    kind: 'project',
+    id: 'robo-na-porta',
+    tier: 'senior',
     number: 9,
+    seed: 173,
+    duration: 26,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 5], [4, 5], [9, 10], [26, 10]], keys: MENU },
+        { kind: 'write', rate: [[0, 1]] },
+        { kind: 'read', rate: [[0, 0], [8, 0], [9, 14], [26, 14]], keys: WHOLE_MENU, bot: true },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 8, tone: 'peak' },
+      { from: 8, to: 26, tone: 'chaos' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.96 },
+      { type: 'budget', max: 700 },
+    ],
+    inventory: { limiter: 1, lb: 1, server: 4, cache: 1, cdn: 1, db: 1, replica: 1 },
+    resize: true,
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // O parceiro travou, no meio do movimento: toda compra passa pelo parceiro de pagamento
+    // antes de ser gravada. Aos 10 s ele fica lento, e cada compra prende uma vaga do
+    // servidor por 5 s. As vagas acabam, e até quem só queria ver o cardápio fica sem
+    // resposta. A folha começa só com os usuários e o parceiro (que é de fora): o sistema
+    // tem que aguentar o pico, e o disjuntor para de esperar o parceiro, pra compra falhar
+    // rápido e o resto do site continuar no ar.
+    kind: 'project',
+    id: 'parceiro-travou',
+    tier: 'senior',
+    number: 10,
+    seed: 179,
+    duration: 26,
+    drain: 7,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 4], [4, 4], [9, 9], [26, 9]], keys: MENU },
+        { kind: 'write', rate: [[0, 2]] },
+      ],
+    },
+    events: [{ at: 10, type: 'slow', target: { id: 'partner-1' }, recoverAfter: 6 }],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 10, tone: 'peak' },
+      { from: 10, to: 16, tone: 'chaos' },
+      { from: 16, to: 26, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99, kinds: ['read'] },
+      // Enquanto o parceiro está lento as compras falham mesmo: o que se pede é que voltem depois.
+      { type: 'success', min: 0.6, kinds: ['write'] },
+      { type: 'budget', max: 750 },
+    ],
+    inventory: { breaker: 1, lb: 1, server: 4, cache: 1, db: 1 },
+    resize: true,
+    preset: design([p('client', 1, 40, 300), p('partner', 1, 920, 100)], []),
+  },
+  {
+    // A última do projeto. Tudo junto, com orçamento justo e uma queda no pior momento.
+    id: 'dia-das-maes',
+    number: 11,
     kind: 'project',
     tier: 'senior',
     seed: 89,
@@ -403,118 +457,6 @@ export const LEVELS: ProjectLevel[] = [
     preset: design(
       [p('client', 1, 40, 300), p('server', 1, 480, 300, 'A'), p('db', 1, 920, 260)],
       [[USERS, 'server-1'], ['server-1', 'db-1']],
-    ),
-  },
-  {
-    // Robô na porta: um robô varre o cardápio inteiro, 14 pedidos por segundo saindo de um
-    // endereço só. Quase nada do que ele pede está no cache, então cai tudo nos servidores
-    // e no banco, e os clientes ficam sem resposta. Crescer pra aguentar o robô não cabe no
-    // orçamento: o limitador de taxa, na entrada, corta o excesso dele por R$ 60.
-    kind: 'project',
-    id: 'robo-na-porta',
-    tier: 'senior',
-    number: 10,
-    seed: 173,
-    duration: 26,
-    drain: 7,
-    traffic: {
-      [USERS]: [
-        { kind: 'read', rate: [[0, 5]], keys: MENU },
-        { kind: 'write', rate: [[0, 1]] },
-        { kind: 'read', rate: [[0, 0], [8, 0], [9, 14], [26, 14]], keys: WHOLE_MENU, bot: true },
-      ],
-    },
-    events: [],
-    phases: [
-      { from: 0, to: 8, tone: 'calm' },
-      { from: 8, to: 26, tone: 'chaos' },
-    ],
-    requirements: [
-      { type: 'success', min: 0.98 },
-      { type: 'budget', max: 720 },
-    ],
-    inventory: { limiter: 1, server: 3, cdn: 1, replica: 1 },
-    resize: true,
-    // A entrada fica mais pra direita que nas outras pranchas: sobra lugar pro limitador
-    // entre os usuários e o balanceador.
-    preset: design(
-      [
-        p('client', 1, 40, 300),
-        p('lb', 1, 380, 300),
-        p('server', 1, 580, 100, 'A'),
-        p('server', 2, 580, 280, 'B'),
-        p('server', 3, 580, 460, 'C'),
-        p('cache', 1, 780, 40),
-        p('db', 1, 980, 300),
-      ],
-      [
-        [USERS, 'lb-1'],
-        ['lb-1', 'server-1'],
-        ['lb-1', 'server-2'],
-        ['lb-1', 'server-3'],
-        ['server-1', 'cache-1'],
-        ['server-2', 'cache-1'],
-        ['server-3', 'cache-1'],
-        ['server-1', 'db-1'],
-        ['server-2', 'db-1'],
-        ['server-3', 'db-1'],
-      ],
-    ),
-  },
-  {
-    // O parceiro travou: toda compra passa pelo parceiro de pagamento antes de ser gravada.
-    // Aos 10 s ele fica lento, e cada compra prende uma vaga do servidor por 5 s. As vagas
-    // acabam, e até quem só queria ver o cardápio fica sem resposta. O disjuntor para de
-    // esperar: a compra falha rápido e o resto do site continua no ar.
-    kind: 'project',
-    id: 'parceiro-travou',
-    tier: 'senior',
-    number: 11,
-    seed: 179,
-    duration: 26,
-    drain: 7,
-    traffic: {
-      [USERS]: [
-        { kind: 'read', rate: [[0, 4]], keys: MENU },
-        { kind: 'write', rate: [[0, 1.5]] },
-      ],
-    },
-    events: [{ at: 10, type: 'slow', target: { id: 'partner-1' }, recoverAfter: 6 }],
-    phases: [
-      { from: 0, to: 10, tone: 'calm' },
-      { from: 10, to: 16, tone: 'chaos' },
-      { from: 16, to: 26, tone: 'calm' },
-    ],
-    requirements: [
-      { type: 'success', min: 0.99, kinds: ['read'] },
-      // Enquanto o parceiro está lento as compras falham mesmo: o que se pede é que voltem depois.
-      { type: 'success', min: 0.6, kinds: ['write'] },
-      { type: 'budget', max: 620 },
-    ],
-    inventory: { breaker: 1, server: 3, cache: 1 },
-    resize: true,
-    preset: design(
-      [
-        p('client', 1, 40, 300),
-        p('lb', 1, 260, 300),
-        p('server', 1, 480, 100, 'A'),
-        p('server', 2, 480, 280, 'B'),
-        p('server', 3, 480, 460, 'C'),
-        p('db', 1, 920, 440),
-        p('partner', 1, 920, 100),
-      ],
-      [
-        [USERS, 'lb-1'],
-        ['lb-1', 'server-1'],
-        ['lb-1', 'server-2'],
-        ['lb-1', 'server-3'],
-        ['server-1', 'db-1'],
-        ['server-2', 'db-1'],
-        ['server-3', 'db-1'],
-        ['server-1', 'partner-1'],
-        ['server-2', 'partner-1'],
-        ['server-3', 'partner-1'],
-      ],
     ),
   },
 ]

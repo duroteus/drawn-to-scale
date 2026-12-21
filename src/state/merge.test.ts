@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Design } from '../engine/types.ts'
 import { levelById } from '../game/levels.ts'
-import { SAVE_REV, isFresh, mergeSaves, staleStart } from './merge.ts'
+import { scoreDesign } from '../game/score.ts'
+import { solveById } from '../game/solutions.ts'
+import { SAVE_REV, isFresh, mergeSaves, rejudge, staleStart } from './merge.ts'
 import type { Saved } from './merge.ts'
 
 const blank: Design = { nodes: [], wires: [] }
@@ -97,5 +99,41 @@ describe('prancha redesenhada', () => {
     expect(staleStart(SAVE_REV, level.id, old, level.preset)).toBe(false)
     const other = levelById('no-ar')
     expect(staleStart(1, other.id, other.preset, other.preset)).toBe(false)
+  })
+})
+
+describe('aprovação guardada numa prancha que virou outro exercício', () => {
+  const node = (kind: 'client' | 'lb' | 'server' | 'db' | 'replica', n: number, tag = '') => ({ id: `${kind}-${n}`, kind, tag, x: 0, y: 0, fixed: true })
+  const wire = (from: string, to: string) => ({ id: `${from}>${to}`, from, to })
+  /** A prancha 8 como era: o sistema vinha desenhado, e a solução eram dois fios. */
+  const oldBank: Design = {
+    nodes: [node('client', 1), node('lb', 1), node('server', 1, 'A'), node('server', 2, 'B'), node('server', 3, 'C'), node('db', 1), node('replica', 1)],
+    wires: [
+      wire('client-1', 'lb-1'),
+      ...['server-1', 'server-2', 'server-3'].flatMap((s) => [wire('lb-1', s), wire(s, 'db-1'), wire(s, 'replica-1')]),
+      wire('db-1', 'replica-1'),
+    ],
+  }
+  const before = { 'banco-tropecou': { passed: true, bestCost: 700, bestSuccess: 0.97, best: oldBank }, 'no-ar': { passed: true, bestCost: 300, bestSuccess: 1, best: blank } }
+
+  it('a aprovação fica, mas o custo e a medalha da prancha antiga não valem na nova', () => {
+    const after = rejudge(2, before, scoreDesign)
+    expect(after['banco-tropecou']).toEqual({ passed: true })
+    // As pranchas que não mudaram ficam como estavam.
+    expect(after['no-ar']).toBe(before['no-ar'])
+  })
+
+  it('desenho que ainda aprova na prancha de hoje fica, com a conta de hoje', () => {
+    const best = solveById('banco-tropecou')
+    const now = scoreDesign('banco-tropecou', best)!
+    expect(now.passed).toBe(true)
+    const after = rejudge(2, { 'banco-tropecou': { passed: true, bestCost: 1, bestSuccess: 1, best } }, scoreDesign)
+    expect(after['banco-tropecou']).toEqual({ passed: true, bestCost: now.cost, bestSuccess: now.success, best })
+  })
+
+  it('não mexe no que foi guardado depois da mudança, nem em prancha que não foi aprovada', () => {
+    expect(rejudge(SAVE_REV, before, scoreDesign)).toBe(before)
+    const failed = { 'banco-tropecou': { passed: false } }
+    expect(rejudge(1, failed, scoreDesign)).toBe(failed)
   })
 })

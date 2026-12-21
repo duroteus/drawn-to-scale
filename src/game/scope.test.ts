@@ -14,13 +14,12 @@ describe('o que cada prancha põe na mão do jogador', () => {
   })
 
   it('peça que já vem desenhada conta, mesmo sem ter outra pra acrescentar', () => {
-    const level = levelById('banco-tropecou')
-    expect(level.inventory).toEqual({})
+    const level = levelById('parceiro-travou')
+    expect(level.inventory.partner).toBeUndefined()
     const scope = scopeOf(level, level.preset)
-    expect(scope.has('replica')).toBe('here')
-    expect(scope.has('lb')).toBe('here')
-    // O cache não está nesta, mas volta na prancha seguinte.
-    expect(scope.has('cache')).toBe('later')
+    expect(scope.has('partner')).toBe('here')
+    // A fila não está nesta, mas volta na prancha seguinte.
+    expect(scope.has('queue')).toBe('later')
   })
 
   it('na última prancha, o que ela não tem não vem mais', () => {

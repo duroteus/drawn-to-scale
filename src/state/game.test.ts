@@ -149,37 +149,41 @@ describe('arrastar uma peça', () => {
 describe('soltar uma peça em cima de um fio', () => {
   const wires = () => designOf(game.get()).wires.map((w) => w.id).sort()
 
+  // A prancha 11 já vem com o servidor ligado nos clientes: é o fio em que o balanceador entra.
   beforeEach(() => {
-    game.set((s) => ({ ...s, levelId: 'robo-na-porta', unlockAll: true, mode: 'edit', past: [], future: [], designs: { ...s.designs, 'robo-na-porta': structuredClone(levelById('robo-na-porta').preset) } }))
+    game.set((s) => ({ ...s, levelId: 'dia-das-maes', unlockAll: true, mode: 'edit', past: [], future: [], designs: { ...s.designs, 'dia-das-maes': structuredClone(levelById('dia-das-maes').preset) } }))
   })
 
   it('da bancada: a peça fica onde foi solta e entra no fio, numa ação só', () => {
     const before = structuredClone(designOf(game.get()))
     const steps = game.get().past.length
-    place('limiter', { x: 200, y: 300 }, 'client-1>lb-1')
-    expect(wires()).toContain('client-1>limiter-1')
-    expect(wires()).toContain('limiter-1>lb-1')
-    expect(wires()).not.toContain('client-1>lb-1')
-    expect(designOf(game.get()).nodes.find((n) => n.id === 'limiter-1')).toMatchObject({ x: 200, y: 300 })
+    place('lb', { x: 200, y: 300 }, 'client-1>server-1')
+    expect(wires()).toContain('client-1>lb-1')
+    expect(wires()).toContain('lb-1>server-1')
+    expect(wires()).not.toContain('client-1>server-1')
+    expect(designOf(game.get()).nodes.find((n) => n.id === 'lb-1')).toMatchObject({ x: 200, y: 300 })
     expect(game.get().past.length).toBe(steps + 1)
     undo()
     expect(designOf(game.get())).toEqual(before)
   })
 
   it('da bancada, num fio em que ela não entra: pousa ao lado, sem ligar nada', () => {
-    place('server', { x: 200, y: 300 }, 'client-1>lb-1')
-    expect(wires()).toContain('client-1>lb-1')
-    expect(designOf(game.get()).nodes.some((n) => n.kind === 'server' && n.y === 300 && n.x === 200)).toBe(false)
+    place('cache', { x: 200, y: 300 }, 'client-1>server-1')
+    expect(wires()).toContain('client-1>server-1')
+    const cache = designOf(game.get()).nodes.find((n) => n.kind === 'cache')
+    expect(cache).toBeDefined()
+    expect(cache).not.toMatchObject({ x: 200, y: 300 })
+    expect(wires().some((id) => id.includes('cache'))).toBe(false)
   })
 
   it('peça solta que já estava na folha: arrastar pra cima do fio liga, e um Desfazer volta tudo', () => {
-    place('limiter')
+    place('lb')
     const before = structuredClone(designOf(game.get()))
     const steps = game.get().past.length
-    dragTo('limiter-1', 201, 303)
-    dragEnd('move', 'client-1>lb-1')
-    expect(wires()).toContain('client-1>limiter-1')
-    expect(wires()).toContain('limiter-1>lb-1')
+    dragTo('lb-1', 201, 303)
+    dragEnd('move', 'client-1>server-1')
+    expect(wires()).toContain('client-1>lb-1')
+    expect(wires()).toContain('lb-1>server-1')
     expect(game.get().past.length).toBe(steps + 1)
     undo()
     expect(designOf(game.get())).toEqual(before)

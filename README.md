@@ -131,10 +131,10 @@ Eleven of them, in four tiers. Each tier brings new parts, and only opens after 
 | Mid-level | 5 | The menu by heart | A cache in front of the database (cheaper than a bigger database) |
 | | 6 | Invoices | A queue and workers for slow work |
 | | 7 | Bread photos in 4K | A CDN for static files |
-| Senior | 8 | The database stumbled | Replicas and failover |
-| | 9 | Mother's Day | Everything together, on a tight budget |
-| | 10 | Bot at the door | Rate limiter: refusing a bot's excess at the entrance |
-| | 11 | The partner stalled | Circuit breaker: a slow outside service must not stall the whole site |
+| Senior | 8 | The database stumbled | Replicas and failover, in a system built from scratch to hold the peak |
+| | 9 | Bot at the door | Rate limiter: refusing a bot's excess at the entrance |
+| | 10 | The partner stalled | Circuit breaker: a slow outside service must not stall the whole site |
+| | 11 | Mother's Day | Everything together, on a tight budget |
 
 Machine sizes cost: server $100 / 220 / 500, database $200 / 440 / 1,000, replica $160 / 350 / 800 (`SIZE_COSTS` in `src/engine/pieces.ts`). The load balancer sends to each server in proportion to its size.
 

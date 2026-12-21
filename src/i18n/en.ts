@@ -771,18 +771,18 @@ const levels: Record<LevelId, LevelText> = {
   },
   'banco-tropecou': {
     title: 'The database stumbled',
-    ask: "Find out why the replica didn't save the site.",
+    ask: 'Hold the morning peak even with the primary database going down in the middle of it.',
     story: [
-      'Everything depended on a single database, so the team added a replica. Last week the database went down, and the site went down with it anyway.',
+      "Last week the database went down at the busiest hour, and the site stayed off the air until someone restarted the machine. Marta doesn't want to go through that again.",
       `A replica keeps a copy of the primary database's data. It serves reads from the start and, ${secs(TIMING.failover)} after the primary goes down, takes over the orders too. That is, when it is connected properly.`,
-      'There is nothing to buy: every part is already on the sheet. The mistake is in the connections.',
+      'The sheet starts with just the users: build the whole system. It has to hold the peak and keep serving after the crash, within the budget.',
     ],
-    scenario: "5 lookups and 1.5 orders per second. At 12 s, the primary database goes down and doesn't come back.",
-    phases: ['A normal morning', 'No primary database'],
+    scenario: "Lookups climb from 5 to 12 per second, and orders from 1.5 to 2.5. At 14 s, in the middle of the peak, the primary database goes down and doesn't come back.",
+    phases: ['A normal morning', 'Morning peak', 'No primary database'],
     hints: [
-      'Run the test and watch the replica even before the crash: it gets lookups and has nothing to answer with.',
-      'A Replica only has the data if the primary database is connected to it.',
-      'After the crash, check the servers one by one: each needs to be connected to the replica as well, or it has nowhere to go. One of them is not.',
+      'Start with the peak: 12 lookups per second do not fit in a single server, and the large machine blows the budget. And without a cache every lookup goes all the way to the database.',
+      'A Replica only has the data if the primary database is connected to it. Without that wire, it gets lookups and has nothing to answer with.',
+      'After the crash, every server needs a path to the replica: connect all of them to both databases. One that only knows the primary is left with no database.',
     ],
     lesson: {
       title: 'Replicas and failover',
@@ -814,14 +814,14 @@ const levels: Record<LevelId, LevelText> = {
     title: 'Bot at the door',
     ask: 'Keep serving customers while a bot scrapes the menu.',
     story: [
-      "A competitor set up a bot to copy BreadNow's prices. It asks for the whole menu, item by item, without stopping, all from the same address.",
-      'The cache does not help: the bot asks for exactly what nobody asks for. Each of its requests takes up a server and goes all the way to the database, and real customers are left without a slot.',
-      'Growing to take the bot does not fit the budget. And it is not even a customer: its requests do not count toward what the design has to serve.',
+      "A competitor set up a bot to copy BreadNow's prices. It asks for the whole menu, item by item, without stopping, all from the same address. And it is going to start right at lunchtime.",
+      'The cache does not help against it: the bot asks for exactly what nobody asks for. Each of its requests takes up a server and goes all the way to the database, and real customers are left without a slot.',
+      'The sheet starts with just the users: build the system for the lunch rush. Growing to take the bot as well does not fit the budget. And it is not even a customer: its requests do not count toward what the design has to serve.',
     ],
-    scenario: `5 lookups and 1 order per second, the whole time. At 8 s the bot arrives: another 14 requests per second, from a single address.`,
-    phases: ['Normal day', 'The bot arrived'],
+    scenario: `Customer lookups climb from 5 to 10 per second, with 1 order per second. At 8 s the bot arrives: another 14 requests per second, from a single address.`,
+    phases: ['A normal morning', 'Lunchtime', 'The bot arrived'],
     hints: [
-      'Run it as it is and watch the servers when the bot arrives: its requests are the ones with a little antenna.',
+      'First build what serves the customers at the peak: load balancer, servers, cache and database. Run it and watch the servers when the bot arrives: its requests are the ones with a little antenna.',
       `A Rate limiter counts the requests from each address and lets only ${limiter.cap} per second through. A real customer never gets there; the bot goes way over.`,
       'It has to sit at the entrance, before the load balancer: connect the users to it, and it to the load balancer. What is cut there never reaches the servers.',
     ],
@@ -835,15 +835,15 @@ const levels: Record<LevelId, LevelText> = {
     ask: 'Keep the menu up when payments stop answering.',
     story: [
       'BreadNow now charges cards inside the site. A payment partner does the charging: the server calls the partner and, once it confirms, saves the order.',
-      `Today the partner will be slow for a few seconds: instead of answering right away, it takes ${secs(RESILIENCE.stall)}. The server holds its slot while it waits, and the slots run out.`,
-      'While the partner is slow, orders will fail: there is no way around that. What must not happen is the menu going down with them.',
+      `Today, in the middle of the rush, the partner will be slow for a few seconds: instead of answering right away, it takes ${secs(RESILIENCE.stall)}. The server holds its slot while it waits, and the slots run out.`,
+      'The sheet starts with the users and the partner, which belongs to someone else: build the rest. While the partner is slow, orders will fail, and there is no way around that. What must not happen is the menu going down with them.',
     ],
-    scenario: '4 lookups and 1.5 orders per second. From 10 to 16 s, the payment partner is slow.',
-    phases: ['All normal', 'Partner slow', 'Partner back'],
+    scenario: 'Lookups climb from 4 to 9 per second, with 2 orders per second. From 10 to 16 s, the payment partner is slow.',
+    phases: ['All normal', 'Traffic climbing', 'Partner slow', 'Partner back'],
     hints: [
-      'Run it as it is and watch the server slots when the partner gets slow: they fill up with orders waiting, and the lookups are left out.',
+      'Build the system for the peak and connect the servers to the partner. Run it and watch the slots when it gets slow: they fill up with orders waiting, and the lookups are left out.',
       `A Circuit breaker goes between the server and the partner. It waits only ${seconds(RESILIENCE.wait)} and, after ${breaker.cap} failures in a row, starts refusing right away, without even calling.`,
-      'Remove the wire from each server to the partner and connect the server to the breaker, and the breaker to the partner. The order fails fast and the slot goes back to whoever wants to see the menu.',
+      'Connect each server to the breaker, and the breaker to the partner, instead of connecting the servers straight to it. The order fails fast and the slot goes back to whoever wants to see the menu.',
     ],
     lesson: {
       title: 'Fail fast',
@@ -1261,7 +1261,7 @@ const TIERS_EN: Record<Tier, { name: string; about: string }> = {
   tutorial: { name: 'Tutorial', about: 'Build, connect, run the test and change the machine size.' },
   junior: { name: 'Junior', about: 'Grow: several machines behind a load balancer, and room for one to fail.' },
   pleno: { name: 'Mid-level', about: 'Take load off the bottleneck: cache, queue and CDN.' },
-  senior: { name: 'Senior', about: 'The database going down, the full design, and the failures that come from outside.' },
+  senior: { name: 'Senior', about: 'The database going down, the failures that come from outside and, last, the full design.' },
 }
 
 /** O nível dentro de uma frase: "junior level", "mid level" (não "mid-level level"). */
@@ -1804,7 +1804,7 @@ export const en: Messages = {
 
   index: {
     title: 'Sheets of the BreadNow project',
-    lead: 'Eleven sheets in four tiers, from the first page going live to the day the partner stalls.',
+    lead: 'Eleven sheets in four tiers, from the first page going live to the busiest day of the year.',
     close: 'Close',
     lockedUntil: (number) => `get ${number} approved first`,
     approved: (cost) => `approved${cost ? ` at ${cost}` : ''}`,

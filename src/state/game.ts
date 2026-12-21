@@ -13,7 +13,7 @@ import { pointsOf } from '../game/points.ts'
 import { fingerprint, scoreDesign, successOf } from '../game/score.ts'
 import { compareApproved } from '../game/medals.ts'
 import type { LevelId } from '../game/levels.ts'
-import { SAVE_REV, mergeSaves, staleStart } from './merge.ts'
+import { SAVE_REV, mergeSaves, rejudge, staleStart } from './merge.ts'
 import type { Saved } from './merge.ts'
 import { createStore } from './store.ts'
 
@@ -168,7 +168,8 @@ function fromSaved(raw: unknown): GameState {
   const state: GameState = {
     levelId,
     designs,
-    progress: withSuccess(obj<Progress>(saved.progress)),
+    // Aprovação de antes de a prancha virar outro exercício: fica, mas a medalha antiga não vale na nova.
+    progress: withSuccess(rejudge(rev, obj<Progress>(saved.progress), scoreDesign)),
     revisions: revisionsFrom(saved.revisions),
     hints: obj<number>(saved.hints),
     estimates: numbers(saved.estimates),

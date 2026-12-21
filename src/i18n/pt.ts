@@ -801,18 +801,18 @@ const levels: Record<LevelId, LevelText> = {
   },
   'banco-tropecou': {
     title: 'O banco tropeçou',
-    ask: 'Descobrir por que a réplica não salvou o site.',
+    ask: 'Aguentar o pico da manhã mesmo com o banco principal caindo no meio.',
     story: [
-      'Tudo dependia de um único banco, então o time pôs uma réplica. Semana passada o banco caiu, e o site caiu junto mesmo assim.',
+      'Semana passada o banco caiu na hora de maior movimento, e o site ficou fora do ar até alguém reiniciar a máquina. A Marta não quer passar por isso de novo.',
       `Uma réplica mantém uma cópia dos dados do banco principal. Ela atende leituras desde o começo e, ${secs(TIMING.failover)} depois de o principal cair, assume também as compras. Isso quando está ligada direito.`,
-      'Não há o que comprar: as peças estão todas na folha. O erro está nas ligações.',
+      'A folha começa só com os usuários: monte o sistema inteiro. Ele precisa aguentar o pico e continuar atendendo depois da queda, dentro do orçamento.',
     ],
-    scenario: '5 consultas e 1,5 compra por segundo. Aos 12 s, o banco principal cai e não volta.',
-    phases: ['Manhã normal', 'Sem o banco principal'],
+    scenario: 'As consultas sobem de 5 pra 12 por segundo, e as compras de 1,5 pra 2,5. Aos 14 s, no meio do pico, o banco principal cai e não volta.',
+    phases: ['Manhã normal', 'Pico da manhã', 'Sem o banco principal'],
     hints: [
-      'Rode o ensaio e repare na réplica antes mesmo da queda: ela recebe consultas e não tem o que responder.',
-      'Uma Réplica só tem os dados se o banco principal estiver ligado nela.',
-      'Depois da queda, confira servidor por servidor: cada um precisa estar ligado na réplica também, senão não tem pra onde ir. Um deles não está.',
+      'Comece pelo pico: 12 consultas por segundo não cabem num servidor só, e a máquina grande estoura o orçamento. E sem cache toda consulta vai até o banco.',
+      'Uma Réplica só tem os dados se o banco principal estiver ligado nela. Sem esse fio, ela recebe consultas e não tem o que responder.',
+      'Depois da queda, cada servidor precisa de um caminho até a réplica: ligue todos nos dois bancos. O que só conhece o principal fica sem banco.',
     ],
     lesson: {
       title: 'Réplica e failover',
@@ -844,14 +844,14 @@ const levels: Record<LevelId, LevelText> = {
     title: 'Robô na porta',
     ask: 'Continuar atendendo os clientes enquanto um robô varre o cardápio.',
     story: [
-      'Um concorrente pôs um robô pra copiar os preços da PãoJá. Ele pede o cardápio inteiro, item por item, sem parar, tudo do mesmo endereço.',
-      'O cache não ajuda: o robô pede justamente o que ninguém pede. Cada pedido dele ocupa um servidor e vai até o banco, e os clientes de verdade ficam sem vaga.',
-      'Crescer pra aguentar o robô não cabe no orçamento. E ele nem é cliente: os pedidos dele não entram na conta do que o projeto precisa atender.',
+      'Um concorrente pôs um robô pra copiar os preços da PãoJá. Ele pede o cardápio inteiro, item por item, sem parar, tudo do mesmo endereço. E vai começar bem na hora do almoço.',
+      'O cache não ajuda contra ele: o robô pede justamente o que ninguém pede. Cada pedido dele ocupa um servidor e vai até o banco, e os clientes de verdade ficam sem vaga.',
+      'A folha começa só com os usuários: monte o sistema pro movimento do almoço. Crescer pra aguentar também o robô não cabe no orçamento. E ele nem é cliente: os pedidos dele não entram na conta do que o projeto precisa atender.',
     ],
-    scenario: `5 consultas e 1 compra por segundo, o tempo todo. Aos 8 s o robô chega: mais 14 pedidos por segundo, de um endereço só.`,
-    phases: ['Dia normal', 'O robô chegou'],
+    scenario: `As consultas dos clientes sobem de 5 pra 10 por segundo, com 1 compra por segundo. Aos 8 s o robô chega: mais 14 pedidos por segundo, de um endereço só.`,
+    phases: ['Manhã normal', 'Hora do almoço', 'O robô chegou'],
     hints: [
-      'Rode como está e olhe os servidores quando o robô chega: os pedidos dele são os que têm uma anteninha.',
+      'Monte primeiro o que atende os clientes no pico: balanceador, servidores, cache e banco. Rode e olhe os servidores quando o robô chega: os pedidos dele são os que têm uma anteninha.',
       `Um Limitador de taxa conta os pedidos de cada endereço e deixa passar só ${limiter.cap} por segundo. Cliente de verdade nunca chega nisso; o robô passa muito.`,
       'Ele tem que ficar na entrada, antes do balanceador: ligue os usuários nele, e ele no balanceador. O que é cortado ali nem chega aos servidores.',
     ],
@@ -865,15 +865,15 @@ const levels: Record<LevelId, LevelText> = {
     ask: 'Manter o cardápio no ar quando o pagamento parar de responder.',
     story: [
       'A PãoJá passou a cobrar pelo cartão dentro do site. Quem cobra é um parceiro de pagamento: o servidor chama o parceiro e, quando ele confirma, grava a compra.',
-      `Hoje o parceiro vai ficar lento por alguns segundos: em vez de responder na hora, leva ${secs(RESILIENCE.stall)}. O servidor fica com a vaga presa esperando, e as vagas acabam.`,
-      'Enquanto o parceiro estiver lento, as compras vão falhar: isso não tem jeito. O que não pode é o cardápio sair do ar junto.',
+      `Hoje, no meio do movimento, o parceiro vai ficar lento por alguns segundos: em vez de responder na hora, leva ${secs(RESILIENCE.stall)}. O servidor fica com a vaga presa esperando, e as vagas acabam.`,
+      'A folha começa com os usuários e o parceiro, que é de fora: monte o resto. Enquanto o parceiro estiver lento, as compras vão falhar, e isso não tem jeito. O que não pode é o cardápio sair do ar junto.',
     ],
-    scenario: '4 consultas e 1,5 compra por segundo. Dos 10 aos 16 s, o parceiro de pagamento fica lento.',
-    phases: ['Tudo normal', 'Parceiro lento', 'Parceiro de volta'],
+    scenario: 'As consultas sobem de 4 pra 9 por segundo, com 2 compras por segundo. Dos 10 aos 16 s, o parceiro de pagamento fica lento.',
+    phases: ['Tudo normal', 'Movimento subindo', 'Parceiro lento', 'Parceiro de volta'],
     hints: [
-      'Rode como está e olhe as vagas dos servidores quando o parceiro fica lento: elas enchem de compras esperando, e as consultas ficam de fora.',
+      'Monte o sistema pro pico e ligue os servidores no parceiro. Rode e olhe as vagas quando ele fica lento: elas enchem de compras esperando, e as consultas ficam de fora.',
       `Um Disjuntor entra entre o servidor e o parceiro. Ele espera só ${seconds(RESILIENCE.wait)} e, com ${breaker.cap} falhas seguidas, passa a recusar na hora, sem nem chamar.`,
-      'Tire o fio de cada servidor pro parceiro e ligue o servidor no disjuntor, e o disjuntor no parceiro. A compra falha rápido e a vaga volta pra quem quer ver o cardápio.',
+      'Ligue cada servidor no disjuntor, e o disjuntor no parceiro, em vez de ligar os servidores direto nele. A compra falha rápido e a vaga volta pra quem quer ver o cardápio.',
     ],
     lesson: {
       title: 'Errar rápido',
@@ -1290,7 +1290,7 @@ const TIERS_PT: Record<Tier, { name: string; about: string }> = {
   tutorial: { name: 'Tutorial', about: 'Montar, ligar, rodar o ensaio e trocar o tamanho da máquina.' },
   junior: { name: 'Júnior', about: 'Crescer: várias máquinas atrás de um balanceador, e folga pra uma cair.' },
   pleno: { name: 'Pleno', about: 'Tirar carga do gargalo: cache, fila e CDN.' },
-  senior: { name: 'Sênior', about: 'A queda do banco, o projeto completo e as falhas que vêm de fora.' },
+  senior: { name: 'Sênior', about: 'A queda do banco, as falhas que vêm de fora e, por último, o projeto completo.' },
 }
 
 // ───────────── tudo junto ─────────────
@@ -1844,7 +1844,7 @@ export const pt: Messages = {
 
   index: {
     title: 'Pranchas do projeto PãoJá',
-    lead: 'Onze pranchas em quatro níveis, da primeira página no ar até o dia em que o parceiro trava.',
+    lead: 'Onze pranchas em quatro níveis, da primeira página no ar até o maior movimento do ano.',
     close: 'Fechar',
     lockedUntil: (number) => `aprove a ${number} primeiro`,
     approved: (cost) => `aprovada${cost ? ` com ${cost}` : ''}`,

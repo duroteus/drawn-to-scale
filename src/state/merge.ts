@@ -20,13 +20,45 @@ export interface Saved {
  * A revisão do que fica guardado. Sobe quando uma prancha muda o que já vem desenhado:
  * o jogo guarda o desenho de todas as pranchas, inclusive das que o jogador nem abriu,
  * então sem isto quem já tinha jogado ficaria pra sempre com o desenho inicial antigo.
+ * Sobe também quando uma prancha vira outro exercício, pra medalha antiga não valer na nova.
  */
-export const SAVE_REV = 2
+export const SAVE_REV = 3
 
 /** As pranchas redesenhadas, e a revisão em que cada uma mudou. */
 const REDRAWN: Record<string, number> = {
   'pane-as-seis': 2,
   cardapio: 2,
+}
+
+/**
+ * As pranchas que viraram outro exercício (outro tráfego, outra queda, outros requisitos), e
+ * a revisão em que cada uma mudou. As três do sênior passaram a começar em branco e ganharam
+ * um segundo problema: o desenho antigo delas já não serve (`restore` devolve o começo novo).
+ */
+const REBALANCED: Record<string, number> = {
+  'banco-tropecou': 3,
+  'robo-na-porta': 3,
+  'parceiro-travou': 3,
+}
+
+/**
+ * Aprovação guardada numa prancha que depois virou outro exercício. A aprovação fica:
+ * ninguém perde o que já tinha destravado. O custo e a medalha só continuam se o melhor
+ * desenho ainda aprova na prancha de hoje (`judge` roda o ensaio); senão ficam em branco
+ * até o jogador aprovar de novo.
+ */
+export function rejudge(
+  rev: number,
+  progress: Saved['progress'],
+  judge: (levelId: string, design: Design) => { passed: boolean; cost: number; success: number } | null,
+): Saved['progress'] {
+  let out = progress
+  for (const [id, p] of Object.entries(progress)) {
+    if (!p?.passed || rev >= (REBALANCED[id] ?? 0)) continue
+    const score = p.best ? judge(id, p.best) : null
+    out = { ...out, [id]: score?.passed ? { passed: true, bestCost: score.cost, bestSuccess: score.success, best: p.best } : { passed: true } }
+  }
+  return out
 }
 
 /**

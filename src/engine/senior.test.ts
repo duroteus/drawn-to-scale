@@ -201,7 +201,10 @@ describe('as folhas que já estão no ar', () => {
     cardapio: 'e3c764e8',
     'nota-fiscal': '3fb7367e',
     'foto-de-pao': 'f95e282c',
-    'banco-tropecou': '2c7aa1c2',
+    'banco-tropecou': 'ea742076',
+    'robo-na-porta': '17145953',
+    'parceiro-travou': '2fc8fc87',
+    // Passou de 9ª pra 11ª prancha: a ordem não entra na versão (PUBLISHED_AS).
     'dia-das-maes': 'bb68263f',
     'encurtador-1': 'e708fe07',
     'encurtador-2': '5fb72036',

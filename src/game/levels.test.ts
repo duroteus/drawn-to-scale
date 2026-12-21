@@ -317,29 +317,60 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(topCause(res, design)).toBe('cdn-no-origin@cdn')
   })
 
-  it('8: do jeito que vem, a réplica não tem os dados: o banco não replica pra ela', () => {
-    const level = levelById('banco-tropecou')
-    const res = runTest(level.preset, level)
+  /** O sistema da prancha 8, com cada parte podendo faltar. */
+  function bank(d: Draft, o: { servers?: number; cache?: boolean; replica?: boolean; replicates?: boolean; stranger?: number } = {}): void {
+    const { servers, db } = skeleton(d, o.servers ?? 3)
+    if (o.cache !== false) {
+      const cache = d.add('cache', 700, 20)
+      for (const s of servers) d.wire(s, cache)
+    }
+    if (o.replica === false) return
+    const replica = d.add('replica', 920, 460)
+    if (o.replicates !== false) d.wire(db, replica)
+    servers.forEach((s, i) => i !== o.stranger && d.wire(s, replica))
+  }
+
+  it('8: sem réplica, a queda do banco derruba o site', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => bank(d, { replica: false }))
     expect(failed(res)).toEqual(['success'])
-    expect(topCause(res, level.preset)).toBe('replica-empty@replica')
-    // Não há o que comprar: a prancha já está no teto do orçamento, e a saída é religar.
-    expect(res.verdict.cost).toBe(700)
-    expect(level.inventory).toEqual({})
+    expect(topCause(res, design)).toMatch(/^db-down@server/)
   })
 
-  it('8: consertar só a replicação deixa o servidor C sem banco depois da queda', () => {
-    const { res, design } = attempt('banco-tropecou', (d) => d.wire('db-1', 'replica-1'))
-    expect(failed(res)).toEqual(['success'])
-    expect(topCause(res, design)).toBe('db-down@server C')
-  })
-
-  it('8: ligar o servidor C na réplica sem consertar a replicação não adianta', () => {
-    const { res, design } = attempt('banco-tropecou', (d) => d.wire('server-3', 'replica-1'))
+  it('8: réplica sem replicação não tem os dados: o banco precisa estar ligado nela', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => bank(d, { replicates: false }))
     expect(failed(res)).toEqual(['success'])
     expect(topCause(res, design)).toBe('replica-empty@replica')
   })
 
-  describe('9: cada peça do projeto completo faz falta', () => {
+  it('8: servidor que só conhece o principal fica sem banco depois da queda', () => {
+    const { res, design } = attempt('banco-tropecou', (d) => bank(d, { stranger: 2 }))
+    expect(failed(res)).toEqual(['success'])
+    expect(topCause(res, design)).toBe('db-down@server C')
+  })
+
+  it('8: sem cache, os bancos não aguentam o pico', () => {
+    const { res } = attempt('banco-tropecou', (d) => bank(d, { cache: false }))
+    expect(failed(res)).toEqual(['success'])
+  })
+
+  it('8: dois servidores não aguentam o pico', () => {
+    const { res } = attempt('banco-tropecou', (d) => bank(d, { servers: 2 }))
+    expect(failed(res)).toEqual(['success'])
+  })
+
+  it('8: a máquina grande no lugar do balanceador não cabe no orçamento', () => {
+    const { res } = attempt('banco-tropecou', (d) => {
+      const server = d.add('server', 480, 300)
+      const db = d.add('db', 920, 300)
+      const cache = d.add('cache', 700, 20)
+      const replica = d.add('replica', 920, 460)
+      d.resize(server, 4)
+      d.wire(USERS, server).wire(server, db).wire(server, cache).wire(server, replica).wire(db, replica)
+    })
+    expect(failed(res)).toContain('budget')
+  })
+
+  describe('11: cada peça do projeto completo faz falta', () => {
     const cases: [string, CapstoneOptions, string[]][] = [
       ['sem CDN', { cdn: false }, []],
       ['sem cache', { cache: false }, []],
@@ -364,47 +395,74 @@ describe('atalhos reprovam pelo motivo certo', () => {
 })
 
 describe('as peças do fim do sênior', () => {
-  it('10: como veio, o robô ocupa os servidores e os clientes ficam sem resposta', () => {
-    const { res, design } = attempt('robo-na-porta', () => {})
+  /** O sistema do pico da prancha 9: balanceador, servidores, cache e banco. O limitador entra na frente, fica solto ou não vem. */
+  function lunch(d: Draft, o: { limiter?: 'front' | 'loose' | false; servers?: number; cache?: boolean } = {}): { lb: string; servers: string[]; db: string } {
+    const built = skeleton(d, o.servers ?? 3)
+    if (o.cache !== false) {
+      const cache = d.add('cache', 700, 20)
+      for (const s of built.servers) d.wire(s, cache)
+    }
+    if (o.limiter === false) return built
+    const limiter = d.add('limiter', 140, 460)
+    if (o.limiter !== 'loose') d.wire(USERS, limiter).wire(limiter, built.lb)
+    return built
+  }
+
+  it('9: sem limitador, o robô ocupa os servidores e os clientes ficam sem resposta', () => {
+    const { res, design } = attempt('robo-na-porta', (d) => void lunch(d, { limiter: false }))
     expect(failed(res)).toEqual(['success'])
     expect(topCause(res, design)).toMatch(/^overload@server/)
   })
 
-  it('10: o robô não é cliente: os pedidos dele ficam fora da conta', () => {
-    const { res } = attempt('robo-na-porta', (d) => {
-      const limiter = d.add('limiter', 210, 300)
-      d.wire(USERS, limiter).wire(limiter, 'lb-1')
-    })
+  it('9: o robô não é cliente: os pedidos dele ficam fora da conta', () => {
+    const { res } = attempt('robo-na-porta', (d) => void lunch(d))
     expect(res.verdict.passed).toBe(true)
     expect(res.verdict.total).toBe(res.reqs.filter((r) => !r.bot).length)
     expect(res.reqs.filter((r) => r.bot && r.reason === 'limited').length).toBeGreaterThan(150)
   })
 
-  it('10: limitador solto na folha não corta nada', () => {
-    const { res } = attempt('robo-na-porta', (d) => void d.add('limiter', 210, 300))
+  it('9: limitador solto na folha não corta nada', () => {
+    const { res } = attempt('robo-na-porta', (d) => void lunch(d, { limiter: 'loose' }))
     expect(failed(res)).toEqual(['success'])
   })
 
-  it('10: crescer pra aguentar o robô não cabe no orçamento', () => {
+  it('9: com o limitador, o pico dos clientes ainda pede o sistema inteiro', () => {
+    expect(failed(attempt('robo-na-porta', (d) => void lunch(d, { servers: 2 })).res)).toEqual(['success'])
+    expect(failed(attempt('robo-na-porta', (d) => void lunch(d, { cache: false })).res)).toEqual(['success'])
+  })
+
+  it('9: crescer pra aguentar o robô não cabe no orçamento', () => {
     const { res } = attempt('robo-na-porta', (d) => {
-      for (const y of [20, 200, 380]) {
-        const s = d.add('server', 760, y)
-        d.wire('lb-1', s).wire(s, 'db-1').wire(s, 'cache-1')
-      }
-      d.resize('db-1', 2)
+      const { db } = lunch(d, { limiter: false, servers: 4 })
+      d.resize(db, 2)
     })
     expect(failed(res)).toContain('budget')
   })
 
-  it('11: como veio, o parceiro lento prende as vagas e as consultas caem junto', () => {
-    const { res, design } = attempt('parceiro-travou', () => {})
+  /** O sistema da prancha 10. Os servidores chamam o parceiro pelo disjuntor, direto, ou não chamam. */
+  function shop(d: Draft, o: { pay?: 'breaker' | 'direct' | 'both' | false; servers?: number } = {}): string[] {
+    const { servers } = skeleton(d, o.servers ?? 4)
+    const cache = d.add('cache', 700, 20)
+    for (const s of servers) d.wire(s, cache)
+    const pay = o.pay ?? 'breaker'
+    if (pay === 'breaker' || pay === 'both') {
+      const breaker = d.add('breaker', 700, 220)
+      d.wire(breaker, 'partner-1')
+      if (pay === 'breaker') for (const s of servers) d.wire(s, breaker)
+    }
+    if (pay === 'direct' || pay === 'both') for (const s of servers) d.wire(s, 'partner-1')
+    return servers
+  }
+
+  it('10: sem disjuntor, o parceiro lento prende as vagas e as consultas caem junto', () => {
+    const { res, design } = attempt('parceiro-travou', (d) => void shop(d, { pay: 'direct' }))
     expect(failed(res)).toEqual(['success'])
     const reads = res.reqs.filter((r) => r.kind === 'read')
     expect(reads.filter((r) => r.ok).length / reads.length).toBeLessThan(0.97)
     expect(res.verdict.causes.map((c) => `${c.reason}@${design.nodes[c.node].kind}`)).toContain('timeout@partner')
   })
 
-  it('11: com o disjuntor, as consultas passam todas e as compras voltam depois', () => {
+  it('10: com o disjuntor, as consultas passam todas e as compras voltam depois', () => {
     const level = levelById('parceiro-travou')
     const res = runTest(solve(level), level)
     const share = (kind: 'read' | 'write') => {
@@ -417,25 +475,29 @@ describe('as peças do fim do sênior', () => {
     expect(res.events.map((e) => e.code)).toEqual(expect.arrayContaining(['slow', 'tripped', 'fast', 'reset']))
   })
 
-  it('11: disjuntor ligado só no parceiro, com os servidores ainda chamando direto, não protege nada', () => {
-    const { res } = attempt('parceiro-travou', (d) => void d.wire(d.add('breaker', 700, 100), 'partner-1'))
+  it('10: disjuntor ligado só no parceiro, com os servidores chamando direto, não protege nada', () => {
+    const { res } = attempt('parceiro-travou', (d) => void shop(d, { pay: 'both' }))
     expect(failed(res)).toEqual(['success'])
   })
 
-  it('11: tirar o parceiro do caminho não é saída: sem ele não há compra', () => {
-    const { res } = attempt('parceiro-travou', (d) => {
-      for (const s of d.ids('server')) d.unwire(s, 'partner-1')
-    })
+  it('10: deixar o parceiro de fora não é saída: sem ele não há compra', () => {
+    const { res } = attempt('parceiro-travou', (d) => void shop(d, { pay: false }))
     expect(failed(res)).toEqual(['success'])
     expect(res.reqs.filter((r) => r.kind === 'write').every((r) => !r.ok)).toBe(true)
   })
 
-  it('11: mais servidores sem disjuntor não cabem no orçamento', () => {
+  it('10: com o disjuntor, três servidores não aguentam o pico', () => {
+    const { res } = attempt('parceiro-travou', (d) => void shop(d, { servers: 3 }))
+    expect(failed(res)).toEqual(['success'])
+  })
+
+  it('10: a máquina grande no lugar do disjuntor não cabe no orçamento', () => {
     const { res } = attempt('parceiro-travou', (d) => {
-      for (const y of [20, 200]) {
-        const s = d.add('server', 700, y)
-        d.wire('lb-1', s).wire(s, 'db-1').wire(s, 'partner-1')
-      }
+      const server = d.add('server', 480, 300)
+      const db = d.add('db', 920, 300)
+      const cache = d.add('cache', 700, 20)
+      d.resize(server, 4)
+      d.wire(USERS, server).wire(server, db).wire(server, cache).wire(server, 'partner-1')
     })
     expect(failed(res)).toContain('budget')
   })
@@ -582,6 +644,6 @@ describe('o que o ensaio narra', () => {
   it('8: a réplica assume depois da queda do principal', () => {
     const level = levelById('banco-tropecou')
     const res = runTest(solve(level), level)
-    expect(res.events.find((e) => e.code === 'promoted')?.t).toBe(14_500)
+    expect(res.events.find((e) => e.code === 'promoted')?.t).toBe(16_500)
   })
 })
