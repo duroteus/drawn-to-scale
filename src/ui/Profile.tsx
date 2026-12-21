@@ -37,7 +37,7 @@ function rowsOf(entries: ProfileEntry[]): Row[] {
     const entry = entries.find((e) => e.levelId === level.id)
     if (!entry) continue
     const ranked = !entry.stale && entry.position !== null && entry.total !== null
-    const medal = entry.stale ? null : ranked ? rankMedal(entry.position!, entry.total!) : medalOf(level.id, entry.cost)
+    const medal = entry.stale ? null : ranked ? rankMedal(entry.position!, entry.total!) : medalOf(level.id, entry.cost, entry.success)
     rows.push({ entry, level, medal, was: ranked && medal ? medalBefore(level.id, medal) : null })
   }
   return rows

@@ -4,23 +4,26 @@ import { barsOf, groupGallery, shareOf } from './stats.ts'
 
 describe('distribuição de custos', () => {
   const costs = [
-    { cost: 420, players: 3 },
-    { cost: 440, players: 5 },
-    { cost: 520, players: 2 },
+    { cost: 420, players: 3, best: 0.97 },
+    { cost: 440, players: 5, best: 1 },
+    { cost: 520, players: 2, best: 1 },
   ]
 
   it('com poucos custos diferentes, uma barra por custo, marcando a de quem joga', () => {
     expect(barsOf(costs, 440)).toEqual([
-      { from: 420, to: 420, players: 3, mine: false },
-      { from: 440, to: 440, players: 5, mine: true },
-      { from: 520, to: 520, players: 2, mine: false },
+      { from: 420, to: 420, players: 3, best: 0.97, mine: false },
+      { from: 440, to: 440, players: 5, best: 1, mine: true },
+      { from: 520, to: 520, players: 2, best: 1, mine: false },
     ])
   })
 
   it('com muitos, faixas iguais que somam todo mundo', () => {
-    const many = Array.from({ length: 30 }, (_, i) => ({ cost: 300 + i * 10, players: 1 }))
+    const many = Array.from({ length: 30 }, (_, i) => ({ cost: 300 + i * 10, players: 1, best: i === 1 ? 1 : 0.97 }))
     const bars = barsOf(many, 590)
     expect(bars).toHaveLength(12)
+    // A faixa fica com a maior fração de pedidos atendidos entre os custos dela.
+    expect(bars[0].best).toBe(1)
+    expect(bars[1].best).toBe(0.97)
     expect(bars.reduce((a, b) => a + b.players, 0)).toBe(30)
     expect(bars.filter((b) => b.mine)).toHaveLength(1)
     expect(bars.at(-1)!.mine).toBe(true)
@@ -38,6 +41,7 @@ describe('galeria', () => {
   const row = (user: string, cost: number, fingerprint: string) => ({
     user_id: user,
     cost,
+    success: 1,
     p95: 100,
     fingerprint,
     design,

@@ -1675,12 +1675,13 @@ export const pt: Messages = {
 
   medals: {
     name: { gold: 'Medalha de ouro', silver: 'Medalha de prata', bronze: 'Medalha de bronze' },
-    note: (medal, par) =>
+    goal: (success, cost) => (success ? `${success} dos pedidos atendidos, custando até ${cost}` : `custar até ${cost}`),
+    note: (medal, goal) =>
       medal === 'gold'
-        ? `Custo mínimo: é o menor que encontramos pra esta prancha (${par}).`
+        ? `O ouro pede ${goal}: é o melhor que encontramos pra esta prancha.`
         : medal === 'silver'
-          ? `Até 20% acima do menor custo que encontramos (${par}). Falta pouco pro ouro.`
-          : `O menor custo que encontramos pra esta prancha é ${par}. Dá pra chegar perto?`,
+          ? `O ouro pede ${goal}. Falta pouco.`
+          : `O ouro pede ${goal}. Dá pra chegar perto?`,
   },
 
   support: {

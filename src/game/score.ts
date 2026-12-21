@@ -1,9 +1,11 @@
 import { restore } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { CLASSIC_KINDS, MACHINES, RESILIENCE, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pieces.ts'
-import type { Design } from '../engine/types.ts'
+import type { Design, SimRun } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import type { GameLevel } from './levels.ts'
+import { compareApproved } from './medals.ts'
+import type { LevelId } from './levels.ts'
 import { pointsOf } from './points.ts'
 
 /**
@@ -102,15 +104,13 @@ export function scoreDesign(levelId: string, raw: unknown): Score | null {
   if (claimed !== fingerprint(design)) return null
 
   const res = runTest(design, level)
-  // Os pedidos de robô não são de cliente: ficam fora da conta.
-  const asked = res.reqs.filter((r) => !r.bot)
-  const served = asked.filter((r) => r.ok)
+  const served = res.reqs.filter((r) => !r.bot && r.ok)
   return {
     levelId,
     version: levelVersion(level),
     passed: res.verdict.passed,
     cost: res.verdict.cost,
-    success: asked.length ? served.length / asked.length : 1,
+    success: successOf(res),
     p95: p95Of(served.map((r) => r.t1 - r.t0)),
     pieces: design.nodes.length,
     wires: design.wires.length,
@@ -119,15 +119,31 @@ export function scoreDesign(levelId: string, raw: unknown): Score | null {
   }
 }
 
+/** A fração dos pedidos dos clientes que foi atendida. Os pedidos de robô ficam fora da conta. */
+export function successOf(run: SimRun): number {
+  let asked = 0
+  let served = 0
+  for (const r of run.reqs) {
+    if (r.bot) continue
+    asked++
+    if (r.ok) served++
+  }
+  return asked ? served / asked : 1
+}
+
 /**
  * Qual de duas soluções é melhor: primeiro a que passou; no modo avançado, a de maior
- * nota; depois a que gastou menos; no empate, a que respondeu mais rápido; depois a que
+ * nota; nas outras, a de medalha melhor (`compareApproved`); depois a que gastou menos; no empate, a que respondeu mais rápido; depois a que
  * atendeu mais; por fim, o desenho mais enxuto. A função `submit` usa isso pra guardar só
  * a melhor de cada jogador.
  */
 export function compareScores(a: Score, b: Score): number {
   if (a.passed !== b.passed) return a.passed ? -1 : 1
   if (a.points !== null && b.points !== null && a.points !== b.points) return b.points - a.points
+  if (a.passed && b.passed && a.levelId === b.levelId) {
+    const byMedal = compareApproved(a.levelId as LevelId, a, b)
+    if (byMedal) return byMedal
+  }
   if (a.cost !== b.cost) return a.cost - b.cost
   const pa = a.p95 ?? Infinity
   const pb = b.p95 ?? Infinity

@@ -145,8 +145,8 @@ async function level(req: Request): Promise<Response> {
   // No modo avançado não há custos nem desenhos: há a classificação por nota.
   if (levelById(id).kind === 'advanced') return json({ costs: [], mine: null, gallery: null, board: await boardOf(id, version, userId) })
 
-  const costs = await pool.query<{ cost: number; players: number }>(
-    'select cost, count(*)::int as players from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost',
+  const costs = await pool.query<{ cost: number; players: number; best: number }>(
+    'select cost, count(*)::int as players, max(success)::float8 as best from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost',
     [id, version],
   )
   let mine: number | null = null
@@ -158,7 +158,7 @@ async function level(req: Request): Promise<Response> {
   let gallery = null
   if (userId && mine !== null) {
     const rows = await pool.query<SolutionRow>(
-      `select s.user_id, s.cost, s.p95, s.fingerprint, s.design, p.name, p.avatar_url
+      `select s.user_id, s.cost, s.success::float8 as success, s.p95, s.fingerprint, s.design, p.name, p.avatar_url
        from scores s join profiles p on p.id = s.user_id
        where s.level_id = $1 and s.level_version = $2 and s.passed
        order by s.cost, s.p95 nulls last, s.submitted_at
@@ -224,8 +224,8 @@ async function profile(req: Request): Promise<Response> {
   const userId = await whoIs(req)
   if (!userId) return json({ error: 'auth' }, 401)
   const pool = db()
-  const rows = await pool.query<{ level_id: string; level_version: string; cost: number; points: number | null }>(
-    'select level_id, level_version, cost, points from scores where user_id = $1 and passed',
+  const rows = await pool.query<{ level_id: string; level_version: string; cost: number; success: number; points: number | null }>(
+    'select level_id, level_version, cost, success::float8 as success, points from scores where user_id = $1 and passed',
     [userId],
   )
   const entries: ProfileEntry[] = []
@@ -244,7 +244,7 @@ async function profile(req: Request): Promise<Response> {
       total = rank.rows[0].total
       position = rank.rows[0].ahead + 1
     }
-    entries.push({ levelId: r.level_id, cost: r.cost, points: fromTenths(r.points), stale, position, total })
+    entries.push({ levelId: r.level_id, cost: r.cost, success: r.success, points: fromTenths(r.points), stale, position, total })
   }
   return json({ entries })
 }

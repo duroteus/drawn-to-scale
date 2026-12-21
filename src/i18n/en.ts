@@ -1636,12 +1636,13 @@ export const en: Messages = {
 
   medals: {
     name: { gold: 'Gold medal', silver: 'Silver medal', bronze: 'Bronze medal' },
-    note: (medal, par) =>
+    goal: (success, cost) => (success ? `${success} of requests served at ${cost} or less` : `a cost of ${cost} or less`),
+    note: (medal, goal) =>
       medal === 'gold'
-        ? `Lowest cost: the cheapest we've found for this sheet (${par}).`
+        ? `Gold takes ${goal}: the best we've found for this sheet.`
         : medal === 'silver'
-          ? `Within 20% of the lowest cost we've found (${par}). Gold is close.`
-          : `The lowest cost we've found for this sheet is ${par}. Can you get close?`,
+          ? `Gold takes ${goal}. You're close.`
+          : `Gold takes ${goal}. Can you get close?`,
   },
 
   support: {

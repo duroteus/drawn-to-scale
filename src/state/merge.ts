@@ -1,10 +1,12 @@
 import type { Design } from '../engine/types.ts'
+import { compareApproved } from '../game/medals.ts'
+import type { LevelId } from '../game/levels.ts'
 
 /** O que o jogo guarda entre visitas: no navegador e, pra quem entrou, na conta. */
 export interface Saved {
   levelId: string
   designs: Record<string, Design>
-  progress: Record<string, { passed: boolean; bestCost?: number; bestPoints?: number; best?: Design }>
+  progress: Record<string, { passed: boolean; bestCost?: number; bestSuccess?: number; bestPoints?: number; best?: Design }>
   revisions: Record<string, unknown[]>
   hints: Record<string, number>
   estimates: Record<string, number>
@@ -50,8 +52,8 @@ export function isFresh(s: Saved): boolean {
  *
  * - Aparelho novo (nada jogado aqui): vale o da conta inteiro, e o jogador continua de
  *   onde parou no outro aparelho.
- * - Os dois com jogo: nenhuma aprovação se perde. Em cada prancha fica a aprovação mais
- *   barata, de onde ela vier; as dicas já vistas somam; os desenhos e as revisões deste
+ * - Os dois com jogo: nenhuma aprovação se perde. Em cada prancha fica a melhor aprovação
+ *   (medalha melhor e, empatando, a mais barata), de onde ela vier; as dicas já vistas somam; os desenhos e as revisões deste
  *   aparelho ficam, e os da conta só entram onde aqui não tem (ou onde o desenho daqui
  *   ainda está em branco, segundo `isBlank`).
  */
@@ -68,11 +70,19 @@ export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, d
     }
     const passed = mine.passed || theirs.passed
     const costs = [mine, theirs].filter((p) => p.passed && p.bestCost != null)
-    // Modo avançado: fica a aprovação de maior nota. Nas outras pranchas, a mais barata.
+    // Modo avançado: fica a aprovação de maior nota. Nas outras pranchas, a de medalha
+    // melhor e, empatando, a mais barata.
     const byPoints = costs.some((p) => p.bestPoints != null)
-    const best = costs.sort((a, b) => (byPoints ? (b.bestPoints ?? -1) - (a.bestPoints ?? -1) : a.bestCost! - b.bestCost!))[0]
+    const approved = (p: (typeof costs)[number]) => ({ cost: p.bestCost!, success: p.bestSuccess ?? 1 })
+    const best = costs.sort((a, b) => (byPoints ? (b.bestPoints ?? -1) - (a.bestPoints ?? -1) : compareApproved(id as LevelId, approved(a), approved(b))))[0]
     progress[id] = best
-      ? { passed, bestCost: best.bestCost, ...(best.bestPoints != null ? { bestPoints: best.bestPoints } : {}), best: best.best }
+      ? {
+          passed,
+          bestCost: best.bestCost,
+          ...(best.bestSuccess != null ? { bestSuccess: best.bestSuccess } : {}),
+          ...(best.bestPoints != null ? { bestPoints: best.bestPoints } : {}),
+          best: best.best,
+        }
       : { passed }
   }
 

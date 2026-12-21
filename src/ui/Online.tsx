@@ -177,7 +177,7 @@ function Costs({ levelId, data }: { levelId: LevelId; data: LevelOnline }) {
             {bars.map((b, i) => (
               <div key={i} className={`costs__col${b.mine ? ' is-mine' : ''}`}>
                 {b.mine && <span className="costs__you">{t.online.you}</span>}
-                <span className={`costs__bar medal--${medalOf(levelId, b.from) ?? 'bronze'}`} style={{ height: `${Math.max(6, (100 * b.players) / tallest)}%` }} />
+                <span className={`costs__bar medal--${medalOf(levelId, b.from, b.best) ?? 'bronze'}`} style={{ height: `${Math.max(6, (100 * b.players) / tallest)}%` }} />
               </div>
             ))}
           </div>
@@ -390,7 +390,7 @@ function Gallery({ levelId, data, art }: { levelId: LevelId; data: LevelOnline |
           <li key={e.fingerprint} className={`gallery__item${e.mine ? ' is-mine' : ''}`}>
             <DesignThumb design={e.design!} />
             <p className="gallery__meta">
-              {medalOf(levelId, e.cost) && <Medal medal={medalOf(levelId, e.cost)!} size={20} />}
+              {medalOf(levelId, e.cost, e.success) && <Medal medal={medalOf(levelId, e.cost, e.success)!} size={20} />}
               <strong className="num">{t.format.money(e.cost)}</strong>
               <span>
                 {t.online.people(e.authors.length)}

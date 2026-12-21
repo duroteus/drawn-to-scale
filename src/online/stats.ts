@@ -13,6 +13,8 @@ export interface Author {
 export interface GalleryEntry {
   fingerprint: string
   cost: number
+  /** A fração de pedidos atendidos: junto com o custo, decide a medalha. */
+  success: number
   p95: number | null
   authors: Author[]
   design: Design | null
@@ -21,8 +23,11 @@ export interface GalleryEntry {
 
 /** O que a parte online sabe de uma prancha, na versão atual dela. */
 export interface LevelOnline {
-  /** Quantas pessoas resolveram com cada custo, do mais barato pro mais caro. */
-  costs: { cost: number; players: number }[]
+  /**
+   * Quantas pessoas resolveram com cada custo, do mais barato pro mais caro, e a maior
+   * fração de pedidos atendidos com aquele custo (a melhor medalha que ele deu).
+   */
+  costs: { cost: number; players: number; best: number }[]
   /** O custo da melhor solução de quem joga, se já está na galeria. */
   mine: number | null
   /** Os desenhos dos outros. `null` enquanto quem joga não resolveu a prancha. */
@@ -57,6 +62,7 @@ export interface Board {
 export interface ProfileEntry {
   levelId: string
   cost: number
+  success: number
   /** Só no modo avançado. */
   points: number | null
   /** A prancha mudou depois: a solução não vale mais pra galeria nem pra classificação. */
@@ -73,20 +79,23 @@ export interface Bar {
   from: number
   to: number
   players: number
+  /** A maior fração de pedidos atendidos entre os custos da barra: a cor sai da melhor medalha dela. */
+  best: number
   mine: boolean
 }
 
 /** As barras do histograma: um custo por barra, ou faixas iguais quando são muitos. */
 export function barsOf(costs: LevelOnline['costs'], mine: number | null): Bar[] {
   if (costs.length === 0) return []
-  if (costs.length <= BARS) return costs.map((c) => ({ from: c.cost, to: c.cost, players: c.players, mine: c.cost === mine }))
+  if (costs.length <= BARS) return costs.map((c) => ({ from: c.cost, to: c.cost, players: c.players, best: c.best, mine: c.cost === mine }))
   const lo = costs[0].cost
   const hi = costs[costs.length - 1].cost
   const step = (hi - lo) / BARS
-  const bars: Bar[] = Array.from({ length: BARS }, (_, i) => ({ from: Math.round(lo + i * step), to: Math.round(lo + (i + 1) * step), players: 0, mine: false }))
+  const bars: Bar[] = Array.from({ length: BARS }, (_, i) => ({ from: Math.round(lo + i * step), to: Math.round(lo + (i + 1) * step), players: 0, best: 0, mine: false }))
   for (const c of costs) {
     const i = Math.min(BARS - 1, Math.floor((c.cost - lo) / step))
     bars[i].players += c.players
+    bars[i].best = Math.max(bars[i].best, c.best)
     if (c.cost === mine) bars[i].mine = true
   }
   return bars
@@ -103,6 +112,7 @@ export function shareOf(costs: LevelOnline['costs'], mine: number): number {
 export interface SolutionRow {
   user_id: string
   cost: number
+  success: number
   p95: number | null
   fingerprint: string
   design: Design
@@ -116,7 +126,7 @@ export function groupGallery(rows: SolutionRow[], me: string): GalleryEntry[] {
   for (const r of rows) {
     let entry = byPrint.get(r.fingerprint)
     if (!entry) {
-      entry = { fingerprint: r.fingerprint, cost: r.cost, p95: r.p95, authors: [], design: r.design, mine: false }
+      entry = { fingerprint: r.fingerprint, cost: r.cost, success: r.success, p95: r.p95, authors: [], design: r.design, mine: false }
       byPrint.set(r.fingerprint, entry)
     }
     if (r.user_id === me) entry.mine = true

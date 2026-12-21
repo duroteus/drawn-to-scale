@@ -9,7 +9,9 @@ import type { Measure, Notice } from '../i18n/types.ts'
 import { setClockSpeed, setOnDone, startClock, stopClock } from './clock.ts'
 import { onSignIn, online, pullSave, pushSave, sendPending, submit } from '../online/online.ts'
 import { pointsOf } from '../game/points.ts'
-import { fingerprint } from '../game/score.ts'
+import { fingerprint, scoreDesign, successOf } from '../game/score.ts'
+import { compareApproved } from '../game/medals.ts'
+import type { LevelId } from '../game/levels.ts'
 import { SAVE_REV, mergeSaves, staleStart } from './merge.ts'
 import type { Saved } from './merge.ts'
 import { createStore } from './store.ts'
@@ -31,6 +33,8 @@ export interface Revision {
 export interface Progress {
   passed: boolean
   bestCost?: number
+  /** A fração de pedidos atendidos na melhor aprovação: junto com o custo, decide a medalha. */
+  bestSuccess?: number
   /** Modo avançado: a maior nota. Lá "melhor" é a nota mais alta, e não o custo mais baixo. */
   bestPoints?: number
   /** O desenho da melhor aprovação. É o que vai pra galeria quando o jogador entra. */
@@ -123,6 +127,21 @@ function arranged(s: GameState): GameState {
 }
 
 /**
+ * Progresso guardado antes de a medalha olhar os pedidos atendidos: só tinha o custo.
+ * O desenho da melhor aprovação está guardado, e o ensaio é determinístico, então a
+ * fração sai de rodar ele de novo (uma vez: depois fica guardada).
+ */
+function withSuccess(progress: Record<string, Progress>): Record<string, Progress> {
+  let out = progress
+  for (const [id, p] of Object.entries(progress)) {
+    if (!p?.passed || p.bestSuccess != null || p.bestPoints != null || !p.best) continue
+    const score = scoreDesign(id, p.best)
+    if (score?.passed) out = { ...out, [id]: { ...p, bestSuccess: score.success } }
+  }
+  return out
+}
+
+/**
  * O estado do jogo a partir de um progresso guardado (do navegador ou da conta),
  * conferido campo a campo: o que não bate volta pro começo.
  */
@@ -145,7 +164,7 @@ function fromSaved(raw: unknown): GameState {
   const state: GameState = {
     levelId,
     designs,
-    progress: obj<Progress>(saved.progress),
+    progress: withSuccess(obj<Progress>(saved.progress)),
     revisions: revisionsFrom(saved.revisions),
     hints: obj<number>(saved.hints),
     estimates: numbers(saved.estimates),
@@ -547,7 +566,11 @@ export function reveal(): void {
   const level = levelOf(s)
   // Modo avançado: o que se guarda é a aprovação de maior nota. Nas outras, a mais barata.
   const points = level.kind === 'advanced' ? pointsOf(level, verdict) : null
-  const cheaper = verdict.passed && verdict.cost < (was?.bestCost ?? Infinity)
+  const success = successOf(s.result)
+  // Nas pranchas comuns fica a aprovação de medalha melhor e, empatando, a mais barata.
+  const better =
+    verdict.passed &&
+    (!was?.passed || was.bestCost == null || compareApproved(s.levelId as LevelId, { cost: verdict.cost, success }, { cost: was.bestCost, success: was.bestSuccess ?? 1 }) < 0)
   let progress: Progress = was ?? { passed: false }
   if (verdict.passed && points) {
     progress =
@@ -556,8 +579,8 @@ export function reveal(): void {
         : { ...was, passed: true }
   } else if (verdict.passed) {
     progress =
-      cheaper || !was?.best
-        ? { passed: true, bestCost: Math.min(was?.bestCost ?? Infinity, verdict.cost), best: s.resultDesign ?? undefined }
+      better || !was?.best
+        ? { passed: true, bestCost: verdict.cost, bestSuccess: success, best: s.resultDesign ?? undefined }
         : { ...was, passed: true }
   }
   // Aprovou: vai pra galeria (se o jogador entrou; senão, fica guardado pra quando entrar).

@@ -500,7 +500,10 @@ export interface Messages {
 
   medals: {
     name: Record<Medal, string>
-    note(medal: Medal, par: string): string
+    /** O que o ouro pede, já formatado: "99% dos pedidos, custando até R$ 470" (sem a fração quando a folha só pede custo). */
+    goal(success: string | null, cost: string): string
+    /** A frase do laudo embaixo da medalha, com o que o ouro pede (`goal`). */
+    note(medal: Medal, goal: string): string
   }
 
   /** O convite pra apoiar o projeto. */

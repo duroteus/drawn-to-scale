@@ -4,7 +4,8 @@ import { SIZABLE, SIZE_COSTS, SPECS } from '../engine/pieces.ts'
 import type { Design, PieceKind, PieceNode, Size } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import { scoreDesign } from './score.ts'
-import { PAR } from './medals.ts'
+import { GOLD, GOLD_SUCCESS } from './medals.ts'
+import type { Gold } from './medals.ts'
 
 const SIZES: Size[] = [1, 2, 4]
 const ORDER: PieceKind[] = ['client', 'cdn', 'limiter', 'lb', 'server', 'cache', 'db', 'replica', 'queue', 'worker', 'breaker', 'partner']
@@ -61,12 +62,14 @@ function wire(nodes: PieceNode[]): Design {
 }
 
 /**
- * Refaz a busca do custo mínimo de cada folha: todas as combinações de peças e tamanhos
- * dentro do orçamento, ligadas do jeito mais completo que as regras deixam, da mais
- * barata pra mais cara, até a primeira que passa no ensaio.
+ * Refaz a busca do ouro de cada folha: todas as combinações de peças e tamanhos dentro do
+ * orçamento, ligadas do jeito mais completo que as regras deixam, da mais barata pra mais
+ * cara. O ouro é a primeira que passa atendendo 99% dos pedidos. Onde nenhuma chega a 99%,
+ * é a mais barata entre as que atendem o máximo que a folha deixa; e, se essa já é a mais
+ * barata que passa, não há o que escolher e o ouro fica só com o custo.
  */
-test('o custo mínimo de cada folha bate com PAR', () => {
-  const found: Record<string, number | null> = {}
+test('o ouro de cada folha bate com GOLD', () => {
+  const found: Record<string, Gold | null> = {}
   // As pranchas do modo avançado não têm custo mínimo fixo: lá a régua são as soluções enviadas.
   for (const level of SHEETS.filter((l) => l.kind !== 'advanced')) {
     const preset = level.preset.nodes
@@ -94,9 +97,11 @@ test('o custo mínimo de cada folha bate com PAR', () => {
     }
     const budget = level.requirements.find((r) => r.type === 'budget')?.max ?? Infinity
     combos = combos.filter((c) => c.cost <= budget).sort((a, b) => a.cost - b.cost)
-    let best: number | null = null
+    let cheapest: number | null = null
+    let top: { cost: number; success: number } | null = null
+    let gold: Gold | null = null
     for (const c of combos) {
-      if (best !== null) break
+      if (gold !== null) break
       const nodes: PieceNode[] = []
       let x = 40
       for (const kind of ORDER) {
@@ -119,9 +124,13 @@ test('o custo mínimo de cada folha bate com PAR', () => {
         x += 120
       }
       const s = scoreDesign(level.id, restore(wire(nodes), level))
-      if (s?.passed) best = s.cost
+      if (!s?.passed) continue
+      cheapest ??= s.cost
+      if (s.success >= GOLD_SUCCESS) gold = { cost: s.cost, success: GOLD_SUCCESS }
+      else if (!top || s.success > top.success) top = { cost: s.cost, success: s.success }
     }
-    found[level.id] = best
+    if (!gold && top) gold = top.cost === cheapest ? { cost: top.cost } : { cost: top.cost, success: Math.floor(top.success * 1000) / 1000 }
+    found[level.id] = gold
   }
-  expect(found).toEqual(PAR)
-}, 60_000)
+  expect(found).toEqual(GOLD)
+}, 120_000)

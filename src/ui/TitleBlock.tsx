@@ -126,7 +126,7 @@ export function SheetIndex() {
     const done = progress[l.id]
     // No modo avançado a medalha sai da posição entre as soluções enviadas: vem do perfil de quem entrou.
     const ranked = profile?.find((e) => e.levelId === l.id && !e.stale && e.position !== null && e.total !== null)
-    const medal = ranked ? rankMedal(ranked.position!, ranked.total!) : done?.bestCost != null ? medalOf(l.id, done.bestCost) : null
+    const medal = ranked ? rankMedal(ranked.position!, ranked.total!) : done?.bestCost != null ? medalOf(l.id, done.bestCost, done.bestSuccess ?? 1) : null
     return (
       <li key={l.id}>
         <button

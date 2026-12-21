@@ -3614,6 +3614,122 @@ function runTest(design, level) {
 		verdict: evaluate(run, design, level)
 	};
 }
+// src/game/medals.ts
+/**
+* O ouro de cada folha. Saiu de uma busca por todas as combinações de peças e tamanhos
+* dentro do orçamento, cada uma rodada no ensaio do jogo: a mais barata que atende 99%
+* dos pedidos; onde nenhuma chega a 99%, a mais barata entre as que atendem o máximo que
+* a folha deixa. O par.test.ts refaz a busca e acusa se algum número aqui ficar diferente,
+* por exemplo depois de rebalancear uma folha.
+*/
+var GOLD = {
+	"no-ar": {
+		cost: 300,
+		success: .99
+	},
+	"maquina-maior": {
+		cost: 420,
+		success: .99
+	},
+	"saiu-no-jornal": {
+		cost: 880,
+		success: .99
+	},
+	"pane-as-seis": { cost: 540 },
+	cardapio: {
+		cost: 600,
+		success: .99
+	},
+	"nota-fiscal": {
+		cost: 610,
+		success: .99
+	},
+	"foto-de-pao": {
+		cost: 470,
+		success: .99
+	},
+	"banco-tropecou": { cost: 700 },
+	"dia-das-maes": {
+		cost: 940,
+		success: .99
+	},
+	"robo-na-porta": {
+		cost: 660,
+		success: .99
+	},
+	"parceiro-travou": { cost: 590 },
+	"encurtador-1": {
+		cost: 420,
+		success: .99
+	},
+	"encurtador-2": {
+		cost: 600,
+		success: .99
+	},
+	"encurtador-3": {
+		cost: 660,
+		success: .976
+	},
+	"notificacoes-1": {
+		cost: 610,
+		success: .99
+	},
+	"notificacoes-2": {
+		cost: 690,
+		success: .99
+	},
+	"notificacoes-3": {
+		cost: 770,
+		success: .99
+	},
+	"video-1": {
+		cost: 660,
+		success: .99
+	},
+	"video-2": {
+		cost: 720,
+		success: .99
+	},
+	"video-3": {
+		cost: 940,
+		success: .99
+	}
+};
+/** O que o ouro pede numa folha. As do modo avançado não têm: lá a régua são as soluções enviadas. */
+function goldOf(levelId) {
+	return GOLD[levelId];
+}
+/** A fração de pedidos atendidos chega na meta? A folga cobre o banco, que guarda a fração com precisão simples. */
+function reaches(success, goal) {
+	return goal === void 0 || success >= goal - 1e-6;
+}
+/**
+* A medalha de um projeto aprovado com este custo e esta fração de pedidos atendidos. No
+* modo avançado ainda não há medalha por custo (null): ela sai da comparação com as
+* soluções que as pessoas mandarem.
+*/
+function medalOf(levelId, cost, success) {
+	const gold = goldOf(levelId);
+	if (!gold) return null;
+	if (cost <= gold.cost && reaches(success, gold.success)) return "gold";
+	if (cost <= gold.cost * 1.2) return "silver";
+	return "bronze";
+}
+var RANK = {
+	gold: 3,
+	silver: 2,
+	bronze: 1
+};
+/**
+* Qual de duas aprovações vale mais na mesma folha: a de medalha melhor e, empatando, a
+* mais barata. Negativo quando `a` é melhor. É a régua de "melhor solução" em todo lugar:
+* no progresso guardado, ao juntar com a conta e na galeria.
+*/
+function compareApproved(levelId, a, b) {
+	const ma = medalOf(levelId, a.cost, a.success);
+	const mb = medalOf(levelId, b.cost, b.success);
+	return (mb ? RANK[mb] : 0) - (ma ? RANK[ma] : 0) || a.cost - b.cost;
+}
 // src/game/points.ts
 /** Uma casa decimal, com meio pra cima. A folga é pra 40,65 não virar 40,6 por erro de ponto flutuante. */
 var round = (value) => Math.round(value * 10 + 1e-6) / 10;
@@ -3727,14 +3843,13 @@ function scoreDesign(levelId, raw) {
 	}
 	if (claimed !== fingerprint(design)) return null;
 	const res = runTest(design, level);
-	const asked = res.reqs.filter((r) => !r.bot);
-	const served = asked.filter((r) => r.ok);
+	const served = res.reqs.filter((r) => !r.bot && r.ok);
 	return {
 		levelId,
 		version: levelVersion(level),
 		passed: res.verdict.passed,
 		cost: res.verdict.cost,
-		success: asked.length ? served.length / asked.length : 1,
+		success: successOf(res),
 		p95: p95Of(served.map((r) => r.t1 - r.t0)),
 		pieces: design.nodes.length,
 		wires: design.wires.length,
@@ -3742,15 +3857,30 @@ function scoreDesign(levelId, raw) {
 		points: level.kind === "advanced" ? pointsOf(level, res.verdict)?.total ?? null : null
 	};
 }
+/** A fração dos pedidos dos clientes que foi atendida. Os pedidos de robô ficam fora da conta. */
+function successOf(run) {
+	let asked = 0;
+	let served = 0;
+	for (const r of run.reqs) {
+		if (r.bot) continue;
+		asked++;
+		if (r.ok) served++;
+	}
+	return asked ? served / asked : 1;
+}
 /**
 * Qual de duas soluções é melhor: primeiro a que passou; no modo avançado, a de maior
-* nota; depois a que gastou menos; no empate, a que respondeu mais rápido; depois a que
+* nota; nas outras, a de medalha melhor (`compareApproved`); depois a que gastou menos; no empate, a que respondeu mais rápido; depois a que
 * atendeu mais; por fim, o desenho mais enxuto. A função `submit` usa isso pra guardar só
 * a melhor de cada jogador.
 */
 function compareScores(a, b) {
 	if (a.passed !== b.passed) return a.passed ? -1 : 1;
 	if (a.points !== null && b.points !== null && a.points !== b.points) return b.points - a.points;
+	if (a.passed && b.passed && a.levelId === b.levelId) {
+		const byMedal = compareApproved(a.levelId, a, b);
+		if (byMedal) return byMedal;
+	}
 	if (a.cost !== b.cost) return a.cost - b.cost;
 	const pa = a.p95 ?? 1e400;
 	const pb = b.p95 ?? 1e400;
@@ -4076,6 +4206,7 @@ function groupGallery(rows, me) {
 			entry = {
 				fingerprint: r.fingerprint,
 				cost: r.cost,
+				success: r.success,
 				p95: r.p95,
 				authors: [],
 				design: r.design,
@@ -4624,7 +4755,7 @@ async function level(req) {
 		gallery: null,
 		board: await boardOf(id, version, userId)
 	});
-	const costs = await pool.query("select cost, count(*)::int as players from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost", [id, version]);
+	const costs = await pool.query("select cost, count(*)::int as players, max(success)::float8 as best from scores where level_id = $1 and level_version = $2 and passed group by cost order by cost", [id, version]);
 	let mine = null;
 	if (userId) mine = (await pool.query("select cost from scores where user_id = $1 and level_id = $2 and level_version = $3 and passed", [
 		userId,
@@ -4632,7 +4763,7 @@ async function level(req) {
 		version
 	])).rows[0]?.cost ?? null;
 	let gallery = null;
-	if (userId && mine !== null) gallery = groupGallery((await pool.query(`select s.user_id, s.cost, s.p95, s.fingerprint, s.design, p.name, p.avatar_url
+	if (userId && mine !== null) gallery = groupGallery((await pool.query(`select s.user_id, s.cost, s.success::float8 as success, s.p95, s.fingerprint, s.design, p.name, p.avatar_url
        from scores s join profiles p on p.id = s.user_id
        where s.level_id = $1 and s.level_version = $2 and s.passed
        order by s.cost, s.p95 nulls last, s.submitted_at
@@ -4699,7 +4830,7 @@ async function profile(req) {
 	const userId = await whoIs(req);
 	if (!userId) return json({ error: "auth" }, 401);
 	const pool = db();
-	const rows = await pool.query("select level_id, level_version, cost, points from scores where user_id = $1 and passed", [userId]);
+	const rows = await pool.query("select level_id, level_version, cost, success::float8 as success, points from scores where user_id = $1 and passed", [userId]);
 	const entries = [];
 	for (const r of rows.rows) {
 		const level = SHEETS.find((l) => l.id === r.level_id);
@@ -4720,6 +4851,7 @@ async function profile(req) {
 		entries.push({
 			levelId: r.level_id,
 			cost: r.cost,
+			success: r.success,
 			points: fromTenths(r.points),
 			stale,
 			position,
