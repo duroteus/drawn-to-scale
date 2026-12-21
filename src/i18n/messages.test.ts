@@ -175,6 +175,29 @@ describe('os dois idiomas', () => {
     expect(en.piece.breaker.testing).toBe('half-open')
   })
 
+  it('as contas das entrevistas trazem os dados do enunciado e o caminho de cada conta', () => {
+    for (const id of CASE_IDS) {
+      for (const code of LOCALES) {
+        const text = ALL[code].cases[id]
+        expect(text.given.length, `${code}: ${id}`).toBe(pt.cases[id].given.length)
+        expect(text.given.length, `${code}: ${id}`).toBeGreaterThanOrEqual(3)
+        for (const est of ESTIMATES[id]) {
+          const { how, explain, unit } = text.estimates[est.id]
+          sound(how, `${code}: ${id}.${est.id}`)
+          // O caminho não entrega o resultado ("90 GB"): ele só aparece depois de conferir, na explicação.
+          const answer = ALL[code].format.number(est.answer >= 10 ? Math.round(est.answer) : est.answer)
+          expect(how, `${code}: ${id}.${est.id}`).not.toContain(`${answer} ${unit}`)
+          expect(how, `${code}: ${id}.${est.id}`).not.toMatch(/=|\bdá\b|\bis about\b/)
+          expect(explain.length, `${code}: ${id}.${est.id}`).toBeGreaterThan(how.length)
+        }
+      }
+      // A abertura diz "entre a metade e o dobro": vale enquanto toda conta aceitar esse intervalo.
+      for (const est of ESTIMATES[id]) expect(est.tolerance, `${id}.${est.id}`).toBe(2)
+    }
+    expect(pt.cases.notificacoes.given[0]).toBe('5 milhões de avisos por dia')
+    expect(pt.cases.notificacoes.estimates.sends.how).toBe('Avisos por dia ÷ segundos de um dia.')
+  })
+
   it('não têm texto esquecido sem traduzir', () => {
     const english = new Map(strings(en))
     const same = [...strings(pt)].filter(([path, text]) => english.get(path) === text).map(([path]) => path)

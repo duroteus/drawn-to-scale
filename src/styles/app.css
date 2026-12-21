@@ -230,6 +230,70 @@
   font-size: 13px;
 }
 
+.estimates__given-title {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.estimates__given {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  /* Altura de linha inteira: os traços caem todos no mesmo ponto do pixel e saem iguais. */
+  line-height: 19px;
+}
+
+.estimates__given li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.estimates__given li::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 2px;
+  width: 6px;
+  height: 1.5px;
+  background: var(--ink);
+}
+
+/* "Como faço essa conta?": abre o caminho da conta, sem o resultado. */
+.estimates__how {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.estimates__how summary {
+  width: fit-content;
+  color: var(--ink-2);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  list-style: none;
+}
+
+.estimates__how summary::-webkit-details-marker {
+  display: none;
+}
+
+.estimates__how summary:hover,
+.estimates__how[open] summary {
+  color: var(--ink);
+}
+
+.estimates__how summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.estimates__how p {
+  margin-top: 3px;
+}
+
 .estimates__list {
   display: grid;
   gap: 10px;

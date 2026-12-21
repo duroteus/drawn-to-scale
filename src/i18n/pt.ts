@@ -1208,20 +1208,24 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'acesso', many: 'acessos' },
       write: { one: 'link novo', many: 'links novos' },
     },
+    given: ['80 milhões de links novos por mês', 'Cada link é aberto umas 10 vezes', 'Um dia tem 86.400 segundos; um mês, uns 2,6 milhões', '1 GB é 1 bilhão de bytes'],
     estimates: {
       writes: {
         question: 'Quantos links novos por segundo, em média?',
         unit: 'por segundo',
+        how: 'Links novos por mês ÷ segundos de um mês.',
         explain: '80 milhões por mês ÷ (30 dias × 86.400 segundos) dá uns 31 por segundo. Arredondar pra 30 basta: o que importa é a ordem de grandeza.',
       },
       reads: {
         question: 'E quantos acessos por segundo?',
         unit: 'por segundo',
+        how: 'Links novos por segundo × quantas vezes cada link é aberto.',
         explain: 'Cada link é aberto umas 10 vezes, então são 10 vezes as gravações: uns 300 por segundo. É um sistema de leitura, e isso decide o desenho.',
       },
       storage: {
         question: 'Quanto espaço ocupam os links de 5 anos, contando uns 500 bytes por link?',
         unit: 'GB',
+        how: 'Links por mês × 12 meses × 5 anos × bytes por link. No fim, passe de bytes pra GB.',
         explain: '80 milhões × 12 meses × 5 anos dá 4,8 bilhões de links. Vezes 500 bytes, uns 2.400 GB (2,4 TB). Cabe num banco só: o problema aqui é o tráfego, não o tamanho.',
       },
     },
@@ -1233,20 +1237,24 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'consulta', many: 'consultas', female: true },
       job: { one: 'aviso', many: 'avisos' },
     },
+    given: ['5 milhões de avisos por dia', 'Um dia tem 86.400 segundos', '1 GB é 1 bilhão de bytes'],
     estimates: {
       sends: {
         question: 'Quantos avisos por segundo, em média?',
         unit: 'por segundo',
+        how: 'Avisos por dia ÷ segundos de um dia.',
         explain: '5 milhões por dia ÷ 86.400 segundos dá uns 58 por segundo. Arredondar pra 60 basta: o que importa é a ordem de grandeza.',
       },
       campaign: {
         question: 'E durante uma campanha, que manda 75 mil avisos em 5 minutos?',
         unit: 'por segundo',
+        how: 'Avisos da campanha ÷ segundos que ela dura (5 minutos são 300 segundos).',
         explain: '75 mil ÷ 300 segundos dá 250 por segundo: mais de quatro vezes a média. O sistema tem que aguentar esse pico sem ser montado pra ele o dia inteiro.',
       },
       storage: {
         question: 'Quanto espaço ocupam os avisos de 90 dias, contando uns 200 bytes por aviso?',
         unit: 'GB',
+        how: 'Avisos por dia × 90 dias × bytes por aviso. No fim, passe de bytes pra GB.',
         explain: '5 milhões × 90 dias dá 450 milhões de avisos. Vezes 200 bytes, uns 90 GB. Cabe num banco só: o problema aqui é o ritmo, não o tamanho.',
       },
     },
@@ -1259,20 +1267,24 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'página', many: 'páginas', female: true },
       job: { one: 'envio', many: 'envios' },
     },
+    given: ['40 milhões de visualizações por dia', '1,3 milhão de envios por dia', 'Um dia tem 86.400 segundos', '1 TB é 1 milhão de MB'],
     estimates: {
       views: {
         question: 'Quantas visualizações por segundo, em média?',
         unit: 'por segundo',
+        how: 'Visualizações por dia ÷ segundos de um dia.',
         explain: '40 milhões por dia ÷ 86.400 segundos dá uns 460 por segundo. É disso que o site vive: entregar arquivo.',
       },
       uploads: {
         question: 'E quantos vídeos enviados por segundo?',
         unit: 'por segundo',
+        how: 'Envios por dia ÷ segundos de um dia.',
         explain: '1,3 milhão por dia ÷ 86.400 dá uns 15 por segundo. São 30 visualizações pra cada envio, mas cada envio dá muito mais trabalho.',
       },
       storage: {
         question: 'Quanto espaço ocupam os vídeos de um dia, contando uns 50 MB por vídeo?',
         unit: 'TB',
+        how: 'Envios por dia × MB por vídeo. No fim, passe de MB pra TB.',
         explain: '1,3 milhão × 50 MB dá 65 milhões de MB: uns 65 TB por dia. Isso não cabe em banco de dados: os arquivos ficam num armazenamento à parte, e o banco guarda só os dados de cada vídeo.',
       },
     },
@@ -1455,7 +1467,9 @@ export const pt: Messages = {
 
   brief: {
     estimates: 'As contas',
-    estimatesLead: 'Antes de desenhar, estime os números. Vale errar pra mais ou pra menos, desde que na mesma ordem de grandeza.',
+    estimatesLead: 'Conta de padaria, como numa entrevista: use os dados pra estimar o tamanho do sistema antes de desenhar. É treino e não vale nota. Acerta quem ficar entre a metade e o dobro.',
+    estimatesGiven: 'Dados',
+    estimateHow: 'Como faço essa conta?',
     check: 'Conferir',
     estimateOk: (answer) => `Na mosca: dá uns ${answer}.`,
     estimateOff: (answer) => `Longe: dá uns ${answer}.`,

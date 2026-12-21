@@ -48,6 +48,13 @@ function Estimates({ id }: { id: CaseId }) {
     <section className="estimates" aria-labelledby="estimates-title">
       <h2 id="estimates-title">{t.brief.estimates}</h2>
       <p className="estimates__lead">{t.brief.estimatesLead}</p>
+      {/* Os números do enunciado ficam aqui, ao lado das perguntas: ninguém precisa voltar à história pra achar. */}
+      <h3 className="estimates__given-title">{t.brief.estimatesGiven}</h3>
+      <ul className="estimates__given">
+        {t.cases[id].given.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
       <form onSubmit={check}>
         <ol className="estimates__list">
           {ESTIMATES[id].map((est) => {
@@ -68,6 +75,13 @@ function Estimates({ id }: { id: CaseId }) {
                   />
                   <span>{words.unit}</span>
                 </span>
+                {/* O caminho da conta, sem o resultado. Depois de conferir, a explicação completa toma o lugar. */}
+                {value === undefined && (
+                  <details className="estimates__how">
+                    <summary>{t.brief.estimateHow}</summary>
+                    <p>{words.how}</p>
+                  </details>
+                )}
                 {value !== undefined && (
                   <p className={`estimates__verdict ${close(value, est) ? 'is-ok' : 'is-off'}`} role="status">
                     <strong>{close(value, est) ? t.brief.estimateOk(answer) : t.brief.estimateOff(answer)}</strong> {words.explain}

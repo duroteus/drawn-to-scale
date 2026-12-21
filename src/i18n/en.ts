@@ -1178,20 +1178,24 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'redirect', many: 'redirects' },
       write: { one: 'new link', many: 'new links' },
     },
+    given: ['80 million new links a month', 'Each link is opened about 10 times', 'A day has 86,400 seconds; a month, about 2.6 million', '1 GB is 1 billion bytes'],
     estimates: {
       writes: {
         question: 'How many new links per second, on average?',
         unit: 'per second',
+        how: 'New links a month ÷ seconds in a month.',
         explain: '80 million a month ÷ (30 days × 86,400 seconds) is about 31 per second. Rounding to 30 is fine: what matters is the order of magnitude.',
       },
       reads: {
         question: 'And how many redirects per second?',
         unit: 'per second',
+        how: 'New links per second × how many times each link is opened.',
         explain: "Each link is opened about 10 times, so it's 10 times the writes: about 300 per second. It's a read-heavy system, and that drives the design.",
       },
       storage: {
         question: 'How much space do 5 years of links take, counting about 500 bytes per link?',
         unit: 'GB',
+        how: 'Links a month × 12 months × 5 years × bytes per link. At the end, turn bytes into GB.',
         explain: '80 million × 12 months × 5 years is 4.8 billion links. Times 500 bytes, about 2,400 GB (2.4 TB). It fits in one database: the problem here is traffic, not size.',
       },
     },
@@ -1203,20 +1207,24 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'lookup', many: 'lookups' },
       job: { one: 'alert', many: 'alerts' },
     },
+    given: ['5 million alerts a day', 'A day has 86,400 seconds', '1 GB is 1 billion bytes'],
     estimates: {
       sends: {
         question: 'How many alerts per second, on average?',
         unit: 'per second',
+        how: 'Alerts a day ÷ seconds in a day.',
         explain: '5 million a day ÷ 86,400 seconds is about 58 per second. Rounding to 60 is fine: what matters is the order of magnitude.',
       },
       campaign: {
         question: 'And during a campaign that sends 75 thousand alerts in 5 minutes?',
         unit: 'per second',
+        how: 'Alerts in the campaign ÷ how many seconds it lasts (5 minutes is 300 seconds).',
         explain: '75 thousand ÷ 300 seconds is 250 per second: more than four times the average. The system has to take that peak without being built for it all day long.',
       },
       storage: {
         question: 'How much space do 90 days of alerts take, counting about 200 bytes per alert?',
         unit: 'GB',
+        how: 'Alerts a day × 90 days × bytes per alert. At the end, turn bytes into GB.',
         explain: '5 million × 90 days is 450 million alerts. Times 200 bytes, about 90 GB. It fits in one database: the problem here is the pace, not the size.',
       },
     },
@@ -1229,20 +1237,24 @@ const cases: Record<CaseId, CaseText> = {
       read: { one: 'page', many: 'pages' },
       job: { one: 'upload', many: 'uploads' },
     },
+    given: ['40 million views a day', '1.3 million uploads a day', 'A day has 86,400 seconds', '1 TB is 1 million MB'],
     estimates: {
       views: {
         question: 'How many views per second, on average?',
         unit: 'per second',
+        how: 'Views a day ÷ seconds in a day.',
         explain: '40 million a day ÷ 86,400 seconds is about 460 per second. That is what the site lives on: delivering files.',
       },
       uploads: {
         question: 'And how many videos uploaded per second?',
         unit: 'per second',
+        how: 'Uploads a day ÷ seconds in a day.',
         explain: '1.3 million a day ÷ 86,400 is about 15 per second. That is 30 views for every upload, but each upload is far more work.',
       },
       storage: {
         question: 'How much space do the videos of one day take, counting about 50 MB per video?',
         unit: 'TB',
+        how: 'Uploads a day × MB per video. At the end, turn MB into TB.',
         explain: '1.3 million × 50 MB is 65 million MB: about 65 TB a day. That does not fit in a database: the files live in separate storage, and the database keeps only the data about each video.',
       },
     },
@@ -1418,7 +1430,9 @@ export const en: Messages = {
 
   brief: {
     estimates: 'The math',
-    estimatesLead: 'Before drawing, estimate the numbers. Being off is fine, as long as you are in the same order of magnitude.',
+    estimatesLead: 'Back-of-the-envelope math, as in an interview: use the figures to size the system before drawing. It is practice and is not graded. Anything between half and double the answer counts.',
+    estimatesGiven: 'Figures',
+    estimateHow: 'How do I work this out?',
     check: 'Check',
     estimateOk: (answer) => `Spot on: it's about ${answer}.`,
     estimateOff: (answer) => `Off: it's about ${answer}.`,

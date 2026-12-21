@@ -79,8 +79,13 @@ export interface CaseText {
   about: string
   /** O nome dos pedidos nesse sistema. O que não estiver aqui fica com o nome da padaria. */
   requests: Partial<Vocab>
-  /** As contas do começo da entrevista, pelo `id` de ESTIMATES. */
-  estimates: Record<string, { question: string; unit: string; explain: string }>
+  /** Os números do enunciado que entram nas contas, e as conversões que ninguém precisa saber de cor. */
+  given: string[]
+  /**
+   * As contas do começo da entrevista, pelo `id` de ESTIMATES. `how` é o caminho da conta,
+   * sem o resultado, pra quem não sabe por onde começar; `explain` aparece depois de conferir.
+   */
+  estimates: Record<string, { question: string; unit: string; how: string; explain: string }>
 }
 
 export interface LevelText {
@@ -289,6 +294,10 @@ export interface Messages {
     /** As contas do começo da entrevista. */
     estimates: string
     estimatesLead: string
+    /** O título da lista de números do enunciado, em cima das contas. */
+    estimatesGiven: string
+    /** O que abre o caminho da conta, sem o resultado. */
+    estimateHow: string
     check: string
     /** A conta ficou dentro da margem, ou longe dela. `answer` já vem formatado. */
     estimateOk(answer: string): string
