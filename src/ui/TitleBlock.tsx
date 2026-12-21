@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, TIERS, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import { useT } from '../i18n/index.ts'
@@ -19,58 +19,6 @@ import { Hero } from './art.tsx'
 const two = (n: number) => String(n).padStart(2, '0')
 
 /**
- * Quando o nome fica sozinho numa linha, em cima da chave de idioma e dos ícones (tablet),
- * a letra cresce ou encolhe até ele fechar na mesma largura da fileira de baixo. Nos outros
- * arranjos (o nome ao lado da fileira) ele fica no tamanho do CSS. A fileira muda de largura
- * quando o botão Instalar aparece ou some, então o ajuste acompanha.
- */
-/** A letra de balão do nome, a mesma do CSS (.block__brand). */
-const BRAND_FONT = "'Bagel Fat One'"
-
-function useBrandFit() {
-  const brand = useRef<HTMLParagraphElement | null>(null)
-  useLayoutEffect(() => {
-    const el = brand.current
-    const top = el?.parentElement
-    if (!el || !top) return
-    const fit = () => {
-      el.style.fontSize = ''
-      const lang = top.querySelector<HTMLElement>('.lang')
-      const social = top.querySelector<HTMLElement>('.social')
-      const words = [...el.children] as HTMLElement[]
-      if (!lang || !social || words.length === 0) return
-      // Medidas de layout (offset), e não da tela: o nome entra com uma animação de escala,
-      // e no meio dela a tela mostraria ele menor do que é.
-      if (el.offsetTop + el.offsetHeight > lang.offsetTop + 1) return
-      // A largura natural da fileira (chave, vão, ícones), e não de ponta a ponta: com o
-      // carimbo mais largo, sobra espaço entre as duas, e o nome cresceria junto.
-      const gap = parseFloat(getComputedStyle(top).columnGap) || 0
-      const target = lang.offsetWidth + gap + social.offsetWidth
-      const last = words[words.length - 1]
-      const width = last.offsetLeft + last.offsetWidth - words[0].offsetLeft
-      if (target <= 0 || width <= 0) return
-      el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * target) / width}px`
-    }
-    // A fileira muda de largura quando o Instalar aparece, e o carimbo quando a tela muda.
-    // O ajuste dá sempre o mesmo resultado, então não vira laço com o observador.
-    const watch = new ResizeObserver(fit)
-    watch.observe(top)
-    const social = top.querySelector('.social')
-    if (social) watch.observe(social)
-    // Medir com a fonte reserva dá a largura errada, e a chegada da fonte não muda o
-    // tamanho de nada que o observador veja: mede de novo quando ela estiver carregada.
-    let alive = true
-    fit()
-    void document.fonts?.load(`${getComputedStyle(el).fontSize} ${BRAND_FONT}`).then(() => alive && fit())
-    return () => {
-      alive = false
-      watch.disconnect()
-    }
-  }, [])
-  return brand
-}
-
-/**
  * O carimbo no canto da folha, como em toda prancha de projeto: de quem é, qual
  * folha é esta e como ir pras outras.
  */
@@ -80,7 +28,6 @@ export function TitleBlock() {
   const unlockAll = useStore(game, (s) => s.unlockAll)
   const state = { ...game.get(), progress, unlockAll }
   const t = useT()
-  const brand = useBrandFit()
 
   // As setas e os números andam dentro da trilha: as pranchas do projeto, ou as etapas da entrevista.
   const track = trackOf(level)
@@ -93,7 +40,7 @@ export function TitleBlock() {
   return (
     <footer className="block" aria-label={t.block.region}>
       <div className="block__top">
-        <p ref={brand} className="block__brand">
+        <p className="block__brand">
           <span>Drawn</span> <span>to</span> <span>Scale</span>
         </p>
         <div className="block__side">
