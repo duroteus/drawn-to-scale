@@ -2,149 +2,77 @@
 
 [English](README.md) | **Português**
 
-Um jogo de projeto de sistemas que roda inteiro no navegador. Cada fase (uma _prancha_) traz um pedido do cliente, um conjunto de peças e um ensaio de carga. Você monta a arquitetura ligando as peças, roda o ensaio, vê os pedidos percorrendo o desenho e recebe um laudo dizendo onde quebrou.
+[**Jogar no navegador**](https://www.drawntoscale.dev/?lang=pt) · [Ver demonstração](public/demo.gif) · [Rodar localmente](#rodar)
 
-![Um ensaio em andamento: o servidor único lotou e começou a recusar pedidos](docs/ensaio.jpg)
+Um jogo de projeto de sistemas. Cada fase (uma _prancha_) traz um pedido do cliente, um conjunto de peças e um ensaio de carga. Você monta a arquitetura, roda o ensaio e acompanha os pedidos pelo desenho.
 
-Quando o projeto reprova, o revisor marca a lápis vermelho a peça onde os pedidos se perderam. As anotações ficam no desenho enquanto você conserta.
+[11 pranchas do projeto](#as-pranchas) · [3 entrevistas](#entrevistas) · [5 desafios avançados](#modo-avançado)
 
-![O laudo: carimbo de reprovado e a peça que recusou pedidos circulada em vermelho](docs/laudo.jpg)
+![Na prancha Saiu no jornal, o único servidor lotou e começou a recusar pedidos](docs/ensaio.jpg)
 
-## Rodar
+O laudo mostra o que deu errado. Quando o projeto reprova, o revisor circula a lápis vermelho o ponto onde os pedidos se perderam. As marcas ficam na prancheta até você alterar o projeto.
 
-```bash
-npm install
-npm run dev      # abre em http://localhost:5173
-npm test         # testes do motor e das pranchas
-npm run build    # gera o site estático em dist/
-```
+![O laudo marca os 147 pedidos recusados pelo servidor A](docs/laudo.jpg)
 
-Não tem servidor nem banco: é um site estático. O progresso e os desenhos ficam no `localStorage` do navegador (chave `prancheta:v1`).
-
-## Soluções e conta (opcional)
-
-Nas pranchas do projeto e nas entrevistas não há ranking nem disputa. Cada prancha aprovada ganha uma medalha contra o próprio jogo (veja "Como se joga"), e quem entra com o GitHub ganha duas coisas:
-
-- **As soluções dos outros.** Depois de resolver uma prancha, dá pra ver quanto custaram as soluções de todo mundo (um histograma, com a sua marcada) e como elas foram desenhadas. Desenhos iguais aparecem uma vez só, com quantas pessoas chegaram neles. Como copiar não tira nada de ninguém, trapacear não compensa.
-- **O progresso na conta.** O que foi jogado num aparelho continua no outro. Ao entrar, o progresso do aparelho e o da conta se juntam: nenhuma aprovação se perde, e em cada prancha fica a mais barata.
-
-No modo avançado é diferente: lá a medalha sai da posição entre as notas de quem jogou (veja "Modo avançado").
-
-Sem entrar, o jogo é o mesmo. E num build sem o login configurado, essa parte simplesmente não existe.
-
-**Como é feito.** O login é com o GitHub, feito pelo próprio site, sem serviço no meio (`server/auth.ts`). O site só pede os dados públicos da pessoa (id, nome e foto), não guarda o token do GitHub e mantém a sessão num cookie assinado que o JavaScript da página não lê. O banco é um Postgres ([Neon](https://neon.com), em produção) e o resto é a API do próprio site: funções da Vercel em `api/`, com o código em `server/api.ts`. O navegador nunca fala com o banco.
-
-**Como o custo é conferido.** O navegador nunca manda custo nem resultado: manda só o desenho. A rota `/api/submit` roda o ensaio de novo, com o mesmo motor do jogo, e grava o que ela mesma calculou. Como o ensaio é determinístico, não dá pra mandar um resultado inventado, e desenho que não vale pra prancha (peça a mais, ligação proibida) é recusado. Quem é quem sai da sessão, conferida no servidor, e pedidos que mudam algo só valem vindos do próprio site. Cada pessoa pode mandar até 10 soluções por minuto. O desenho de outra pessoa só sai do servidor pra quem já resolveu a mesma prancha.
-
-Cada solução guarda a versão da prancha (`levelVersion` em `src/game/score.ts`). Se uma prancha mudar (tráfego, requisitos, preço das peças), a galeria dela recomeça, e desenhos antigos não se misturam com os novos.
-
-**O pacote da API.** As funções rodam `api/_lib/server.js`, que é o `server/api.ts` empacotado junto com o motor do jogo. Ele vai pro repositório, porque o compilador das funções da Vercel não entende os imports com `.ts` do projeto. Depois de mudar o servidor, o motor ou as pranchas, rode `npm run build:api`; o `npm test` acusa se ele ficar desatualizado.
-
-### Rodar localmente
-
-Precisa do Docker. No desenvolvimento, o próprio `npm run dev` responde `/api/*` com o código de `server/api.ts`.
-
-```bash
-npm run db:start     # sobe um Postgres no Docker (porta 64432)
-npm run db:migrate   # cria as tabelas (roda as migrations de db/migrations)
-DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # entra como "ana", sem GitHub
-npm run db:stop
-```
-
-O `.env.development.local` (fora do repositório) precisa de `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. Com `DEV_AUTH=1`, o servidor aceita quem o navegador disser que é (pelo cabeçalho `x-dev-user`): isso só funciona fora da Vercel e serve pra testar a galeria com vários jogadores sem conta de verdade. Pra testar o login de verdade, crie um segundo OAuth App no GitHub com a callback `http://localhost:5173/api/auth/callback` (troque a porta se usar outra) e ponha `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET` dele no `.env.development.local`, sem `DEV_AUTH`.
-
-### Pôr no ar
-
-1. Na Vercel, em **Storage**, crie um banco **Neon**. Ele já põe a `DATABASE_URL` no projeto.
-2. Crie as tabelas: `DATABASE_URL=<a do Neon> npm run db:migrate`. O mesmo comando serve depois, a cada mudança no banco: ele roda só as migrations que o banco ainda não tem.
-3. No GitHub, em **Settings → Developer settings → OAuth Apps → New OAuth App**, crie um app com a **Homepage URL** `https://www.drawntoscale.dev` e a **Authorization callback URL** `https://www.drawntoscale.dev/api/auth/callback`. Depois, gere um **client secret**. O login funciona só no endereço da callback.
-4. Na Vercel, em **Environment Variables**: `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET` (este como Secret). Se o site tiver outro endereço além de `drawntoscale.dev`, ponha todos em `APP_ORIGINS`, separados por vírgula.
-5. Faça o deploy de novo: o build vê as duas variáveis e liga a parte online.
-
-### Contar visitas
-
-Na Vercel, o site conta as visitas com o **Web Analytics**: visitantes, páginas vistas, país, origem e aparelho, sem cookies. Ligue em **Analytics** no projeto e faça o deploy de novo. Um build feito em qualquer outro lugar fica sem o contador.
-
-### Mudar o banco
-
-Toda mudança no banco é um arquivo SQL novo em `db/migrations`, com o número seguinte: `002_o_que_muda.sql`, `003_...`. O banco anota, na tabela `migrations`, quais já rodaram, e `npm run db:migrate` roda só as que faltam, cada uma numa transação (ou entra inteira, ou é desfeita).
-
-Migration que já rodou não se edita: o comando compara o arquivo com o que o banco guardou e recusa se mudou. Pra corrigir, crie outra.
-
-## Apoie o projeto
-
-No índice de pranchas e no fim do jogo aparece um convite discreto pra doar. Ele só existe se o build tiver as variáveis:
-
-- `VITE_DONATE_PIX`: o "Pix copia e cola" gerado no app do banco (de chave aleatória e sem valor fixo). O jogo desenha o QR code a partir dele; no celular, mostra o botão de copiar o código. Também aceita só a chave.
-- `VITE_DONATE_URL`: uma página de doação pra quem está fora do Brasil (Ko-fi, Buy Me a Coffee…).
-
-Configure as duas no serviço que hospeda o site.
-
-### Cartão sem sair do jogo
-
-Com uma conta no Stripe, o botão do cartão abre o formulário de pagamento num diálogo, em vez de mandar o jogador pra outra página. A pessoa escolhe o valor (em reais ou em dólares) e o Checkout embutido do Stripe recebe o cartão: o jogo nunca vê os dados dele. Precisa de mais duas variáveis:
-
-- `VITE_STRIPE_PUBLISHABLE_KEY`: a chave pública (`pk_…`), usada pelo navegador.
-- `STRIPE_SECRET_KEY`: a chave secreta (`sk_…`), usada só pelo servidor (`server/donate.ts`) pra criar a sessão de pagamento. Nunca vai pro repositório.
-
-Sem elas, o botão volta a abrir a `VITE_DONATE_URL`. Os valores oferecidos e os limites ficam em `src/online/donation.ts`. A rota limita quantas sessões o mesmo endereço pode abrir, usando o mesmo banco da galeria: por isso precisa também da `DATABASE_URL`.
-
-## Idiomas
-
-O jogo existe em português e em inglês, e abre sozinho no idioma certo:
-
-1. `?lang=en` ou `?lang=pt` no endereço manda mais que tudo. Serve pra mandar um link já num idioma.
-2. Depois vale o que a pessoa escolheu na chave **PT / EN** do carimbo, que fica guardado no navegador (chave `prancheta:lang`).
-3. Sem nenhum dos dois, é automático: **português pra quem está no Brasil, inglês pro resto do mundo.**
-
-"Estar no Brasil" sai do fuso horário do aparelho (`America/Sao_Paulo`, `America/Manaus` e os outros fusos brasileiros). Como o jogo é só arquivo estático, não há servidor pra olhar o IP, e o fuso responde a mesma pergunta sem mandar dado nenhum pra fora. Duas consequências práticas:
-
-- Pra ver a versão em inglês daqui do Brasil, use `?lang=en` ou a chave PT / EN. VPN não muda o fuso do aparelho, então não muda o idioma.
-- Navegador que esconde o fuso (informa sempre UTC) cai no idioma do próprio navegador: `pt-BR` abre em português, o resto em inglês.
-
-Se um dia o site for servido por uma plataforma que informa o país do visitante (Vercel, Cloudflare), dá pra trocar o fuso por esse dado em `src/i18n/locale.ts` sem mexer em mais nada.
-
-Os textos ficam em `src/i18n/`, um arquivo por idioma (`pt.ts`, `en.ts`), os dois no formato de `Messages` (`types.ts`). O motor não tem texto nenhum: ele devolve códigos e números, e cada idioma monta a frase do jeito dele, com o gênero, o plural e o artigo certos. Pra acrescentar um idioma, crie o arquivo dele, registre em `src/i18n/index.ts` e em `LOCALES` (`detect.ts`). O compilador acusa o texto que faltar, e `npm test` confere o resto (lista com tamanho diferente, texto esquecido sem traduzir, frase quebrada com os dados de um ensaio de verdade).
+Dá pra jogar sem conta. Depois da primeira visita, a versão publicada também funciona sem internet. Em aparelhos compatíveis, use **Instalar** no carimbo da prancha. Dá pra compartilhar o jogo pelo carimbo e o resultado pelo laudo de aprovação.
 
 ## Como se joga
 
-1. Leia o pedido e os requisitos na coluna da esquerda.
-2. Clique numa peça da lista pra acrescentar à folha, ou arraste até onde quiser.
-3. Ligue duas peças puxando da bolinha ao lado de uma até a outra. O sentido certo do fio sai sozinho, e se as peças não se ligam o jogo explica por quê.
-4. A partir da prancha 2, servidor, banco e réplica têm tamanho de máquina (P, M, G). Selecione a peça e escolha o tamanho na coluna da esquerda: cada degrau dobra as vagas, mas o preço sobe mais rápido que isso.
-5. Rode o ensaio. Dá pra pausar, mudar a velocidade, pular de evento em evento e arrastar a linha do tempo.
-6. No fim sai o laudo. Aprovou, abre a próxima prancha. Fechou a última de um nível, sobe pro seguinte.
-7. Toda prancha aprovada ganha uma medalha: ouro se custou o mínimo que se conhece pra ela, prata até 20% acima disso, bronze se só passou. Os mínimos ficam em `src/game/medals.ts`, e `par.test.ts` refaz a busca que achou cada um.
+O tutorial interativo acompanha as duas primeiras pranchas. Dá pra pular e depois treinar numa cópia pelo menu **Pranchas → Rever tutorial**, sem perder o seu desenho.
 
-Atalhos: `Ctrl/⌘+Z` desfaz, `Ctrl/⌘+Shift+Z` refaz, `Delete` tira a peça ou o fio selecionado, setas movem a peça em foco, `+` e `−` trocam o tamanho da máquina selecionada. No ensaio: espaço pausa, setas pulam entre eventos, `Esc` volta ao desenho.
+1. **Monte o sistema.** Leia o pedido do cliente e os requisitos. Toque numa peça da lista pra colocá-la na prancheta ou arraste até onde quiser.
+2. **Ligue as peças.** Toque na bolinha de uma peça e depois na outra, ou arraste o fio entre elas. O jogo escolhe o sentido e explica ligações inválidas. Pra inserir uma peça no caminho, solte-a sobre um fio que acendeu.
+3. **Ajuste o desenho.** Selecione um fio e use o × pra desligá-lo. Arraste uma peça até a lixeira pra removê-la. As que já vieram no projeto podem ser movidas e religadas, mas ficam na folha.
+4. **Dimensione as máquinas.** A partir da segunda prancha, selecione um servidor, banco ou réplica pra escolher P, M ou G. Cada salto dobra o número de vagas e custa mais que o dobro.
+5. **Rode o ensaio.** Pause, mude a velocidade ou arraste a linha do tempo. Leia o laudo pra entender as perdas. A aprovação libera a próxima prancha.
+
+| No teclado | Ação |
+| --- | --- |
+| Setas com a peça em foco | Mover a peça |
+| `L` na peça, setas e `Enter` | Escolher um destino compatível e ligar. `Esc` cancela |
+| `Delete` ou `Backspace` | Tirar a peça ou o fio selecionado |
+| `+` e `−` | Trocar o tamanho da máquina selecionada |
+| `Ctrl/⌘ + Z` e `Ctrl/⌘ + Shift + Z` | Desfazer e refazer |
+| Espaço, `←` / `→` e `Esc` no ensaio | Pausar ou continuar, pular entre eventos e voltar ao desenho |
+
+### Medalhas do projeto e das entrevistas
+
+O **ouro** exige respeitar o custo de referência e, quando a prancha define uma meta de atendimento pro ouro, alcançá-la também. Essa meta costuma ser de 99% e pode ser mais exigente que a aprovação. Entre as outras soluções aprovadas, as que custam até 20% acima da referência levam **prata** e as demais levam **bronze**. Os valores ficam em [medals.ts](src/game/medals.ts).
 
 ## As pranchas
 
-São onze, em quatro níveis. Cada nível traz peças novas, e só abre depois do anterior.
+O projeto PãoJá tem onze pranchas em quatro níveis. Você avança na ordem da tabela.
 
 | Nível | Nº | Prancha | O que ensina |
 | --- | --- | --- | --- |
 | Tutorial | 1 | No ar | As três camadas: quem pede, servidor, banco |
 | | 2 | Máquina maior | Escala vertical: trocar por uma máquina maior, e o preço disso |
-| Júnior | 3 | Saiu no jornal | Escala horizontal com balanceador; o banco cresce na vertical |
-| | 4 | Pane às seis | Folga pra perder um servidor (N+1); máquina grande não é redundância |
+| Júnior | 3 | Saiu no jornal | Escala horizontal com balanceador e um banco maior |
+| | 4 | Pane às seis | Redundância pra perder um servidor (N+1) |
 | Pleno | 5 | Cardápio na ponta da língua | Cache na frente do banco (mais barato que um banco maior) |
 | | 6 | Nota fiscal | Fila e workers pra trabalho lento |
 | | 7 | Foto de pão em 4K | CDN pra arquivo estático |
-| Sênior | 8 | O banco tropeçou | Réplica e failover, num sistema montado do zero pra aguentar o pico |
-| | 9 | Robô na porta | Limitador de taxa: recusar na entrada o excesso de um robô |
-| | 10 | O parceiro travou | Disjuntor: um serviço de fora lento não pode travar o site inteiro |
-| | 11 | Dia das Mães | Tudo junto, com orçamento justo |
+| Sênior | 8 | O banco tropeçou | Réplica e failover quando o banco cai no pico |
+| | 9 | Robô na porta | Limitar o robô sem barrar os clientes no pico |
+| | 10 | O parceiro travou | Usar um disjuntor pra proteger as consultas quando o pagamento trava |
+| | 11 | Dia das Mães | Segurar o pico, terminar as notas fiscais e perder um servidor sem estourar o orçamento |
 
-Os tamanhos de máquina custam: servidor R$ 100 / 220 / 500, banco R$ 200 / 440 / 1.000, réplica R$ 160 / 350 / 800 (`SIZE_COSTS` em `src/engine/pieces.ts`). O balanceador manda pra cada servidor na proporção do tamanho dele.
+O custo mensal pra P, M e G é de R$ 100 / 220 / 500 por servidor, R$ 200 / 440 / 1.000 por banco e R$ 160 / 350 / 800 por réplica (`SIZE_COSTS` em `src/engine/pieces.ts`). O balanceador distribui os pedidos na proporção do tamanho de cada servidor.
 
-![A última prancha resolvida, no meio do ensaio](docs/completo.jpg)
+<details>
+<summary>Ver uma solução da última prancha durante o ensaio</summary>
+
+![Dia das Mães com CDN, balanceador, servidores, cache, banco, fila e workers](docs/completo.jpg)
+
+</details>
 
 ## Entrevistas
 
-Casos clássicos de entrevista de projeto de sistemas, em etapas. Ficam no índice de pranchas, numa seção própria, e estão sempre abertos (o recomendado é jogar depois do nível pleno).
+Cada uma das três entrevistas começa liberada no índice de pranchas. Você desenha a solução com as peças e o orçamento disponíveis. A aprovação abre a próxima etapa do caso com o mesmo desenho e um novo problema. Cada pedido no ensaio representa 50 pedidos reais (`INTERVIEW_SCALE`).
 
-Cada caso segue o roteiro de uma entrevista: o enunciado com os números, **as contas** (estimar pedidos por segundo e espaço antes de desenhar; o jogo confere se ficou na ordem de grandeza certa), o desenho e as **perguntas de seguimento**. As etapas dividem o mesmo desenho: a resposta de uma é o começo da próxima. Toda peça está liberada, como num quadro branco, e quem aperta é o orçamento. No ensaio, cada pedido vale 50 de verdade (`INTERVIEW_SCALE`).
+Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime o tráfego e o armazenamento com os dados do enunciado. **Como faço essa conta?** mostra o caminho. Preencha uma ou mais respostas e escolha **Conferir**. Vale de metade até o dobro da referência. Abra a correção pra ver a conta completa ou use **Rever as contas** pra voltar depois.
+
+![Folha de Notificações com uma estimativa conferida e a dica da segunda conta aberta](docs/contas.jpg)
 
 | Caso | Etapas |
 | --- | --- |
@@ -152,17 +80,15 @@ Cada caso segue o roteiro de uma entrevista: o enunciado com os números, **as c
 | Notificações | O básico (trabalho lento vai pra fila) · A campanha (a fila absorve o pico) · Um worker caiu (a tarefa volta pra fila) |
 | Upload de vídeo | O básico (CDN pra assistir, fila pra enviar) · Um vídeo viralizou (CDN e cache) · Um servidor caiu (folga pra perder um) |
 
-Pra criar um caso: as etapas em `CASES` e as contas em `ESTIMATES` (`src/game/levels.ts`), os textos em `levels` e `cases` dos dois idiomas, e a solução de referência de cada etapa em `src/game/solutions.ts`. Cada sistema dá o nome dele aos pedidos (no encurtador, "acesso" e "link novo"), e a narração e o laudo usam esse nome.
-
 ## Modo avançado
 
-Abre pra quem aprovou as onze pranchas. São desafios soltos, cada um de um cliente diferente, em que dá pra fazer a conta antes de testar:
+Depois de aprovar as onze pranchas do projeto, você libera o primeiro de cinco desafios. Cada um tem um cliente diferente e libera o próximo quando você passa.
 
-- **Catálogo de máquinas.** No lugar dos tamanhos P, M e G, servidor, banco, cache e worker rodam numa máquina escolhida num catálogo: três famílias (geral, computação e memória), de 1 a 8 núcleos. Cada núcleo atende um pacote por vez, e todo pacote dentro da máquina ocupa memória.
+- **Catálogo de máquinas.** No lugar dos tamanhos P, M e G, servidor, banco, réplica, cache e worker rodam numa máquina escolhida num catálogo: três famílias (geral, computação e memória), de 1 a 8 núcleos. Cada núcleo atende um pacote por vez, e todo pacote dentro da máquina ocupa memória.
 - **Pacotes com peso.** Cada prancha diz o tamanho (MB) e a memória de cada tipo de pedido. A ficha técnica, dentro do jogo, traz o catálogo e quanto um núcleo de cada peça dá conta.
 - **Pedidos em rajada.** Em algumas pranchas os pedidos chegam em lotes, e quem tem núcleo livre responde na hora.
 - **Algoritmo do balanceador.** O jogador escolhe como o balanceador distribui os pedidos: rodízio, rodízio ponderado (pelos núcleos) ou menos conexões.
-- **Nota.** O projeto aprovado ganha uma nota de 0 a 100. O tempo de resposta e o custo viram pontos (no limite da prancha vale 0, na metade dele vale 50), e cada prancha diz quanto cada um pesa (`src/game/points.ts`).
+- **Nota.** O projeto aprovado ganha uma nota de 0 a 100. O tempo de resposta (p95) e o custo viram pontos (no limite da prancha vale 0, na metade dele vale 50), e cada prancha diz quanto cada um pesa (`src/game/points.ts`).
 
 | Nº | Prancha | Tempo · custo | O que ensina |
 | --- | --- | --- | --- |
@@ -174,7 +100,94 @@ Abre pra quem aprovou as onze pranchas. São desafios soltos, cada um de um clie
 
 **Medalha pela posição.** Aqui a medalha sai da comparação com o que as outras pessoas mandaram: ouro pros 10% de maior nota (o primeiro lugar sempre leva), prata até 35% e bronze pro resto que passou (`src/game/rank.ts`). Ela pode mudar quando alguém manda coisa melhor. A galeria dessas pranchas mostra a classificação com as notas e não mostra os desenhos. Uma solução de referência do jogo aparece como marca na lista, sem ocupar lugar. No perfil, aberto pelo campo Desenhista do carimbo, quem entrou vê a nota, a posição e a medalha atual em cada desafio.
 
-Pra criar uma prancha avançada: um item em `ADVANCED` (`src/game/levels.ts`) com os pacotes (`packets`) e os pesos (`weights`), os textos nos dois idiomas, a solução de referência e testes que travem o que ela promete (veja `src/game/points.test.ts` e `src/game/balance.test.ts`).
+## Rodar
+
+Pra jogar localmente, basta o Node.js com npm. O jogo foi testado com Node.js 24.
+
+```bash
+npm install
+npm run dev      # por padrão, http://localhost:5173
+```
+
+O jogo guarda desenhos, progresso, revisões e estimativas no `localStorage` do navegador, na chave `prancheta:v1`. A API e o Postgres são opcionais. A conta, a galeria, a classificação online e as doações por cartão precisam de rede.
+
+```bash
+npm test          # testes do jogo e do servidor
+npm run lint
+npm run typecheck
+npm run build     # gera a versão estática e o service worker em dist/
+npm run preview   # serve a versão gerada
+```
+
+## Soluções e conta (opcional)
+
+Entrar com o GitHub permite continuar em outro aparelho. Ao juntar o progresso local com o da conta, o jogo preserva as aprovações. No projeto e nas entrevistas, vale a melhor medalha e, em caso de empate, o menor custo. No modo avançado, vale a maior nota.
+
+- **Projeto e entrevistas.** O histograma mostra quanto custaram as melhores soluções enviadas. Depois de entrar e enviar uma solução aprovada, você pode ver desenhos de outros jogadores na mesma versão da prancha. A galeria agrupa desenhos iguais e mostra quantas pessoas chegaram a eles.
+- **Modo avançado.** A classificação compara as notas e mantém os desenhos em segredo. Abra o perfil pelo campo **Desenhista** do carimbo pra consultar suas posições e medalhas.
+
+O site faz o login pelo GitHub em `server/auth.ts`. Usa os dados públicos do perfil, descarta o token do GitHub e mantém a sessão num cookie assinado e inacessível ao JavaScript da página. A API roda nas funções da Vercel em `api/` e acessa o Postgres ([Neon](https://neon.com) em produção). Sem as credenciais de login no build, a interface de conta fica oculta.
+
+**Envio de soluções.** A rota `/api/submit` recebe o identificador da prancha e o desenho, valida as peças e as ligações e roda o mesmo ensaio determinístico no servidor. O servidor calcula o resultado e o custo e aceita até 10 envios por pessoa a cada minuto. Cada solução guarda a versão da prancha (`levelVersion` em `src/game/score.ts`). Uma mudança de versão separa os resultados novos dos antigos.
+
+**Pacote da API.** As funções usam `api/_lib/server.js`, gerado a partir de `server/api.ts` e do motor do jogo. Depois de mudar o servidor, o motor, as pranchas ou as soluções de referência, rode `npm run build:api` e inclua o pacote atualizado no commit. O `npm test` avisa se ele estiver desatualizado.
+
+### Testar a API localmente
+
+Os scripts do banco local usam Docker. No desenvolvimento, o próprio Vite responde a `/api/*` com o código de `server/api.ts`. Antes da primeira migração, inclua esta linha em `.env.development.local` (fora do repositório).
+
+```dotenv
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn
+```
+
+```bash
+npm run db:start     # sobe um Postgres no Docker (porta 64432)
+npm run db:migrate   # cria as tabelas (roda as migrations de db/migrations)
+DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # entra como "ana", sem GitHub
+npm run db:stop
+```
+
+Com `DEV_AUTH=1`, o servidor aceita quem o navegador disser que é (pelo cabeçalho `x-dev-user`): isso só funciona fora da Vercel e serve pra testar a galeria com vários jogadores sem conta de verdade. Pra testar o login de verdade, crie um segundo OAuth App no GitHub com a callback `http://localhost:5173/api/auth/callback` (troque a porta se usar outra) e ponha `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET` dele no `.env.development.local`, sem `DEV_AUTH`.
+
+### Pôr no ar
+
+1. Na Vercel, em **Storage**, crie um banco **Neon**. Ele já põe a `DATABASE_URL` no projeto.
+2. Com a `DATABASE_URL` do Neon definida no ambiente, rode `npm run db:migrate` pra aplicar as migrations pendentes.
+3. No GitHub, em **Settings → Developer settings → OAuth Apps → New OAuth App**, crie um app com a **Homepage URL** `https://www.drawntoscale.dev` e a **Authorization callback URL** `https://www.drawntoscale.dev/api/auth/callback`. Depois, gere um **client secret**. O login funciona só no endereço da callback.
+4. Configure `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET` nas variáveis de ambiente da Vercel. Guarde o segredo só no servidor. Se usar um domínio próprio, defina `APP_ORIGINS` com todas as origens aceitas, incluindo o protocolo e separadas por vírgula.
+5. Faça o deploy de novo pra ativar o login no build.
+
+### Contar visitas
+
+Na Vercel, o site conta as visitas com o **Web Analytics**: visitantes, páginas vistas, país, origem e aparelho, sem cookies. Ligue em **Analytics** no projeto e faça o deploy de novo. O contador só entra no build de produção da Vercel.
+
+### Mudar o banco
+
+Toda mudança no banco é um arquivo SQL novo em `db/migrations`, com o número seguinte: `003_o_que_muda.sql`, `004_...`. O banco anota, na tabela `migrations`, quais já rodaram, e `npm run db:migrate` roda só as que faltam, cada uma numa transação (ou entra inteira, ou é desfeita).
+
+Migration que já rodou não se edita: o comando compara o arquivo com o que o banco guardou e recusa se mudou. Pra corrigir, crie outra.
+
+## Apoie o projeto
+
+O convite pra apoiar o projeto aparece no índice de pranchas e no fim do jogo. Basta configurar uma das opções a seguir no serviço de hospedagem.
+
+- **Pix** com `VITE_DONATE_PIX`. Use o Pix copia e cola sem valor fixo pra gerar um QR code no computador e um botão de copiar no celular. Uma chave simples também funciona.
+- **Link externo** com `VITE_DONATE_URL`. Informe o endereço da página de doações.
+- **Cartão no jogo** com `VITE_STRIPE_PUBLISHABLE_KEY` no build. Essa opção tem prioridade sobre o link externo.
+
+### Cartão sem sair do jogo
+
+O Checkout embutido do Stripe recebe os dados do cartão. Quem joga escolhe o valor em reais ou dólares. Configure `STRIPE_SECRET_KEY` só no servidor e `DATABASE_URL` pra limitar a criação de sessões por endereço. As rotas ficam em `server/donate.ts` e os valores e limites em `src/online/donation.ts`.
+
+## Idiomas
+
+O jogo escolhe o idioma no navegador, nesta ordem.
+
+1. `?lang=pt` ou `?lang=en` no endereço.
+2. A escolha no seletor **PT / EN** do carimbo, guardada em `prancheta:lang`.
+3. O fuso horário do aparelho. Fusos brasileiros abrem em português e os demais em inglês. Se o fuso for genérico, como UTC, ou estiver indisponível, vale o primeiro idioma do navegador. `pt` e `pt-BR` abrem em português e os demais em inglês.
+
+A detecção acontece em `src/i18n/detect.ts`, sem consultar o IP. Os textos em `pt.ts` e `en.ts` seguem o tipo `Messages` de `types.ts`. O motor devolve códigos e números, e cada idioma monta as frases. Pra incluir outro idioma, registre-o em `src/i18n/index.ts` e atualize `LOCALES` e `parseLocale` em `detect.ts`. O compilador verifica os campos obrigatórios e `npm test` confere também os textos com dados de ensaios reais.
 
 ## Como está organizado
 
@@ -187,39 +200,48 @@ src/
     design.ts     regras de edição do desenho (ligar, mover, marcar, validar)
   game/       o conteúdo, sem texto
     levels.ts     as pranchas, como dados
+    medals.ts     metas e desempate das medalhas do projeto e das entrevistas
     points.ts     a nota das pranchas do modo avançado
     rank.ts       a medalha pela posição entre as notas
-    solutions.ts  soluções de referência (só os testes usam)
+    solutions.ts  soluções de referência pros testes e pra classificação do modo avançado
     catalog.ts    onde cada peça pousa na folha e em que ordem aparece na lista
-  online/     login (GitHub), galeria de soluções, classificação, perfil e progresso na conta; desligado sem o login
+  online/     login, galeria, classificação, perfil, sincronização e doações
   i18n/       tudo que o jogo diz, em cada idioma
     detect.ts     a regra de qual idioma abrir
     locale.ts     o idioma em uso e a troca pela chave PT / EN
     types.ts      o formato que todo idioma tem que entregar
     pt.ts, en.ts  os textos: interface, pranchas, narração do ensaio, laudo
   state/      estado do jogo e relógio da reprodução, fora do React
+    tutorial.ts   passos do guia interativo
   ui/         os componentes e o desenho dos pedidos em canvas
+    Estimates.tsx folha de contas das entrevistas
     art.tsx       as miniaturas das peças, desenhadas em SVG
   styles/     o CSS
-server/       a API do site (galeria, progresso, envio de soluções), em TypeScript
+server/       API de login, progresso, soluções, classificação e doações
 api/          as funções da Vercel; _lib/server.js é o server/ empacotado (npm run build:api)
 db/           as migrations do banco, numeradas (001_inicial.sql, 002_...)
 ```
 
-A ideia central: `simulate()` calcula o ensaio inteiro de uma vez e devolve um registro (cada trecho de viagem de cada pedido, o estado das peças a cada 100 ms, os eventos narrados). A interface só reproduz esse registro. Por isso dá pra voltar no tempo e acelerar sem recalcular nada, e por isso os testes conseguem provar que cada prancha tem solução sem abrir um navegador.
+A função `simulate()` calcula o ensaio inteiro de uma vez e devolve um registro (cada trecho de viagem de cada pedido, o estado das peças a cada 100 ms, os eventos narrados). A interface só reproduz esse registro. Por isso dá pra voltar no tempo e acelerar sem recalcular nada, e por isso os testes conseguem provar que cada prancha tem solução sem abrir um navegador.
 
 ## Criar uma prancha
 
-1. Acrescente o `id` em `LEVEL_IDS` e um item em `LEVELS` (`src/game/levels.ts`): o nível (`tier`), o desenho inicial, o tráfego, o que quebra no meio, os requisitos, as peças disponíveis e se dá pra trocar o tamanho das máquinas (`resize`).
+1. Acrescente o `id` em `PROJECT_IDS` e um item em `LEVELS` (`src/game/levels.ts`): o nível (`tier`), o desenho inicial, o tráfego, o que quebra no meio, os requisitos, as peças disponíveis e se dá pra trocar o tamanho das máquinas (`resize`).
 2. Escreva os textos dela em `src/i18n/pt.ts` e `src/i18n/en.ts`, dentro de `levels`: título, briefing, um rótulo pra cada fase do roteiro, três dicas e a lição. O compilador reclama enquanto faltar em algum idioma.
 3. Escreva a solução de referência em `src/game/solutions.ts`.
-4. Rode `npm test`. Os testes de `levels.test.ts` conferem, pra toda prancha, que o desenho inicial reprova, que a solução passa dentro do estoque e do orçamento e que ela não depende de sorte no tráfego.
+4. Defina a meta do ouro em `src/game/medals.ts` e confira a busca de `src/game/par.test.ts`.
+5. Rode `npm run build:api` e `npm test`. Os testes de `levels.test.ts` conferem, pra toda prancha, que o desenho inicial reprova, que a solução passa dentro do estoque e do orçamento e que ela não depende de sorte no tráfego.
 
 Os textos das pranchas citam os números das peças direto de `SPECS`, pra não ficarem diferentes do que o motor simula.
 
+### Entrevistas e modo avançado
+
+- Pra criar uma entrevista, registre o caso em `CASE_IDS`, as etapas em `STAGE_IDS` e `CASES`, e as estimativas em `ESTIMATES` no arquivo `src/game/levels.ts`. Inclua os textos em `levels` e `cases` nos dois idiomas, as soluções de referência e as metas de ouro de cada etapa.
+- Pra criar um desafio avançado, inclua o identificador em `ADVANCED_IDS` e a prancha em `ADVANCED`, com pacotes (`packets`) e pesos (`weights`). Escreva os textos em `levels` e `advanced` nos dois idiomas, a solução de referência e os testes. Veja `src/game/points.test.ts` e `src/game/balance.test.ts`.
+
 ## Criar uma peça
 
-1. Números em `SPECS` e ligações permitidas em `CAN_CALL` (`src/engine/pieces.ts`).
+1. Acrescente o tipo em `PieceKind` (`src/engine/types.ts`). Defina os números em `SPECS` e ligações permitidas em `CAN_CALL` (`src/engine/pieces.ts`).
 2. O comportamento dela ao receber uma chamada, em `simulate.ts`.
 3. Nome, descrição e as frases de falha dela em `src/i18n/pt.ts` e `en.ts`; lugar na folha em `src/game/catalog.ts`; miniatura em `src/ui/art.tsx`.
 4. Ponha a peça depois das outras em `SPECS`, fora de `CLASSIC_KINDS`: assim ela só entra na versão das pranchas que usam ela, e a galeria das outras não recomeça (`levelVersion` em `src/game/score.ts`; um teste em `src/engine/senior.test.ts` confere as pranchas que já estão no ar).

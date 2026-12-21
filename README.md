@@ -2,149 +2,77 @@
 
 **English** | [Português](README.pt-BR.md)
 
-A system design game that runs entirely in the browser. Each level (a _sheet_) brings a client's request, a set of parts and a load test. You build the architecture by connecting the parts, run the test, watch the requests travel through the drawing and get a report on where it broke.
+[**Play in the browser**](https://www.drawntoscale.dev/?lang=en) · [Watch the demo](public/demo.gif) · [Run locally](#running-it)
 
-![A test in progress: the single server filled up and started refusing requests](docs/ensaio.jpg)
+A system design game. Each level (a _sheet_) brings a client request, a set of parts and a load test. Build an architecture, run the test and watch requests travel through the drawing.
 
-When a design fails, the reviewer marks in red pencil the part where requests were lost. The notes stay on the drawing while you fix it.
+[11 project sheets](#the-sheets) · [3 interviews](#interviews) · [5 advanced challenges](#advanced-mode)
 
-![The report: a rejected stamp and the part that refused requests circled in red](docs/laudo.jpg)
+![On the Front-page news sheet, the only server filled up and started refusing requests](docs/ensaio-en.jpg)
 
-## Running it
+The report explains what went wrong. If the design fails, the reviewer circles the point where requests were lost in red pencil. The marks stay on the sheet until you change the design.
 
-```bash
-npm install
-npm run dev      # opens at http://localhost:5173
-npm test         # engine and sheet tests
-npm run build    # builds the static site into dist/
-```
+![The report marks the 147 requests refused by Server A](docs/laudo-en.jpg)
 
-There's no server and no database: it's a static site. Progress and drawings are kept in the browser's `localStorage` (key `prancheta:v1`).
-
-## Solutions and account (optional)
-
-On the project sheets and the interviews there's no ranking and no competition. Every approved sheet earns a medal against the game itself (see "How to play"), and players who sign in with GitHub get two things:
-
-- **Other people's solutions.** After solving a sheet, you can see what everyone's solutions cost (a histogram, with yours marked) and how they were drawn. Identical drawings show up once, with how many people arrived at them. Since copying takes nothing from anyone, cheating doesn't pay.
-- **Progress in the account.** What you played on one device carries over to another. On sign-in, the device's progress and the account's are merged: no approval is lost, and each sheet keeps the cheapest one.
-
-Advanced mode is different: there the medal comes from your position among the scores of everyone who played (see "Advanced mode").
-
-Without signing in, the game is the same. And in a build without sign-in configured, this part simply doesn't exist.
-
-**How it's built.** Sign-in is with GitHub, done by the site itself, with no service in between (`server/auth.ts`). The site only asks for the person's public data (id, name and picture), doesn't keep the GitHub token, and holds the session in a signed cookie that the page's JavaScript can't read. The database is Postgres ([Neon](https://neon.com), in production) and the rest is the site's own API: Vercel Functions in `api/`, with the code in `server/api.ts`. The browser never talks to the database.
-
-**How the cost is checked.** The browser never sends a cost or a result: it only sends the drawing. The `/api/submit` route runs the test again, with the same engine as the game, and stores what it calculated itself. Since the test is deterministic, you can't send a made-up result, and a drawing that isn't valid for the sheet (an extra part, a forbidden connection) is rejected. Who is who comes from the session, checked on the server, and requests that change something only count when they come from the site itself. Each person can send up to 10 solutions a minute. Someone else's drawing only leaves the server for players who have solved the same sheet.
-
-Each solution stores the sheet's version (`levelVersion` in `src/game/score.ts`). If a sheet changes (traffic, requirements, part prices), its gallery starts over, and old drawings don't mix with new ones.
-
-**The API bundle.** The functions run `api/_lib/server.js`, which is `server/api.ts` bundled together with the game engine. It's committed, because the Vercel Functions compiler doesn't understand the project's `.ts` imports. After changing the server, the engine or the sheets, run `npm run build:api`; `npm test` flags it if it's out of date.
-
-### Running it locally
-
-Requires Docker. In development, `npm run dev` itself answers `/api/*` with the code in `server/api.ts`.
-
-```bash
-npm run db:start     # starts Postgres in Docker (port 64432)
-npm run db:migrate   # creates the tables (runs the migrations in db/migrations)
-DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # signs in as "ana", without GitHub
-npm run db:stop
-```
-
-`.env.development.local` (not in the repository) needs `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn`. With `DEV_AUTH=1`, the server accepts whoever the browser says it is (through the `x-dev-user` header): this only works outside Vercel and is meant for testing the gallery with several players without real accounts. To test real sign-in, create a second OAuth App on GitHub with the callback `http://localhost:5173/api/auth/callback` (change the port if you use another) and put its `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env.development.local`, without `DEV_AUTH`.
-
-### Going live
-
-1. On Vercel, under **Storage**, create a **Neon** database. It adds `DATABASE_URL` to the project.
-2. Create the tables: `DATABASE_URL=<Neon's> npm run db:migrate`. The same command is used later, on every change to the database: it runs only the migrations the database does not have yet.
-3. On GitHub, under **Settings → Developer settings → OAuth Apps → New OAuth App**, create an app with the **Homepage URL** `https://www.drawntoscale.dev` and the **Authorization callback URL** `https://www.drawntoscale.dev/api/auth/callback`. Then generate a **client secret**. Sign-in only works on the callback's address.
-4. On Vercel, under **Environment Variables**: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (the latter as a Secret). If the site has addresses other than `drawntoscale.dev`, list them all in `APP_ORIGINS`, separated by commas.
-5. Deploy again: the build sees both variables and turns the online part on.
-
-### Counting visits
-
-On Vercel, the site counts visits with **Web Analytics**: visitors, page views, country, referrer and device, without cookies. Turn it on under **Analytics** in the project and deploy again. Builds made anywhere else leave the counter out.
-
-### Changing the database
-
-Every change to the database is a new SQL file in `db/migrations`, with the next number: `002_what_changes.sql`, `003_...`. The database records which ones have run in the `migrations` table, and `npm run db:migrate` runs only the missing ones, each in its own transaction (it either goes in whole or is rolled back).
-
-A migration that has run is never edited: the command compares the file with what the database stored and refuses if it changed. To fix something, add another one.
-
-## Support the project
-
-The sheet index and the end of the game show a quiet invitation to donate. It only appears if the build has these variables:
-
-- `VITE_DONATE_PIX`: the "Pix copia e cola" code generated in a Brazilian bank app (random key, no fixed amount). The game draws the QR code from it; on phones, it shows a button to copy the code. A bare key works too.
-- `VITE_DONATE_URL`: a donation page for people outside Brazil (Ko-fi, Buy Me a Coffee…).
-
-Set both in the service that hosts the site.
-
-### Card payment inside the game
-
-With a Stripe account, the card button opens the payment form in a dialog instead of sending the player to another page. The player picks an amount (in reais or US dollars) and Stripe's embedded Checkout collects the card: the game never sees card details. It needs two more variables:
-
-- `VITE_STRIPE_PUBLISHABLE_KEY`: the publishable key (`pk_…`), used by the browser.
-- `STRIPE_SECRET_KEY`: the secret key (`sk_…`), used only by the server (`server/donate.ts`) to create the payment session. Never commit it.
-
-Without them the button falls back to `VITE_DONATE_URL`. The amounts on offer and their limits live in `src/online/donation.ts`. The route limits how many sessions one address can open, using the same database as the gallery, so it needs `DATABASE_URL` too.
-
-## Languages
-
-The game comes in Portuguese and English, and opens in the right language on its own:
-
-1. `?lang=en` or `?lang=pt` in the address overrides everything. Useful for sharing a link in a given language.
-2. Next comes what the player picked on the **PT / EN** switch in the title block, which is saved in the browser (key `prancheta:lang`).
-3. Without either, it's automatic: **Portuguese for people in Brazil, English for the rest of the world.**
-
-"Being in Brazil" comes from the device's time zone (`America/Sao_Paulo`, `America/Manaus` and the other Brazilian zones). Since the game is just static files, there's no server to look at the IP, and the time zone answers the same question without sending any data out. Two practical consequences:
-
-- To see the English version from Brazil, use `?lang=en` or the PT / EN switch. A VPN doesn't change the device's time zone, so it doesn't change the language.
-- A browser that hides the time zone (always reports UTC) falls back to the browser's own language: `pt-BR` opens in Portuguese, everything else in English.
-
-If the site is ever served by a platform that reports the visitor's country (Vercel, Cloudflare), you can swap the time zone for that in `src/i18n/locale.ts` without touching anything else.
-
-Texts live in `src/i18n/`, one file per language (`pt.ts`, `en.ts`), both in the `Messages` shape (`types.ts`). The engine has no text at all: it returns codes and numbers, and each language builds the sentence its own way, with the right gender, plural and article. To add a language, create its file and register it in `src/i18n/index.ts` and in `LOCALES` (`detect.ts`). The compiler flags any missing text, and `npm test` checks the rest (lists of different length, text left untranslated, sentences broken by the data of a real test run).
+You can play without an account. After your first visit, the published game also works offline. On supported devices, choose **Install** in the title block. You can share the game from there or share your result from the report after passing a sheet.
 
 ## How to play
 
-1. Read the request and the requirements in the left column.
-2. Click a part in the list to add it to the sheet, or drag it where you want.
-3. Connect two parts by pulling from the dot next to one onto the other. The wire's direction is worked out for you, and if the parts can't be connected the game explains why.
-4. From sheet 2 on, servers, databases and replicas have a machine size (S, M, L). Select the part and choose the size in the left column: each step doubles the slots, but the price rises faster than that.
-5. Run the test. You can pause, change the speed, jump from event to event and drag the timeline.
-6. At the end comes the report. Pass, and the next sheet opens. Finish the last one of a tier, and you move up to the next.
-7. Every approved sheet earns a medal: gold if it cost the lowest known for that sheet, silver within 20% of that, bronze if it just passed. The minimums live in `src/game/medals.ts`, and `par.test.ts` reruns the search that found each one.
+The interactive tutorial covers the first two sheets. You can skip it and practice later with **Sheets → Replay tutorial**. The replay uses a separate copy so your design stays intact.
 
-Shortcuts: `Ctrl/⌘+Z` undoes, `Ctrl/⌘+Shift+Z` redoes, `Delete` removes the selected part or wire, arrow keys move the focused part, `+` and `−` change the selected machine's size. During the test: space pauses, arrow keys jump between events, `Esc` goes back to the drawing.
+1. **Build the system.** Read the client’s request and the requirements. Tap a part in the tray to add it or drag it onto the sheet.
+2. **Connect the parts.** Tap the dot on one part and then the other part, or drag a wire between them. The game works out the direction and explains invalid connections. Drop a new part onto a highlighted wire to insert it into the path.
+3. **Edit the drawing.** Select a wire and use × to disconnect it. Drag a part to the bin to remove it. You can move and reconnect the original parts, but they stay on the sheet.
+4. **Size the machines.** From sheet 2 on, select a server, database or replica to choose S, M or L. Each step doubles the slots and more than doubles the price.
+5. **Run the test.** Pause, change the speed or drag the timeline. Read the report to see where requests were lost. Passing unlocks the next sheet.
+
+| Keyboard | Action |
+| --- | --- |
+| Arrow keys with a part focused | Move the part |
+| `L` on a part, arrow keys, then `Enter` | Choose a compatible target and connect. `Esc` cancels |
+| `Delete` or `Backspace` | Remove the selected part or wire |
+| `+` and `−` | Change the selected machine’s size |
+| `Ctrl/⌘ + Z` and `Ctrl/⌘ + Shift + Z` | Undo and redo |
+| Space, `←` / `→` and `Esc` during a test | Pause or resume, jump between events and return to the drawing |
+
+### Project and interview medals
+
+**Gold** requires staying at or below the reference cost and meeting the sheet’s gold service target, if it has one. That target is usually 99% of requests served and can be higher than the passing requirement. Of the other passing designs, those within 20% above the reference cost earn **silver** and the rest earn **bronze**. See [medals.ts](src/game/medals.ts) for individual targets.
 
 ## The sheets
 
-Eleven of them, in four tiers. Each tier brings new parts, and only opens after the previous one.
+The BreadNow project has eleven sheets in four tiers. You unlock them in the order below.
 
 | Tier | # | Sheet | What it teaches |
 | --- | --- | --- | --- |
 | Tutorial | 1 | Going live | The three tiers: whoever asks, server, database |
 | | 2 | A bigger machine | Vertical scaling: swapping for a bigger machine, and what it costs |
-| Junior | 3 | Front-page news | Horizontal scaling with a load balancer; the database grows vertically |
-| | 4 | Six a.m. outage | Room to lose a server (N+1); a big machine isn't redundancy |
+| Junior | 3 | Front-page news | Horizontal scaling with a load balancer and a larger database |
+| | 4 | Six a.m. outage | Redundancy to survive the loss of one server (N+1) |
 | Mid-level | 5 | The menu by heart | A cache in front of the database (cheaper than a bigger database) |
 | | 6 | Invoices | A queue and workers for slow work |
 | | 7 | Bread photos in 4K | A CDN for static files |
-| Senior | 8 | The database stumbled | Replicas and failover, in a system built from scratch to hold the peak |
-| | 9 | Bot at the door | Rate limiter: refusing a bot's excess at the entrance |
-| | 10 | The partner stalled | Circuit breaker: a slow outside service must not stall the whole site |
-| | 11 | Mother's Day | Everything together, on a tight budget |
+| Senior | 8 | The database stumbled | Replicas and failover when the database goes down at peak load |
+| | 9 | Bot at the door | Rate limiting the bot while serving customers at peak load |
+| | 10 | The partner stalled | A circuit breaker to protect reads when payments stall |
+| | 11 | Mother's Day | Handling peak traffic, finishing invoices and losing a server on a tight budget |
 
-Machine sizes cost: server $100 / 220 / 500, database $200 / 440 / 1,000, replica $160 / 350 / 800 (`SIZE_COSTS` in `src/engine/pieces.ts`). The load balancer sends to each server in proportion to its size.
+Monthly costs for S, M and L are $100 / 220 / 500 per server, $200 / 440 / 1,000 per database and $160 / 350 / 800 per replica (`SIZE_COSTS` in `src/engine/pieces.ts`). The load balancer splits requests in proportion to each server’s size.
 
-![The last sheet solved, in the middle of the test](docs/completo.jpg)
+<details>
+<summary>See a solution to the last sheet during the test</summary>
+
+![Mother’s Day with a CDN, load balancer, servers, cache, database, queue and workers](docs/completo-en.jpg)
+
+</details>
 
 ## Interviews
 
-Classic system design interview cases, in steps. They have their own section in the sheet index and are always open (best played after the mid-level tier).
+All three interviews are available from the sheet index. Build a design with the available parts and budget. Passing a step opens the next one with the same drawing and a new problem. Each simulated request stands for 50 real requests (`INTERVIEW_SCALE`).
 
-Each case follows the script of an interview: the prompt with its numbers, **the math** (estimating requests per second and storage before drawing; the game checks you got the order of magnitude right), the drawing and the **follow-up questions**. The steps share the same drawing: the answer to one is the start of the next. Every part is available, like on a whiteboard, and the budget is what squeezes. In the test, each request stands for 50 real ones (`INTERVIEW_SCALE`).
+In the first step, **Do the math** opens an optional, ungraded exercise. Use the figures in the brief to estimate traffic and storage. **How do I work this out?** gives a hint. Enter one or more answers and choose **Check**. Anything from half to twice the reference value counts. Expand the feedback to see the calculation or choose **Review the math** to return later.
+
+![The Notifications exercise with one estimate checked and a hint open for the next one](docs/contas-en.jpg)
 
 | Case | Steps |
 | --- | --- |
@@ -152,17 +80,15 @@ Each case follows the script of an interview: the prompt with its numbers, **the
 | Notifications | The basics (slow work goes to the queue) · The campaign (the queue absorbs the peak) · A worker went down (the task goes back to the queue) |
 | Video upload | The basics (CDN to watch, queue to upload) · A video went viral (CDN and cache) · A server went down (room to lose one) |
 
-To create a case: the steps in `CASES` and the math in `ESTIMATES` (`src/game/levels.ts`), the texts in `levels` and `cases` for both languages, and the reference solution for each step in `src/game/solutions.ts`. Each system gives its requests its own name (in the shortener, "redirect" and "new link"), and the narration and the report use that name.
-
 ## Advanced mode
 
-It opens for players who approved all eleven sheets. These are standalone challenges, each from a different client, where you can do the math before testing:
+Pass all eleven project sheets to unlock the first of five challenges. Each has a different client and unlocks the next one when you pass.
 
-- **Machine catalogue.** Instead of the S, M and L sizes, servers, databases, caches and workers run on a machine picked from a catalogue: three families (general, compute and memory), from 1 to 8 cores. Each core handles one packet at a time, and every packet inside the machine takes up memory.
+- **Machine catalogue.** Instead of the S, M and L sizes, servers, databases, replicas, caches and workers run on a machine picked from a catalogue: three families (general, compute and memory), from 1 to 8 cores. Each core handles one packet at a time, and every packet inside the machine takes up memory.
 - **Packets with weight.** Each sheet gives the size (MB) and the memory of each kind of request. The spec sheet, inside the game, lists the catalogue and how much one core of each part can handle.
 - **Bursts.** On some sheets the requests arrive in batches, and whoever has a free core answers right away.
 - **Load balancer algorithm.** The player chooses how the load balancer splits the requests: round robin, weighted round robin (by cores) or least connections.
-- **Score.** An approved design gets a score from 0 to 100. Response time and cost become points (0 at the sheet's limit, 50 at half of it), and each sheet says how much each one weighs (`src/game/points.ts`).
+- **Score.** An approved design gets a score from 0 to 100. Response time (p95) and cost become points (0 at the sheet's limit, 50 at half of it), and each sheet says how much each one weighs (`src/game/points.ts`).
 
 | # | Sheet | Time · cost | What it teaches |
 | --- | --- | --- | --- |
@@ -174,7 +100,94 @@ It opens for players who approved all eleven sheets. These are standalone challe
 
 **A medal by position.** Here the medal comes from comparing with what other people sent: gold for the top 10% of scores (first place always gets it), silver up to 35% and bronze for everyone else who passed (`src/game/rank.ts`). It can change when someone sends something better. The gallery of these sheets shows the standings with the scores and does not show the drawings. A reference solution from the game appears as a mark on the list, without taking a place. In the profile, opened from the Drawn by field of the title block, signed-in players see their score, position and current medal on each challenge.
 
-To create an advanced sheet: an item in `ADVANCED` (`src/game/levels.ts`) with the packets (`packets`) and the weights (`weights`), the texts in both languages, the reference solution and tests that lock in what it promises (see `src/game/points.test.ts` and `src/game/balance.test.ts`).
+## Running it
+
+Local play only needs Node.js and npm. The game was tested with Node.js 24.
+
+```bash
+npm install
+npm run dev      # defaults to http://localhost:5173
+```
+
+Drawings, progress, revisions and estimates live in the browser’s `localStorage` under `prancheta:v1`. The API and Postgres are optional. Accounts, the gallery, online standings and card donations need a connection.
+
+```bash
+npm test          # game and server tests
+npm run lint
+npm run typecheck
+npm run build     # builds the static site and service worker in dist/
+npm run preview   # serves the built site
+```
+
+## Solutions and account (optional)
+
+Sign in with GitHub to continue on another device. When merging local and account progress, the game keeps every pass. For project sheets and interviews, it keeps the best medal and breaks ties by lowest cost. In advanced mode, it keeps the highest score.
+
+- **Project sheets and interviews.** A histogram shows what players’ best submissions cost. Once you sign in and submit a passing design, you can view other players’ drawings for the same sheet version. The gallery groups identical designs and counts how many people came up with each one.
+- **Advanced mode.** The standings compare scores and keep drawings private. Open your profile from **Drawn by** in the title block to check your positions and medals.
+
+The site handles GitHub sign-in in `server/auth.ts`. It uses public profile information, discards the GitHub token and keeps the session in a signed cookie that the page’s JavaScript cannot read. The API runs in Vercel Functions under `api/` and accesses Postgres ([Neon](https://neon.com) in production). Builds without sign-in credentials hide the account controls.
+
+**Submissions.** The `/api/submit` route takes the sheet ID and drawing, validates parts and connections, and reruns the same deterministic test on the server. The server calculates the result and cost and accepts up to 10 submissions per person per minute. Each solution records its sheet version (`levelVersion` in `src/game/score.ts`). A version change keeps new results separate from old ones.
+
+**API bundle.** The functions use `api/_lib/server.js`, built from `server/api.ts` and the game engine. After changing the server, engine, sheets or reference solutions, run `npm run build:api` and commit the updated bundle. The `npm test` command flags an outdated bundle.
+
+### Testing the API locally
+
+The local database scripts use Docker. In development, Vite serves `/api/*` directly from `server/api.ts`. Add this line to `.env.development.local` (ignored by Git) before the first migration.
+
+```dotenv
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:64432/drawn
+```
+
+```bash
+npm run db:start     # starts Postgres in Docker (port 64432)
+npm run db:migrate   # creates the tables (runs the migrations in db/migrations)
+DEV_AUTH=1 VITE_DEV_USER=ana npm run dev   # signs in as "ana", without GitHub
+npm run db:stop
+```
+
+With `DEV_AUTH=1`, the server accepts whoever the browser says it is (through the `x-dev-user` header): this only works outside Vercel and is meant for testing the gallery with several players without real accounts. To test real sign-in, create a second OAuth App on GitHub with the callback `http://localhost:5173/api/auth/callback` (change the port if you use another) and put its `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env.development.local`, without `DEV_AUTH`.
+
+### Going live
+
+1. On Vercel, under **Storage**, create a **Neon** database. It adds `DATABASE_URL` to the project.
+2. Set the Neon `DATABASE_URL` in your environment and run `npm run db:migrate` to apply pending migrations.
+3. On GitHub, under **Settings → Developer settings → OAuth Apps → New OAuth App**, create an app with the **Homepage URL** `https://www.drawntoscale.dev` and the **Authorization callback URL** `https://www.drawntoscale.dev/api/auth/callback`. Then generate a **client secret**. Sign-in only works on the callback's address.
+4. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the Vercel environment. Keep the secret on the server. For a custom domain, set `APP_ORIGINS` to a comma-separated list of all accepted origins, including the protocol.
+5. Redeploy to enable sign-in in the new build.
+
+### Counting visits
+
+On Vercel, the site counts visits with **Web Analytics**: visitors, page views, country, referrer and device, without cookies. Turn it on under **Analytics** in the project and deploy again. Only production builds on Vercel include the counter.
+
+### Changing the database
+
+Every change to the database is a new SQL file in `db/migrations`, with the next number: `003_what_changes.sql`, `004_...`. The database records which ones have run in the `migrations` table, and `npm run db:migrate` runs only the missing ones, each in its own transaction (it either goes in whole or is rolled back).
+
+A migration that has run is never edited: the command compares the file with what the database stored and refuses if it changed. To fix something, add another one.
+
+## Support the project
+
+The donation prompt appears in the sheet index and at the end of the game. Configure at least one option on your hosting service.
+
+- **Pix** with `VITE_DONATE_PIX`. A Brazilian Pix copy-and-paste code with no fixed amount gives you a QR code on desktop and a copy button on phones. A bare Pix key also works.
+- **External link** with `VITE_DONATE_URL`. Set it to the URL of a donation page.
+- **In-game card payments** with `VITE_STRIPE_PUBLISHABLE_KEY` at build time. This takes precedence over the external link.
+
+### Card payment inside the game
+
+Stripe’s embedded Checkout collects the card details. Players choose an amount in Brazilian reais or US dollars. Set `STRIPE_SECRET_KEY` on the server only and configure `DATABASE_URL` for per-address session limits. See `server/donate.ts` for the routes and `src/online/donation.ts` for amounts and limits.
+
+## Languages
+
+The browser picks the language in this order.
+
+1. `?lang=pt` or `?lang=en` in the URL.
+2. The player’s choice on the **PT / EN** switch in the title block, saved in `prancheta:lang`.
+3. The device’s time zone. Brazilian time zones select Portuguese and other regional zones select English. If the zone is generic, such as UTC, or unavailable, the first browser language decides. Both `pt` and `pt-BR` select Portuguese and all others select English.
+
+Detection runs locally in `src/i18n/detect.ts` without an IP lookup. The texts in `pt.ts` and `en.ts` follow the `Messages` type in `types.ts`. The engine returns codes and numbers, and each language builds its own sentences. To add a language, register it in `src/i18n/index.ts` and update `LOCALES` and `parseLocale` in `detect.ts`. The compiler checks required fields and `npm test` also checks text against real test runs.
 
 ## How it's organized
 
@@ -187,39 +200,48 @@ src/
     design.ts     drawing edit rules (connect, move, tag, validate)
   game/       the content, no text
     levels.ts     the sheets, as data
+    medals.ts     project and interview medal targets and tie-breaking
     points.ts     the score of the advanced mode sheets
     rank.ts       the medal by position among the scores
-    solutions.ts  reference solutions (only the tests use them)
+    solutions.ts  reference solutions for tests and the advanced standings
     catalog.ts    where each part lands on the sheet and in what order it appears in the list
-  online/     sign-in (GitHub), solutions gallery, standings, profile and progress in the account; off without sign-in
+  online/     sign-in, gallery, standings, profile, progress sync and donations
   i18n/       everything the game says, in each language
     detect.ts     the rule for which language to open
     locale.ts     the current language and the PT / EN switch
     types.ts      the shape every language has to deliver
     pt.ts, en.ts  the texts: interface, sheets, test narration, report
   state/      game state and the playback clock, outside React
+    tutorial.ts   interactive tutorial steps
   ui/         the components and the canvas drawing of the requests
+    Estimates.tsx optional interview math exercise
     art.tsx       the parts' miniatures, drawn in SVG
   styles/     the CSS
-server/       the site's API (gallery, progress, solution submissions), in TypeScript
+server/       API for sign-in, progress, submissions, standings and donations
 api/          the Vercel Functions; _lib/server.js is server/ bundled (npm run build:api)
 db/           the database migrations, numbered (001_inicial.sql, 002_...)
 ```
 
-The core idea: `simulate()` computes the whole test at once and returns a record (every leg of every request's trip, the parts' state every 100 ms, the narrated events). The interface only plays that record back. That's why you can rewind and speed up without recalculating anything, and why the tests can prove every sheet has a solution without opening a browser.
+The `simulate()` function computes the whole test at once and returns a record (every leg of every request's trip, the parts' state every 100 ms, the narrated events). The interface only plays that record back. That's why you can rewind and speed up without recalculating anything, and why the tests can prove every sheet has a solution without opening a browser.
 
 ## Creating a sheet
 
-1. Add the `id` to `LEVEL_IDS` and an item to `LEVELS` (`src/game/levels.ts`): the tier (`tier`), the starting drawing, the traffic, what breaks midway, the requirements, the available parts and whether machine sizes can change (`resize`).
+1. Add the `id` to `PROJECT_IDS` and an item to `LEVELS` (`src/game/levels.ts`): the tier (`tier`), the starting drawing, the traffic, what breaks midway, the requirements, the available parts and whether machine sizes can change (`resize`).
 2. Write its texts in `src/i18n/pt.ts` and `src/i18n/en.ts`, under `levels`: title, briefing, a label for each phase of the script, three hints and the lesson. The compiler complains while any language is missing them.
 3. Write the reference solution in `src/game/solutions.ts`.
-4. Run `npm test`. The tests in `levels.test.ts` check, for every sheet, that the starting drawing fails, that the solution passes within the stock and the budget, and that it doesn't depend on luck in the traffic.
+4. Set the gold target in `src/game/medals.ts` and check the search in `src/game/par.test.ts`.
+5. Run `npm run build:api` and `npm test`. The tests in `levels.test.ts` check, for every sheet, that the starting drawing fails, that the solution passes within the stock and the budget, and that it doesn't depend on luck in the traffic.
 
 Sheet texts quote the parts' numbers straight from `SPECS`, so they never drift from what the engine simulates.
 
+### Interviews and advanced mode
+
+- For an interview, add the case to `CASE_IDS`, the steps to `STAGE_IDS` and `CASES`, and the estimates to `ESTIMATES` in `src/game/levels.ts`. Include the `levels` and `cases` texts in both languages, reference solutions and gold targets for each step.
+- For an advanced challenge, add its ID to `ADVANCED_IDS` and its sheet to `ADVANCED`, including `packets` and `weights`. Write the `levels` and `advanced` texts in both languages, the reference solution and tests. See `src/game/points.test.ts` and `src/game/balance.test.ts`.
+
 ## Creating a part
 
-1. Numbers in `SPECS` and allowed connections in `CAN_CALL` (`src/engine/pieces.ts`).
+1. Add the kind to `PieceKind` (`src/engine/types.ts`). Define its numbers in `SPECS` and allowed connections in `CAN_CALL` (`src/engine/pieces.ts`).
 2. Its behavior when it receives a call, in `simulate.ts`.
 3. Its name, description and failure sentences in `src/i18n/pt.ts` and `en.ts`; its spot on the sheet in `src/game/catalog.ts`; its miniature in `src/ui/art.tsx`.
 4. Put the part after the others in `SPECS`, outside `CLASSIC_KINDS`: that way it only enters the version of the sheets that use it, and the gallery of the others does not start over (`levelVersion` in `src/game/score.ts`; a test in `src/engine/senior.test.ts` checks the sheets that are already live).
