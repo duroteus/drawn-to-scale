@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { CSSProperties, ReactNode } from 'react'
 import { costOf, meets } from '../engine/evaluate.ts'
 import type { Requirement } from '../engine/types.ts'
@@ -128,13 +129,52 @@ function Requirements() {
   )
 }
 
-/** No celular, abrir as notas é uma escolha explícita. Trocar de peça mantém a folha
- * no lugar. Ao sair o laudo, o painel começa aberto para mostrar o resultado. */
+/**
+ * No celular, a parte de baixo das notas (o que fazer, as dicas, o laudo) abre e fecha
+ * num botão. Ela começa aberta: é a primeira coisa que a pessoa precisa ler. Quando a
+ * pessoa rola até a folha chegar no topo da tela, ela fecha sozinha, uma vez só, e a
+ * rolagem é compensada no mesmo instante: o que sumiu estava fora da vista, então a folha
+ * fica parada onde estava. Daí em diante, só o botão abre e fecha. No computador o botão
+ * não aparece e a parte de baixo fica sempre à vista.
+ */
 function NotesPanel({ title, report, children }: { title: string; report: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(report)
+  const [open, setOpen] = useState(true)
+  const toggle = useRef<HTMLButtonElement | null>(null)
+  // Fecha sozinho só uma vez. Com o laudo aberto, não: a pessoa está lendo o resultado.
+  const auto = useRef(!report)
+
+  useEffect(() => {
+    if (!auto.current) return
+    const onScroll = () => {
+      const button = toggle.current
+      const board = document.querySelector<HTMLElement>('.board')
+      if (!auto.current || !button || !board || getComputedStyle(button).display === 'none') return
+      const before = board.getBoundingClientRect().top
+      if (before > 0) return
+      auto.current = false
+      window.removeEventListener('scroll', onScroll)
+      flushSync(() => setOpen(false))
+      // A folha subiu o tanto que a parte de baixo ocupava: a rolagem desce junto, e ela fica no lugar.
+      window.scrollBy(0, board.getBoundingClientRect().top - before)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   return (
     <>
-      <button type="button" className="notes__toggle" aria-expanded={open} aria-controls="notes-body" onClick={() => setOpen(!open)}>
+      <button
+        ref={toggle}
+        type="button"
+        className="notes__toggle"
+        aria-expanded={open}
+        aria-controls="notes-body"
+        onClick={() => {
+          // Quem abriu ou fechou com a mão decidiu: o painel não fecha mais sozinho.
+          auto.current = false
+          setOpen(!open)
+        }}
+      >
         {title}
         <Icon name="right" />
       </button>

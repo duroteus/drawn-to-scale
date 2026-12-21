@@ -801,7 +801,10 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  touch-action: none;
+  /* O dedo no fundo da folha rola: pros lados, a vista da folha (quando ela não cabe);
+     pra cima e pra baixo, a página, já que no celular a folha cabe inteira na altura.
+     Peças, bolinhas e fios têm o próprio touch-action: none, e continuam de arrastar. */
+  touch-action: pan-x pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--rule) transparent;
 }

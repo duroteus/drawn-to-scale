@@ -180,11 +180,16 @@ export function Board() {
     }
   }
 
-  /** Em telas pequenas a folha não cabe inteira: arrastar o fundo desliza a vista. */
+  /**
+   * Em telas pequenas a folha não cabe inteira: arrastar o fundo desliza a vista. Com o
+   * dedo, quem rola é o navegador (ver .board__view no CSS): pros lados, a folha; pra cima
+   * e pra baixo, a página. Assim o polegar rola a página de cima da folha, que no celular
+   * ocupa justo a parte da tela que ele alcança.
+   */
   function startPan(e: ReactPointerEvent<HTMLDivElement>) {
     select(null)
     const el = e.currentTarget
-    if (e.button !== 0 || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) return
+    if (e.pointerType === 'touch' || e.button !== 0 || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) return
     const from = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
     el.setPointerCapture(e.pointerId)
     el.onpointermove = (ev) => {
