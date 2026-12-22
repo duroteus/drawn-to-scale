@@ -224,17 +224,6 @@
   font-weight: 700;
 }
 
-/* No índice, cada entrevista com as etapas embaixo do nome. */
-.index__case + .index__case {
-  margin-top: 8px;
-}
-
-.index__case h4 {
-  margin: 6px 0 2px;
-  font-size: 13px;
-  font-weight: 720;
-}
-
 /* Cada bloco da coluna é um campo da prancha, separado por uma linha fina. */
 .needs,
 .notes__body > section {
@@ -2453,102 +2442,8 @@
   font-size: 13px;
 }
 
-.index__art {
-  flex: none;
-  margin: -6px 0 -10px;
-}
-
 .index__close {
   align-self: flex-start;
-}
-
-/* A ilustração é decoração: quando falta largura, quem fica é o título. */
-@container (max-width: 560px) {
-  .index__art {
-    display: none;
-  }
-}
-
-/* Um bloco por nível, com o nome e uma linha sobre o que ele ensina. */
-.index__tier + .index__tier {
-  margin-top: 14px;
-}
-
-.index__tier h3 {
-  font-size: 14px;
-  font-weight: 780;
-}
-
-.index__tier > p {
-  margin-bottom: 4px;
-  color: var(--ink-2);
-  font-size: 12.5px;
-}
-
-.index__item {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  width: 100%;
-  padding: 9px 8px;
-  border: 0;
-  border-top: 1px solid var(--rule-soft);
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.index__item:not(:disabled):hover,
-.index__item[aria-current='page'] {
-  background: var(--paper-deep);
-}
-
-.index__item:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.index__no {
-  font-size: 19px;
-  font-weight: 800;
-}
-
-.index__text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.index__text strong {
-  font-size: 15px;
-  font-weight: 750;
-}
-
-.index__text span,
-.index__state {
-  color: var(--ink-2);
-  font-size: 12.5px;
-}
-
-.index__state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.index__state.is-pass {
-  color: var(--stamp-ok);
-  font-weight: 650;
-}
-
-.index__foot {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--rule-soft);
-  color: var(--ink-2);
-  font-size: 13px;
 }
 
 /* ───────────── soluções e conta (só com login) ───────────── */
@@ -3735,12 +3630,6 @@
     padding: 14px;
   }
 
-  .index__item {
-    gap: 6px;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    padding-inline: 3px;
-  }
-
   .welcome__brand {
     font-size: clamp(20px, 6vw, 26px);
   }
@@ -3756,12 +3645,6 @@
   .welcome__start {
     width: 100%;
   }
-}
-
-/* O link que reabre as boas-vindas, no índice: sem a régua, o apoio logo abaixo já tem a dele. */
-.index__about {
-  border-top: 0;
-  padding-top: 0;
 }
 
 /* ───────────── medalhas ───────────── */
@@ -4045,11 +3928,6 @@
   border-top: 1px solid var(--rule-soft);
   color: var(--ink-2);
   font-size: 13px;
-}
-
-/* No índice, a medalha toma o lugar do sinal de aprovada. */
-.index__medal {
-  display: inline-flex;
 }
 
 /* ───────────── modo avançado: máquinas, pacotes e ficha técnica ───────────── */

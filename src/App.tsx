@@ -14,7 +14,8 @@ import { ProfileDialog } from './ui/Profile.tsx'
 import { PieceSheet } from './ui/PieceSheet.tsx'
 import { Tutorial } from './ui/Tutorial.tsx'
 import { WelcomeDialog } from './ui/Welcome.tsx'
-import { SheetIndex, TitleBlock } from './ui/TitleBlock.tsx'
+import { SheetIndex } from './ui/SheetIndex.tsx'
+import { TitleBlock } from './ui/TitleBlock.tsx'
 
 /** Atalhos de teclado. Não interferem quando o foco está num botão ou campo. */
 function useShortcuts() {

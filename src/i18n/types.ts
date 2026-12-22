@@ -689,23 +689,34 @@ export interface Messages {
   }
 
   index: {
-    title: string
-    /** A linha embaixo do título. */
-    lead: string
     close: string
-    lockedUntil(number: string): string
-    approved(cost: string | null): string
-    pending: string
-    know: string
-    unlock: string
-    /** Com tudo destravado: o aviso e o link que volta a seguir a ordem. */
-    allOpen: string
-    relock: string
+    tracks: string
+    project: string
     interviews: string
-    interviewsAbout: string
     advanced: string
+    advancedTab: string
     advancedAbout: string
-    /** O modo avançado ainda está trancado: o que falta pra abrir. */
-    advancedLocked: string
+    advancedLocked(total: number, left: number): string
+    challenges(total: number): string
+    progress(passed: number, total: number, stages?: boolean): string
+    current: string
+    locked: string
+    lockedUntil(title: string): string
+    approved: string
+    pending: string
+    search: string
+    scope: string
+    placeholder: string
+    cancel: string
+    examples: string
+    results(count: number): string
+    noResults: string
+    filters: { all: string; started: string; new: string; complete: string }
+    filter: string
+    previous: string
+    next: string
+    more: string
+    unlock: string
+    relock: string
   }
 }

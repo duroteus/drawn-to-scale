@@ -54,20 +54,6 @@
   gap: 20px;
 }
 
-.index__tutorial {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 10px 0;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.index__tutorial .link {
-  color: var(--ink);
-}
-
 .block > .btn {
   margin: auto 8px;
 }

@@ -12,6 +12,7 @@ import './styles/art.css'
 import './styles/app.css'
 import './styles/estimates.css'
 import './styles/tutorial.css'
+import './styles/sheets.css'
 import './styles/motion.css'
 
 followLocale()

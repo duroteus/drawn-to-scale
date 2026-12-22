@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useT } from '../i18n/index.ts'
 import { CARD_HERE } from '../online/checkout.ts'
 import { donateOpen } from '../state/ui.ts'
+import { Icon } from './Symbol.tsx'
 
 /**
  * "Apoie o projeto": um convite discreto, sem cara de cobrança. Aparece no índice de
@@ -50,6 +51,21 @@ function PixQr({ code }: { code: string }) {
       <rect x="-4" y="-4" width={qr.size + 8} height={qr.size + 8} className="support__qr-paper" />
       <path d={qr.d} className="support__qr-ink" />
     </svg>
+  )
+}
+
+/** No menu de pranchas o código Pix só é montado quando o jogador pede. */
+export function SupportOption() {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  if (!CAN_DONATE) return null
+  return (
+    <>
+      <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t.support.title}<Icon name="right" size={15} />
+      </button>
+      {open && <Support />}
+    </>
   )
 }
 
