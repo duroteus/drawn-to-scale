@@ -239,6 +239,8 @@ export interface Messages {
     /** Reprovou só pelo custo: nenhum pedido se perdeu. */
     failedCost(cost: string, max: string): string
     started: string
+    /** Acabou de assistir a um dos ensaios da lista do laudo. */
+    watched(piece: PieceRef, passed: boolean): string
     /** A folha ainda está como veio. */
     untouched: string
     /** Passou e o jogador voltou a desenhar. */
@@ -354,6 +356,17 @@ export interface Messages {
     unfinished: string
     /** Depois das perdas, quando o projeto passou mesmo assim: elas cabem no que a prancha pede. */
     tolerated: string
+    /** A mesma coisa, numa prancha com um ensaio pra cada servidor: fala só do ensaio na tela. */
+    toleratedCase: string
+    /** Em cima da lista de ensaios. `fault`: em vez de cair, a peça sobe com defeito. */
+    cases(fault: boolean): string
+    /** Depois de `cases`, quando dá pra abrir cada ensaio. */
+    pick: string
+    /** Pra quem ouve a tela: o resultado de uma linha da lista. */
+    caseResult(passed: boolean): string
+    /** A linha do ensaio que decide o carimbo e a nota. */
+    worst: string
+    watch: string
     openSheet(number: number): string
     /** Fechou a última prancha de um nível. */
     promoted(from: Tier, to: Tier): string

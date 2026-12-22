@@ -22,7 +22,7 @@ export interface Saved {
  * então sem isto quem já tinha jogado ficaria pra sempre com o desenho inicial antigo.
  * Sobe também quando uma prancha vira outro exercício, pra medalha antiga não valer na nova.
  */
-export const SAVE_REV = 3
+export const SAVE_REV = 5
 
 /** As pranchas redesenhadas, e a revisão em que cada uma mudou. */
 const REDRAWN: Record<string, number> = {
@@ -39,24 +39,31 @@ const REBALANCED: Record<string, number> = {
   'banco-tropecou': 3,
   'robo-na-porta': 3,
   'parceiro-travou': 3,
+  // Passaram a derrubar cada servidor, um por vez: a nota é a do pior ensaio.
+  embarque: 4,
+  'ultimo-dia': 4,
+  deploy: 4,
+  matricula: 5,
 }
 
 /**
  * Aprovação guardada numa prancha que depois virou outro exercício. A aprovação fica:
- * ninguém perde o que já tinha destravado. O custo e a medalha só continuam se o melhor
+ * ninguém perde o que já tinha destravado. O custo, a medalha e a nota só continuam se o melhor
  * desenho ainda aprova na prancha de hoje (`judge` roda o ensaio); senão ficam em branco
  * até o jogador aprovar de novo.
  */
 export function rejudge(
   rev: number,
   progress: Saved['progress'],
-  judge: (levelId: string, design: Design) => { passed: boolean; cost: number; success: number } | null,
+  judge: (levelId: string, design: Design) => { passed: boolean; cost: number; success: number; points: number | null } | null,
 ): Saved['progress'] {
   let out = progress
   for (const [id, p] of Object.entries(progress)) {
     if (!p?.passed || rev >= (REBALANCED[id] ?? 0)) continue
     const score = p.best ? judge(id, p.best) : null
-    out = { ...out, [id]: score?.passed ? { passed: true, bestCost: score.cost, bestSuccess: score.success, best: p.best } : { passed: true } }
+    if (!score?.passed) out = { ...out, [id]: { passed: true } }
+    else if (score.points !== null) out = { ...out, [id]: { passed: true, bestCost: score.cost, bestPoints: score.points, best: p.best } }
+    else out = { ...out, [id]: { passed: true, bestCost: score.cost, bestSuccess: score.success, best: p.best } }
   }
   return out
 }

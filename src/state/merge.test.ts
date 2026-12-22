@@ -131,6 +131,15 @@ describe('aprovação guardada numa prancha que virou outro exercício', () => {
     expect(after['banco-tropecou']).toEqual({ passed: true, bestCost: now.cost, bestSuccess: now.success, best })
   })
 
+  it('no avançado, a nota guardada é refeita com a regra de hoje', () => {
+    const best = solveById('embarque')
+    const now = scoreDesign('embarque', best)!
+    const after = rejudge(3, { embarque: { passed: true, bestCost: 1, bestPoints: 99, best }, deploy: { passed: true, bestCost: 1, bestPoints: 99, best: blank } }, scoreDesign)
+    expect(after.embarque).toEqual({ passed: true, bestCost: now.cost, bestPoints: now.points, best })
+    // O que não aprova mais continua aprovado, sem nota.
+    expect(after.deploy).toEqual({ passed: true })
+  })
+
   it('não mexe no que foi guardado depois da mudança, nem em prancha que não foi aprovada', () => {
     expect(rejudge(SAVE_REV, before, scoreDesign)).toBe(before)
     const failed = { 'banco-tropecou': { passed: false } }

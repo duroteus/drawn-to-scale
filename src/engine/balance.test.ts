@@ -171,6 +171,12 @@ describe('servidor com defeito', () => {
     expect(simulate(round, sheet(SLOW, FAULT)).events.some((e) => e.code === 'lured')).toBe(false)
   })
 
+  it('com um servidor só não tem atração: ele já recebia tudo', () => {
+    const alone = simulate(farm(['C2'], 'least'), sheet(SLOW, FAULT))
+    expect(alone.events.some((e) => e.code === 'fault')).toBe(true)
+    expect(alone.events.some((e) => e.code === 'lured')).toBe(false)
+  })
+
   it('marca os quadros do defeito à parte de fora do ar', () => {
     const design = farm(['C2', 'C2'], 'round')
     const run = simulate(design, sheet(LIGHT, FAULT))

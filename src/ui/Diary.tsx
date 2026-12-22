@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clockView, seek } from '../state/clock.ts'
-import { game, levelOf } from '../state/game.ts'
+import { game, levelOf, shownRun } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 
 /**
@@ -10,7 +10,7 @@ import { useStore } from '../state/store.ts'
  * pra não entregar o que vem depois, e a rolagem acompanha a última.
  */
 export function Diary({ follow }: { follow: boolean }) {
-  const result = useStore(game, (s) => s.result)
+  const result = useStore(game, shownRun)
   const design = useStore(game, (s) => s.resultDesign)
   const now = useStore(clockView, (v) => v.event)
   const level = useStore(game, levelOf)

@@ -265,7 +265,7 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} got the request but has no database to ask.`
     case 'overload':
       if (node.kind === 'server') {
-        return `${N} is full: ${server.slots} slots busy and the waiting line full. It started refusing requests.`
+        return `${N} is full: ${specOf(node).slots} slots busy and the waiting line full. It started refusing requests.`
       }
       return `${N} is full: more is coming in than it can answer. It started refusing.`
     case 'memory':
@@ -866,14 +866,14 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Overnight', 'Business hours'],
     hints: [
       'Start with the path of a redirect: user, server, database.',
-      "One server isn't enough, and users only know one address: a load balancer in front of several servers.",
+      "One S server isn't enough, and users only know one address: a load balancer in front of several servers.",
       "Servers don't keep anything, so it doesn't matter which one answers. The link lives in the database.",
     ],
     lesson: {
       title: 'Stateless servers',
       body: "The classic answer starts like this: a load balancer, a few identical servers and a database. Since servers don't keep anything, any of them can handle any redirect, and growing is just adding one more. Notice the ratio from the math: 10 reads for every write. The next questions dig into that.",
       vertical:
-        "You passed with a single, bigger machine. It holds here, but it has a ceiling: if traffic doubles there's no bigger size to move to, and if it goes down, the whole service goes down. In the interview, say so before they ask.",
+        "You passed with a single, bigger server. It holds here, but it has a ceiling: with twice the traffic only the L copes, and with three times not even that one does. And if the server goes down, the whole service goes down. In the interview, say so before they ask.",
     },
   },
   'encurtador-2': {
@@ -1060,11 +1060,11 @@ const levels: Record<LevelId, LevelText> = {
       'Here the score rewards fast answers: time weighs more than cost. And in the middle of the rush a server goes down, as servers do.',
     ],
     scenario:
-      'There are 3 lookups per second throughout. At 8 s a flight is rescheduled and 12 more per second come in, in bursts of 10. Check-ins run at 1.5 per second. At 14 s, a server goes down.',
+      'There are 3 lookups per second throughout. At 8 s a flight is rescheduled and 12 more per second come in, in bursts of 10. Check-ins run at 1.5 per second. At 14 s, a server goes down. It can be any of them: the design has to survive losing each one.',
     phases: ['Normal boarding', 'Flight rescheduled', 'One server down'],
     hints: [
       'A burst is 10 lookups at once, and each one holds a server core for 0.2 s (2 MB, at 10 MB per second). With 10 cores they all go through together; with 5, half of them wait for the other half.',
-      'Count the cores with one server missing: that is how the system spends most of the peak. Several smaller machines lose less when one goes down.',
+      'Count the cores without your biggest server: that is how the system spends most of the peak. Several smaller machines lose less when one goes down.',
       'The lookups are always for the same few flights. With a cache, almost none of them reach the database, which is left with the check-ins: each one holds one of its cores for 0.5 s.',
     ],
     lesson: {
@@ -1074,22 +1074,23 @@ const levels: Record<LevelId, LevelText> = {
   },
   matricula: {
     title: 'Enrollment day',
-    ask: 'Serve the enrollment rush with the machines the city already owns.',
+    ask: "Serve the enrollment rush even if the city's biggest machine goes down.",
     story: [
       'The city opens school enrollment today. Each family fills in its details on the portal, and the system builds the enrollment form as a PDF and saves the enrollment.',
       'The servers are the ones the city already bought, in different tenders: a big one and two small ones. None of them can be swapped. You can buy more, but it is public money.',
-      'Here the load balancer has more than one way to split the requests. It ships set to plain round robin: one request to each server, whatever its size. Click it to see the others.',
+      'Last year the big server went down in the middle of the morning, and enrollment stopped until the next day. This year the city wants a system that stays up if that happens again.',
     ],
-    scenario: 'When enrollment opens, traffic climbs to 13 forms and 2 enrollments per second.',
-    phases: ['Before opening', 'Enrollment open'],
+    scenario:
+      'When enrollment opens, traffic climbs to 15 forms and 2 enrollments per second. At 15 s, a server goes down. It can be any of them: the design has to survive losing each one.',
+    phases: ['Before opening', 'Enrollment open', 'One server down'],
     hints: [
-      'Building a form holds a core for 0.6 s (6 MB, at 10 MB per second). At 13 per second, that is about 8 cores busy. The three servers together have 12.',
-      'With plain round robin each server gets a third: more than 4 forms per second, which need 2.6 cores. The small one only has 2: the wait grows until the memory runs out.',
-      'Weighted round robin splits by cores: out of every 12 requests, 8 go to the big one and 2 to each small one. They all end up with the same headroom.',
+      'Building a form holds a core for 0.6 s (6 MB, at 10 MB per second). At 15 per second, that is 9 cores busy. The three city servers have 12. Without the big one, 4 are left.',
+      'The load balancer starts on plain round robin: one request to each server, whatever its size. With the three city servers, each one gets 5 forms per second, which need 3 cores. The small one only has 2: the wait grows until the memory runs out. Buying two more servers does not save the small one: when one goes down, each share still needs more than 2 cores. Click the load balancer to see the other ways to split.',
+      'Weighted round robin splits by cores: a server with twice the cores gets twice the requests. With it you can mix sizes and buy only what is missing for the day without the big one.',
     ],
     lesson: {
-      title: 'Splitting evenly is not splitting right',
-      body: "Plain round robin counts requests, not capacity: with machines of different sizes it drowns the small one while the big one sits idle. Weighted gives each machine the share it can take. Least connections looks clever, but it does not know anyone's size either: it evens out how many requests are in progress, and a small machine with the same number is under more pressure. Buying more servers also fixes it, at a price: before you pay, check that what you already have is being used well.",
+      title: 'Do the math without your biggest machine',
+      body: "Plain round robin counts requests, not capacity: with machines of different sizes it drowns the small one while the big one sits idle. Weighted gives each machine the share it can take, and that is what lets you mix sizes. Least connections looks clever, but it does not know anyone's size either: it evens out how many requests are in progress, and a small machine with the same number is under more pressure. But splitting well is not enough when most of the capacity lives in a single machine: the day it goes down, the others come up short. What you buy is the headroom for that day.",
     },
   },
   'ultimo-dia': {
@@ -1100,10 +1101,10 @@ const levels: Record<LevelId, LevelText> = {
       'People estimating want the answer right away, and that is the time the score measures. But the estimates arrive mixed in with the returns, and in the middle of the rush a server goes down.',
       'The load balancer starts on plain round robin. It splits the requests into equal shares, but one request is not the same as another.',
     ],
-    scenario: 'Traffic climbs to 8 estimates and 1.5 returns per second. At 12 s, a server goes down.',
+    scenario: 'Traffic climbs to 8 estimates and 1.5 returns per second. At 12 s, a server goes down. It can be any of them: the design has to survive losing each one.',
     phases: ['Morning', 'Last hour', 'One server down'],
     hints: [
-      'Each return holds a core for 2.2 s: 0.2 s to receive it and 2 s to check it (2 MB, at 1 MB per second). At 1.5 per second, that is about 3.3 cores busy all the time. Do the math with one server down.',
+      'Each return holds a core for 2.2 s: 0.2 s to receive it and 2 s to check it (2 MB, at 1 MB per second). At 1.5 per second, that is about 3.3 cores busy all the time. Do the math without your biggest server.',
       'With round robin, one server can get two returns in a row while its neighbor only gets estimates. On a 2-core machine, an estimate that lands there waits for a return to finish.',
       'Least connections sends each request to the server with the fewest requests in progress: a server stuck on returns stops getting more. With it, several small machines work like one big one.',
     ],
@@ -1120,7 +1121,7 @@ const levels: Record<LevelId, LevelText> = {
       'Every Friday afternoon the team ships a new release, one server at a time. Today the release is broken: the server that gets it stays up but returns an error right away, until someone notices and rolls it back.',
       'The load balancer came set to least connections, which is what worked best with light and heavy requests. Run the test and watch what it does with the broken server.',
     ],
-    scenario: 'Traffic climbs to 3 searches and 3 checkouts per second. At 10 s, one server gets the broken release and spends 8 s answering with errors.',
+    scenario: 'Traffic climbs to 3 searches and 3 checkouts per second. At 10 s, one server gets the broken release and spends 8 s answering with errors. It can be any of them: the design has to survive the fault in each one.',
     phases: ['Friday afternoon', 'Traffic rising', 'Broken release', 'Release fixed'],
     hints: [
       'The broken server answers right away, so it almost never has a request in progress. To least connections, that is the freest server: it sends far more than its share there.',
@@ -1396,6 +1397,7 @@ export const en: Messages = {
     failed: REJECTED,
     failedCost: (cost, max) => `Rejected. The site held up, but the design costs ${cost} and the budget is ${max}.`,
     started: 'The test has started.',
+    watched: (piece, passed) => `With trouble on ${the(piece)}, the design ${passed ? 'held up' : 'did not hold up'}.`,
     untouched: 'Build the system and test it under load.',
     passedKeepGoing: 'Approved. You can keep tweaking it to spend less.',
     ready: 'When the drawing is ready, run the test.',
@@ -1490,6 +1492,12 @@ export const en: Messages = {
     lost: (lost, total) => `${lost} of ${total} requests ${lost === 1 ? 'was' : 'were'} lost.`,
     unfinished: 'Every request was accepted, but not everything got done.',
     tolerated: 'That is within what the sheet allows: the design passed.',
+    toleratedCase: 'That is within what the sheet allows: the design held up in this test.',
+    cases: (fault) => (fault ? 'The fault hits one server at a time, and the worst case counts.' : 'The test takes down one server at a time, and the worst case counts.'),
+    pick: 'Pick one to watch.',
+    caseResult: (passed) => (passed ? 'held up' : 'did not hold up'),
+    worst: 'worst',
+    watch: 'Watch this test',
     openSheet: (number) => `Open sheet ${number}`,
     nextStage: (number) => `Go to step ${number}`,
     caseDone: 'Interview complete. This design answers the questions that usually come with this case.',

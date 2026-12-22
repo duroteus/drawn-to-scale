@@ -856,7 +856,7 @@ export const ADVANCED: AdvancedLevel[] = [
         { kind: 'write', rate: [[0, 1.5]] },
       ],
     },
-    events: [{ at: 14, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+    events: [{ at: 14, type: 'crash', target: { kind: 'server', pick: 'each' } }],
     phases: [
       { from: 0, to: 8, tone: 'calm' },
       { from: 8, to: 14, tone: 'peak' },
@@ -878,10 +878,14 @@ export const ADVANCED: AdvancedLevel[] = [
   },
   {
     // Dia de matrícula: as máquinas são as que a prefeitura já tem, uma grande e duas
-    // pequenas, e não dá pra trocar. O rodízio simples manda um terço pra cada uma: as
-    // pequenas afogam e a grande sobra. O ponderado divide pelos núcleos. O menos conexões
-    // não sabe o tamanho de ninguém, e sozinho também não dá conta. Comprar mais um
-    // servidor salva qualquer um dos dois, só que custa.
+    // pequenas, e não dá pra trocar. A grande tem 8 dos 12 núcleos, e a matrícula aberta
+    // ocupa uns 9. Com ela de pé, basta dividir pela capacidade, que é o que o ponderado
+    // faz. Sem ela sobram 4, em qualquer algoritmo: a compra é pro dia da queda. E só
+    // comprar também não resolve: no rodízio, com cinco servidores e um fora, a parte de
+    // cada um passa dos 2 núcleos das pequenas, seja qual for a compra. É por isso que são
+    // 15 fichas por segundo: com 13 essa parte ainda cabia, e duas C2 a mais no rodízio
+    // aprovavam a 2 pontos da melhor nota. Antes disso nada caía, e trocar o algoritmo (ou
+    // ligar só a grande) passava de primeira.
     kind: 'advanced',
     id: 'matricula',
     number: 3,
@@ -890,17 +894,18 @@ export const ADVANCED: AdvancedLevel[] = [
     drain: 8,
     traffic: {
       [USERS]: [
-        { kind: 'static', rate: [[0, 5.2], [6, 5.2], [9, 13], [24, 13]] },
+        { kind: 'static', rate: [[0, 6], [6, 6], [9, 15], [24, 15]] },
         { kind: 'write', rate: [[0, 0.8], [6, 0.8], [9, 2], [24, 2]] },
       ],
     },
-    events: [],
+    events: [{ at: 15, type: 'crash', target: { kind: 'server', pick: 'each' } }],
     phases: [
       { from: 0, to: 6, tone: 'calm' },
-      { from: 6, to: 24, tone: 'peak' },
+      { from: 6, to: 15, tone: 'peak' },
+      { from: 15, to: 24, tone: 'chaos' },
     ],
     requirements: [
-      { type: 'success', min: 0.99 },
+      { type: 'success', min: 0.95 },
       { type: 'p95', max: 2500 },
       { type: 'budget', max: 1500 },
     ],
@@ -918,7 +923,9 @@ export const ADVANCED: AdvancedLevel[] = [
     // enquanto o vizinho está livre, e a simulação que cai ali espera. O menos conexões
     // desvia. Um servidor cai no meio: sem isso, uma máquina grande sozinha ganhava de
     // qualquer balanceador. Com a queda, a folga em máquinas pequenas sai mais barata, e é
-    // o menos conexões que faz as pequenas funcionarem.
+    // o menos conexões que faz as pequenas funcionarem. Pode ser qualquer servidor: quando
+    // caía sempre o mesmo, uma máquina fraca só pra cair, com duas grandes do lado no
+    // rodízio, tirava nota maior que a solução que a prancha ensina.
     kind: 'advanced',
     id: 'ultimo-dia',
     number: 4,
@@ -931,7 +938,7 @@ export const ADVANCED: AdvancedLevel[] = [
         { kind: 'job', rate: [[0, 0.75], [6, 0.75], [10, 1.5], [24, 1.5]] },
       ],
     },
-    events: [{ at: 12, type: 'crash', target: { kind: 'server', pick: 'busiest' } }],
+    events: [{ at: 12, type: 'crash', target: { kind: 'server', pick: 'each' } }],
     phases: [
       { from: 0, to: 6, tone: 'calm' },
       { from: 6, to: 12, tone: 'peak' },
@@ -968,7 +975,7 @@ export const ADVANCED: AdvancedLevel[] = [
         { kind: 'job', rate: [[0, 1.5], [6, 1.5], [10, 3], [24, 3]] },
       ],
     },
-    events: [{ at: 10, type: 'fault', target: { kind: 'server', pick: 'busiest' }, recoverAfter: 8 }],
+    events: [{ at: 10, type: 'fault', target: { kind: 'server', pick: 'each' }, recoverAfter: 8 }],
     phases: [
       { from: 0, to: 6, tone: 'calm' },
       { from: 6, to: 10, tone: 'peak' },

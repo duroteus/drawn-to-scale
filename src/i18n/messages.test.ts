@@ -610,6 +610,10 @@ describe('português', () => {
       'O Servidor A atende 6 pedidos de cada vez e deixa mais 6 na espera. O que chega com tudo isso ocupado é recusado na hora.',
     )
     expect(pt.explain(cause('overload', 2, 9), alone, scope('here'))).toContain('O Banco atende 3 operações de cada vez')
+    // O diário fala da mesma máquina: já disse "3 vagas" de um servidor maior, que tem 6.
+    const full = { t: 0, tone: 'bad', code: 'fail', reason: 'overload', node: 1 } as const
+    expect(pt.event(full, alone, { phases: [], requests: pt.requests })).toContain('6 vagas ocupadas')
+    expect(en.event(full, alone, { phases: [], requests: en.requests })).toContain('6 slots busy')
     expect(pt.explain(cause('down', 2, 5), alone, scope('here'))).toContain('levam 1 segundo pra perceber a queda')
     expect(pt.explain(cause('timeout', 1, 4), alone, scope('here'))).toContain('espera 6 segundos pela resposta')
     expect(pt.explain(cause('db-down', 1, 2), alone, scope('here'))).toBe(

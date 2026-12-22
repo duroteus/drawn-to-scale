@@ -449,6 +449,77 @@
   text-decoration-color: currentColor;
 }
 
+/* Um ensaio pra cada servidor que pode cair. A linha marcada é a que está na tela. */
+.cases {
+  margin: 8px 0 12px;
+}
+
+.cases ul {
+  margin-top: 8px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.cases li {
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.cases__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+button.cases__row {
+  cursor: pointer;
+}
+
+button.cases__row:hover {
+  background: rgb(var(--shade) / 0.05);
+}
+
+.cases__row[aria-pressed='true'] {
+  background: rgb(var(--shade) / 0.09);
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+
+.cases__row strong {
+  margin-right: auto;
+  font-weight: 680;
+  white-space: nowrap;
+}
+
+.cases__row em {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-style: normal;
+}
+
+.cases__row .icon {
+  flex: none;
+}
+
+.cases__value {
+  min-width: 46px;
+  font-size: 13px;
+  text-align: right;
+}
+
+.cases .is-pass .icon {
+  color: var(--stamp-ok);
+}
+
+.cases .is-fail .icon,
+.cases__value.is-bad {
+  color: var(--pencil);
+}
+
 /* ───────────── dica flutuante ───────────── */
 
 /* O cartão da dica: fica direto na página, em posição fixa, calculada pelo componente. É texto

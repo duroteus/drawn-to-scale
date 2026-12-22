@@ -5,7 +5,7 @@ import { rateAt } from '../engine/simulate.ts'
 import type { Level, ReqKind, Verdict } from '../engine/types.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clock, clockView, onTick, seek, skipToEnd, stepEvent, togglePlay } from '../state/clock.ts'
-import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runSheet, setSpeed } from '../state/game.ts'
+import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runSheet, setSpeed, shownRun } from '../state/game.ts'
 import { tutorial } from '../state/tutorial.ts'
 import { useStore } from '../state/store.ts'
 import { Parts } from './Parts.tsx'
@@ -43,7 +43,7 @@ function loadAreas(level: Level): { kinds: ReqKind[]; areas: { kind: ReqKind; d:
 function Timeline() {
   const level = useStore(game, levelOf)
   const playing = useStore(game, (s) => s.mode === 'play')
-  const result = useStore(game, (s) => (s.mode === 'play' ? s.result : null))
+  const result = useStore(game, (s) => (s.mode === 'play' ? shownRun(s) : null))
   const needle = useRef<HTMLDivElement>(null)
   const { areas } = useMemo(() => loadAreas(level), [level])
   const t = useT()
@@ -195,6 +195,8 @@ function Voice() {
   const playing = useStore(game, (s) => s.mode === 'play')
   const note = useStore(game, (s) => s.note)
   const result = useStore(game, (s) => s.result)
+  const run = useStore(game, shownRun)
+  const watching = useStore(game, (s) => (s.watching === null ? null : (s.result?.cases?.all[s.watching] ?? null)))
   const tested = useStore(game, (s) => s.resultDesign)
   const current = useStore(game, resultIsCurrent)
   const revealed = useStore(game, (s) => s.revealed)
@@ -213,12 +215,16 @@ function Voice() {
 
   let text: string
   let tone = 'info'
-  if (playing && result && revealed && atEnd) {
+  if (playing && watching && tested && atEnd) {
+    // Assistindo a um dos ensaios da lista: fala só dele, sem repetir o carimbo.
+    text = t.voice.watched(tested.nodes[watching.node], watching.verdict.passed)
+    tone = watching.verdict.passed ? 'good' : 'bad'
+  } else if (playing && result && revealed && atEnd) {
     // Parado no fim: em vez do último evento, o desfecho.
     text = result.verdict.passed ? t.voice.passed : failedVoice(result.verdict)
     tone = result.verdict.passed ? 'good' : 'bad'
-  } else if (playing && result && tested) {
-    const ev = result.events[event]
+  } else if (playing && run && tested) {
+    const ev = run.events[event]
     text = ev ? t.event(ev, tested, wordsOf(t, level)) : t.voice.started
     tone = ev?.tone ?? 'info'
   } else if (note) {

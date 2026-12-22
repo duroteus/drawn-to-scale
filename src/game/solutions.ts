@@ -188,12 +188,13 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     }
   },
   matricula: (d) => {
-    // As três máquinas da prefeitura atrás do balanceador, em rodízio ponderado: de cada
-    // 12 pedidos, 8 vão pra grande e 2 pra cada pequena. O banco de 2 núcleos é folga:
-    // dá pra fazer melhor.
+    // As três máquinas da prefeitura atrás do balanceador, em rodízio ponderado, e mais duas
+    // compradas pro dia em que a grande cair: sem ela, ficam 10 núcleos pra uns 9 ocupados.
+    // O banco de 2 núcleos é folga, e a compra pode ser menor: dá pra fazer melhor.
     const lb = d.add('lb', 260, 300)
     const db = d.add('db', 920, 300)
     d.machine(db, 'C2').balance(lb, 'weighted').wire(USERS, lb)
+    d.machine(d.add('server', 700, 60), 'C4').machine(d.add('server', 700, 480), 'C2')
     for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
   },
   'ultimo-dia': (d) => {

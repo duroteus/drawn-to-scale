@@ -1,6 +1,6 @@
 import { specOf } from './pieces.ts'
 import { simulate } from './simulate.ts'
-import type { Cause, Check, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, Verdict } from './types.ts'
+import type { Cause, Check, CrashCase, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, Verdict } from './types.ts'
 
 export function costOf(design: Design, level?: Pick<Level, 'packets'>): number {
   let total = 0
@@ -142,8 +142,46 @@ export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
   }
 }
 
-/** Roda o ensaio e já devolve o laudo junto. */
+/** O tempo de resposta medido. Sem nenhum pedido atendido não há tempo: é o pior de todos. */
+function slowness(verdict: Verdict): number {
+  const value = verdict.checks.find((c) => c.req.type === 'p95')?.value ?? 0
+  return Number.isNaN(value) ? Infinity : value
+}
+
+/**
+ * Qual de dois ensaios do mesmo desenho foi pior: o que descumpriu mais requisitos. Entre
+ * dois que passaram, o mais lento, que é o de nota menor (o custo é o mesmo). Entre dois
+ * reprovados, o que perdeu mais pedidos.
+ */
+function isWorse(a: Verdict, b: Verdict): boolean {
+  const broken = (v: Verdict) => v.checks.filter((c) => !c.pass).length
+  if (broken(a) !== broken(b)) return broken(a) > broken(b)
+  const [slow, lost] = [slowness(a) - slowness(b), b.ok - a.ok]
+  // Infinito menos infinito não é número: os dois sem resposta nenhuma empatam no tempo.
+  return (a.passed ? slow || lost : lost || slow) > 0
+}
+
+/**
+ * Roda o ensaio e já devolve o laudo junto. Se a prancha diz que qualquer peça de um tipo
+ * pode cair, roda uma vez pra cada uma e devolve o pior: o projeto passa se aguentar todas.
+ */
 export function runTest(design: Design, level: Level): SimResult {
-  const run = simulate(design, level)
-  return { ...run, verdict: evaluate(run, design, level) }
+  const kind = level.events.flatMap((e) => ('pick' in e.target && e.target.pick === 'each' ? [e.target.kind] : []))[0]
+  const all: CrashCase[] = []
+  design.nodes.forEach((piece, node) => {
+    if (piece.kind !== kind) return
+    const events = level.events.map((e) => ('pick' in e.target && e.target.pick === 'each' ? { ...e, target: { id: piece.id } } : e))
+    const run = simulate(design, { ...level, events })
+    all.push({ node, run, verdict: evaluate(run, design, level) })
+  })
+  if (!all.length) {
+    const run = simulate(design, level)
+    return { ...run, verdict: evaluate(run, design, level) }
+  }
+  // No empate fica o primeiro: o mesmo desenho mostra sempre o mesmo ensaio.
+  let worst = 0
+  all.forEach((c, i) => {
+    if (isWorse(c.verdict, all[worst].verdict)) worst = i
+  })
+  return { ...all[worst].run, verdict: all[worst].verdict, cases: { all, worst } }
 }

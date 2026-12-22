@@ -5,7 +5,7 @@ import type { Level, PieceKind, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { PIECE_STATES } from '../i18n/shared.ts'
 import type { PieceStateId } from '../i18n/types.ts'
-import { designOf, game, levelOf, removeSelected, resize } from '../state/game.ts'
+import { designOf, game, levelOf, removeSelected, resize, shownRun } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Icon } from './Symbol.tsx'
 import { Model } from './art.tsx'
@@ -131,7 +131,7 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
 export function PieceDetail({ id }: { id: string }) {
   const design = useStore(game, designOf)
   const editing = useStore(game, (s) => s.mode === 'edit')
-  const result = useStore(game, (s) => (s.mode === 'play' && s.revealed ? s.result : null))
+  const result = useStore(game, (s) => (s.mode === 'play' && s.revealed ? shownRun(s) : null))
   const resizable = useStore(game, (s) => levelOf(s).resize === true)
   const packets = useStore(game, (s) => levelOf(s).packets)
   const t = useT()

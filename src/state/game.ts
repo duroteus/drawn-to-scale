@@ -2,7 +2,7 @@ import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece
 import { runTest } from '../engine/evaluate.ts'
 import { canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
-import type { Balance, Design, MachineId, PieceKind, Requirement, SimResult, Size } from '../engine/types.ts'
+import type { Balance, Design, MachineId, PieceKind, Requirement, SimResult, SimRun, Size, Verdict } from '../engine/types.ts'
 import { homeOf, presetOf, rearrange, type Layout } from '../game/layout.ts'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
@@ -70,6 +70,11 @@ export interface GameState {
   /** Último ensaio da prancha atual, e o desenho exato que foi ensaiado. */
   result: SimResult | null
   resultDesign: Design | null
+  /**
+   * Quando a prancha roda um ensaio pra cada peça que pode cair: qual deles o jogador abriu
+   * no laudo. `null` é o oficial, o pior deles, que é o que `result` guarda.
+   */
+  watching: number | null
   /** O laudo desse ensaio já saiu: a reprodução chegou ao fim, ou o jogador saiu dela. */
   revealed: boolean
   note: Note | null
@@ -179,6 +184,7 @@ function fromSaved(raw: unknown): GameState {
     selection: null,
     result: null,
     resultDesign: null,
+    watching: null,
     revealed: false,
     note: null,
     past: [],
@@ -303,6 +309,16 @@ export function resultIsCurrent(s: GameState): boolean {
   if (!s.result || !s.resultDesign) return false
   const design = designOf(s)
   return design === s.resultDesign || signature(design) === signature(s.resultDesign)
+}
+
+/** O ensaio que está na tela: o oficial, ou o que o jogador abriu na lista do laudo. */
+export function shownRun(s: GameState): SimRun | null {
+  return (s.watching !== null && s.result?.cases?.all[s.watching]?.run) || s.result
+}
+
+/** O laudo do ensaio que está na tela. O que vale pra aprovar e pra nota é sempre `result.verdict`. */
+export function shownVerdict(s: GameState): Verdict | null {
+  return (s.watching !== null && s.result?.cases?.all[s.watching]?.verdict) || (s.result?.verdict ?? null)
 }
 
 // ───────────── avisos ─────────────
@@ -608,7 +624,16 @@ export function runSheet(): void {
   const result = runTest(design, levelOf(s))
   // O relógio começa antes: quem redesenha por causa do novo estado já lê a duração certa.
   startClock(result)
-  game.set({ ...s, mode: 'play', result, resultDesign: design, revealed: false, selection: null, note: null, peek: null })
+  game.set({ ...s, mode: 'play', result, resultDesign: design, watching: null, revealed: false, selection: null, note: null, peek: null })
+}
+
+/** Com o laudo na mão, assiste ao ensaio em que caiu outra peça. O carimbo e a nota não mudam. */
+export function watchCase(index: number): void {
+  const s = game.get()
+  const chosen = s.result?.cases?.all[index]
+  if (!chosen || s.mode !== 'play' || !s.revealed) return
+  startClock(chosen.run)
+  game.set({ ...s, watching: index })
 }
 
 /** O laudo sai: registra a revisão e, se passou, libera a próxima prancha. */
@@ -660,7 +685,7 @@ export function reveal(): void {
 export function backToDrawing(): void {
   reveal()
   stopClock()
-  game.set((s) => (s.mode === 'edit' ? s : { ...s, mode: 'edit', selection: null }))
+  game.set((s) => (s.mode === 'edit' ? s : { ...s, mode: 'edit', selection: null, watching: null }))
 }
 
 // ───────────── navegação ─────────────
@@ -679,6 +704,7 @@ export function openSheet(levelId: string): void {
     selection: null,
     result: null,
     resultDesign: null,
+    watching: null,
     revealed: false,
     note: null,
     past: [],
@@ -703,8 +729,9 @@ export function leavePractice(): void {
   const s = arranged(original.state)
   setClockSpeed(s.speed)
   game.set(s)
-  if (s.mode === 'play' && s.result) {
-    startClock(s.result)
+  const run = shownRun(s)
+  if (s.mode === 'play' && run) {
+    startClock(run)
     seek(original.time, !original.playing)
   }
 }
@@ -767,6 +794,7 @@ export function relock(): void {
     selection: null,
     result: null,
     resultDesign: null,
+    watching: null,
     revealed: false,
     note: null,
     past: [],

@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { SHEET } from '../engine/design.ts'
 import type { Cause, Design, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
-import { designOf, game, resultIsCurrent } from '../state/game.ts'
+import { designOf, game, resultIsCurrent, shownVerdict } from '../state/game.ts'
 import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { CauseTip } from './CauseTip.tsx'
@@ -90,15 +90,15 @@ function place(node: PieceNode, causes: Cause[]): Mark {
 export function Markup() {
   const visible = useStore(game, (s) => resultIsCurrent(s))
   const waiting = useStore(game, (s) => s.mode === 'play' && !s.revealed)
-  const result = useStore(game, (s) => s.result)
+  const verdict = useStore(game, shownVerdict)
   const tested = useStore(game, (s) => s.resultDesign)
   const design = useStore(game, designOf)
 
   // Durante a reprodução, o revisor só anota quando o ensaio termina.
-  if (!visible || !result || !tested || waiting) return null
+  if (!visible || !verdict || !tested || waiting) return null
 
   const found: { node: PieceNode; causes: Cause[] }[] = []
-  for (const cause of result.verdict.causes) {
+  for (const cause of verdict.causes) {
     const id = tested.nodes[cause.node]?.id
     const node = design.nodes.find((n) => n.id === id)
     if (!node) continue
@@ -111,7 +111,7 @@ export function Markup() {
   }
   if (!found.length) return null
 
-  return <Marks marks={found.map((m) => place(m.node, m.causes))} tested={tested} passed={result.verdict.passed} />
+  return <Marks marks={found.map((m) => place(m.node, m.causes))} tested={tested} passed={verdict.passed} />
 }
 
 /** A área de cada anotação na tela: o círculo e os recados dela juntos, num retângulo só. */

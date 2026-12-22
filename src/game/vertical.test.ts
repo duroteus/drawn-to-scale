@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { pt } from '../i18n/pt.ts'
 import { en } from '../i18n/en.ts'
+import { runTest } from '../engine/evaluate.ts'
 import { scoreDesign } from './score.ts'
 import { SHEETS } from './levels.ts'
 import { Draft } from './solutions.ts'
@@ -37,4 +38,24 @@ describe('a frase de escala vertical nas lições', () => {
       expect(passes.length, 'nenhum tamanho passou sem balanceador').toBeGreaterThan(0)
     })
   }
+
+  it('encurtador-1: com o dobro do movimento só o servidor G dá conta, e com o triplo nem ele, como a frase diz', () => {
+    const level = SHEETS.find((l) => l.id === 'encurtador-1')!
+    /** Quanto é atendido com o movimento multiplicado e o banco folgado, pra só o servidor contar. */
+    const served = (times: number, size: Size) => {
+      const traffic = Object.fromEntries(
+        Object.entries(level.traffic).map(([from, streams]) => [
+          from,
+          streams.map((s) => ({ ...s, rate: s.rate.map(([at, rate]): [number, number] => [at, rate * times]) })),
+        ]),
+      )
+      const design = single(level.id, size)
+      const { verdict } = runTest({ ...design, nodes: design.nodes.map((n) => (n.kind === 'db' ? { ...n, size: 4 as Size } : n)) }, { ...level, traffic })
+      return verdict.ok / verdict.total
+    }
+    expect(served(1, 2)).toBeGreaterThan(0.99)
+    expect(served(2, 2)).toBeLessThan(0.99)
+    expect(served(2, 4)).toBeGreaterThan(0.99)
+    expect(served(3, 4)).toBeLessThan(0.99)
+  })
 })

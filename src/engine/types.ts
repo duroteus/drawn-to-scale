@@ -116,7 +116,12 @@ export interface Stream {
   bot?: boolean
 }
 
-export type CrashTarget = { id: string } | { kind: PieceKind; pick: 'busiest' | 'first' }
+/**
+ * Quem o acontecimento atinge. `each`: qualquer uma das peças daquele tipo. O ensaio roda
+ * uma vez pra cada uma, e o projeto só passa se aguentar todas (ver `runTest`). Sem isso,
+ * dá pra saber de antemão quem cai e deixar uma máquina fraca só pra cair.
+ */
+export type CrashTarget = { id: string } | { kind: PieceKind; pick: 'busiest' | 'first' | 'each' }
 
 export interface ScenarioEvent {
   /** Segundo em que acontece. */
@@ -359,6 +364,19 @@ export interface Verdict {
   cost: number
 }
 
+/** Um dos ensaios de uma prancha em que qualquer uma das peças pode cair. */
+export interface CrashCase {
+  /** A peça atingida: posição dela no desenho. */
+  node: number
+  run: SimRun
+  verdict: Verdict
+}
+
 export interface SimResult extends SimRun {
   verdict: Verdict
+  /**
+   * Só nas pranchas com alvo `each`: todos os ensaios, na ordem do desenho. O resultado
+   * em si (o que passa na tela, o laudo e a nota) é o do pior deles, na posição `worst`.
+   */
+  cases?: { all: CrashCase[]; worst: number }
 }

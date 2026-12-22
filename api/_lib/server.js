@@ -1439,7 +1439,7 @@ var ADVANCED = [
 			type: "crash",
 			target: {
 				kind: "server",
-				pick: "busiest"
+				pick: "each"
 			}
 		}],
 		phases: [
@@ -1506,10 +1506,10 @@ var ADVANCED = [
 		traffic: { [USERS$1]: [{
 			kind: "static",
 			rate: [
-				[0, 5.2],
-				[6, 5.2],
-				[9, 13],
-				[24, 13]
+				[0, 6],
+				[6, 6],
+				[9, 15],
+				[24, 15]
 			]
 		}, {
 			kind: "write",
@@ -1520,20 +1520,35 @@ var ADVANCED = [
 				[24, 2]
 			]
 		}] },
-		events: [],
-		phases: [{
-			from: 0,
-			to: 6,
-			tone: "calm"
-		}, {
-			from: 6,
-			to: 24,
-			tone: "peak"
+		events: [{
+			at: 15,
+			type: "crash",
+			target: {
+				kind: "server",
+				pick: "each"
+			}
 		}],
+		phases: [
+			{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			},
+			{
+				from: 6,
+				to: 15,
+				tone: "peak"
+			},
+			{
+				from: 15,
+				to: 24,
+				tone: "chaos"
+			}
+		],
 		requirements: [
 			{
 				type: "success",
-				min: .99
+				min: .95
 			},
 			{
 				type: "p95",
@@ -1599,7 +1614,7 @@ var ADVANCED = [
 			type: "crash",
 			target: {
 				kind: "server",
-				pick: "busiest"
+				pick: "each"
 			}
 		}],
 		phases: [
@@ -1684,7 +1699,7 @@ var ADVANCED = [
 			type: "fault",
 			target: {
 				kind: "server",
-				pick: "busiest"
+				pick: "each"
 			},
 			recoverAfter: 8
 		}],
@@ -3102,7 +3117,7 @@ function simulate(design, level) {
 		node.active.add(ctx);
 		const o = choose(node, alive);
 		o.open++;
-		if (o.to.faulty && packets && balanceOf(node.node) === "least" && ++node.lured === 5) emit("warn", {
+		if (o.to.faulty && alive.length > 1 && packets && balanceOf(node.node) === "least" && ++node.lured === 5) emit("warn", {
 			code: "lured",
 			node: node.i,
 			to: o.to.i
@@ -3644,12 +3659,63 @@ function evaluate(run, design, level) {
 		cost
 	};
 }
-/** Roda o ensaio e já devolve o laudo junto. */
+/** O tempo de resposta medido. Sem nenhum pedido atendido não há tempo: é o pior de todos. */
+function slowness(verdict) {
+	const value = verdict.checks.find((c) => c.req.type === "p95")?.value ?? 0;
+	return Number.isNaN(value) ? 1e400 : value;
+}
+/**
+* Qual de dois ensaios do mesmo desenho foi pior: o que descumpriu mais requisitos. Entre
+* dois que passaram, o mais lento, que é o de nota menor (o custo é o mesmo). Entre dois
+* reprovados, o que perdeu mais pedidos.
+*/
+function isWorse(a, b) {
+	const broken = (v) => v.checks.filter((c) => !c.pass).length;
+	if (broken(a) !== broken(b)) return broken(a) > broken(b);
+	const [slow, lost] = [slowness(a) - slowness(b), b.ok - a.ok];
+	return (a.passed ? slow || lost : lost || slow) > 0;
+}
+/**
+* Roda o ensaio e já devolve o laudo junto. Se a prancha diz que qualquer peça de um tipo
+* pode cair, roda uma vez pra cada uma e devolve o pior: o projeto passa se aguentar todas.
+*/
 function runTest(design, level) {
-	const run = simulate(design, level);
+	const kind = level.events.flatMap((e) => "pick" in e.target && e.target.pick === "each" ? [e.target.kind] : [])[0];
+	const all = [];
+	design.nodes.forEach((piece, node) => {
+		if (piece.kind !== kind) return;
+		const events = level.events.map((e) => "pick" in e.target && e.target.pick === "each" ? {
+			...e,
+			target: { id: piece.id }
+		} : e);
+		const run = simulate(design, {
+			...level,
+			events
+		});
+		all.push({
+			node,
+			run,
+			verdict: evaluate(run, design, level)
+		});
+	});
+	if (!all.length) {
+		const run = simulate(design, level);
+		return {
+			...run,
+			verdict: evaluate(run, design, level)
+		};
+	}
+	let worst = 0;
+	all.forEach((c, i) => {
+		if (isWorse(c.verdict, all[worst].verdict)) worst = i;
+	});
 	return {
-		...run,
-		verdict: evaluate(run, design, level)
+		...all[worst].run,
+		verdict: all[worst].verdict,
+		cases: {
+			all,
+			worst
+		}
 	};
 }
 // src/game/medals.ts
@@ -4109,6 +4175,7 @@ var SOLUTIONS = {
 		const lb = d.add("lb", 260, 300);
 		const db = d.add("db", 920, 300);
 		d.machine(db, "C2").balance(lb, "weighted").wire(USERS, lb);
+		d.machine(d.add("server", 700, 60), "C4").machine(d.add("server", 700, 480), "C2");
 		for (const s of d.ids("server")) d.wire(lb, s).wire(s, db);
 	},
 	"ultimo-dia": (d) => {

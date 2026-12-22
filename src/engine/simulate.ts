@@ -796,7 +796,8 @@ export function simulate(design: Design, level: Level): SimRun {
     const o = choose(node, alive)
     o.open++
     // Quem erra na hora fica com poucos pedidos em andamento, e o menos conexões lê isso como folga.
-    if (o.to.faulty && packets && balanceOf(node.node) === 'least' && ++node.lured === 5) {
+    // Sozinho atrás do balanceador ele recebe tudo de qualquer jeito: não tem vizinho pra comparar.
+    if (o.to.faulty && alive.length > 1 && packets && balanceOf(node.node) === 'least' && ++node.lured === 5) {
       emit('warn', { code: 'lured', node: node.i, to: o.to.i })
     }
     call(node, o, 'req', ctx.req, (r) => {
@@ -1017,6 +1018,7 @@ export function simulate(design: Design, level: Level): SimRun {
     const c = rts.filter((r) => r.kind === target.kind && r.up)
     if (!c.length) return undefined
     if (target.pick === 'first') return c[0]
+    // `each` chega aqui já trocado por uma peça (ver `runTest`). Sem a troca, vale a mais ocupada.
     return c.reduce((a, b) => (b.stats.received > a.stats.received ? b : a))
   }
 

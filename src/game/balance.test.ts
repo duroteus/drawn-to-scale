@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { setMachine } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
-import { balanceOf } from '../engine/pieces.ts'
+import { BALANCES, balanceOf } from '../engine/pieces.ts'
 import type { Balance, MachineId } from '../engine/types.ts'
 import { ADVANCED } from './levels.ts'
 import type { AdvancedLevel } from './levels.ts'
@@ -19,6 +19,8 @@ const sheet = (id: string): AdvancedLevel => ADVANCED.find((l) => l.id === id)!
 
 interface Outcome {
   passed: boolean
+  /** Onde qualquer servidor pode cair: se aguentou a queda de cada um, na ordem do desenho. */
+  survives: boolean[]
   failed: string[]
   cost: number
   points: number
@@ -31,6 +33,7 @@ function outcome(level: AdvancedLevel, d: Draft): Outcome & { events: string[] }
   const points = pointsOf(level, run.verdict)
   return {
     passed: run.verdict.passed,
+    survives: run.cases?.all.map((c) => c.verdict.passed) ?? [],
     failed: run.verdict.checks.filter((c) => !c.pass).map((c) => c.req.type),
     cost: run.verdict.cost,
     points: points?.total ?? 0,
@@ -56,22 +59,24 @@ function farm(level: AdvancedLevel, balance: Balance, n: number, server: Machine
   return outcome(level, d)
 }
 
-describe('dia de matrícula: máquinas de tamanhos diferentes', () => {
+describe('dia de matrícula: máquinas de tamanhos diferentes, e a maior pode cair', () => {
   const level = sheet('matricula')
 
-  /** As três máquinas da prefeitura atrás do balanceador, com servidores a mais se pedido. */
-  function city(balance: Balance, extra: MachineId[] = [], database: MachineId = 'C2') {
+  /** As máquinas da prefeitura (`use`, na ordem da folha) atrás do balanceador, mais as compradas. */
+  function city(balance: Balance, extra: MachineId[] = [], { database = 'C2', use = [0, 1, 2] }: { database?: MachineId; use?: number[] } = {}) {
     const d = new Draft(level)
     const lb = d.add('lb', 260, 300)
     const db = d.add('db', 920, 300)
     if (database !== 'G1') d.machine(db, database)
     if (balance !== 'round') d.balance(lb, balance)
     d.wire('client-1', lb)
+    const servers = d.ids('server').filter((_, i) => use.includes(i))
     extra.forEach((machine, i) => {
       const s = d.add('server', 700, 60 + i * 180)
       if (machine !== 'G1') d.machine(s, machine)
+      servers.push(s)
     })
-    for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
+    for (const s of servers) d.wire(lb, s).wire(s, db)
     return outcome(level, d)
   }
 
@@ -95,28 +100,44 @@ describe('dia de matrícula: máquinas de tamanhos diferentes', () => {
     expect(simple.failed).toEqual(expect.arrayContaining(['success', 'p95']))
   })
 
-  it('o ponderado resolve sem comprar nada', () => {
-    const weighted = city('weighted')
-    expect(weighted.passed).toBe(true)
-    expect(weighted.success).toBe(1)
+  it('sem comprar nada, nenhum algoritmo aguenta a queda da grande', () => {
+    for (const balance of BALANCES) expect(city(balance).passed, balance).toBe(false)
+    // No ponderado é só ela: as pequenas podem cair.
+    expect(city('weighted').survives).toEqual([false, true, true])
   })
 
-  it('o menos conexões não sabe o tamanho das máquinas: sozinho, fica lento demais', () => {
-    expect(city('least').failed).toEqual(['p95'])
+  it('só comprar não salva o rodízio: com um servidor fora, a parte de cada um não cabe nas pequenas', () => {
+    for (const extra of [['C2', 'C2'], ['C4', 'C2'], ['C4', 'C4'], ['C8', 'C8']] as MachineId[][]) {
+      expect(city('round', extra).failed, extra.join('+')).toEqual(['p95'])
+    }
   })
 
-  it('comprar mais um servidor salva o rodízio simples, mas custa nota', () => {
-    const weighted = city('weighted')
-    const bought = city('round', ['C2'])
+  it('com o ponderado, a compra precisa cobrir a falta da grande: uma C4 não cobre, uma C8 ou duas menores cobrem', () => {
+    expect(city('weighted', ['C4']).failed).toEqual(['p95'])
+    expect(city('weighted', ['C4']).survives).toEqual([false, true, true, true])
+    expect(city('weighted', ['C8']).passed).toBe(true)
+    expect(city('weighted', ['C4', 'C2']).passed).toBe(true)
+  })
+
+  it('o menos conexões não sabe o tamanho das máquinas: com a mesma compra, responde mais devagar e rende bem menos', () => {
+    const weighted = city('weighted', ['C4', 'C2'])
+    const least = city('least', ['C4', 'C2'])
+    expect(least.time).toBeGreaterThan(weighted.time + 400)
+    expect(least.points).toBeLessThan(weighted.points - 8)
+  })
+
+  it('ligar só a grande e esquecer as pequenas não é mais atalho: precisa comprar duas do tamanho dela', () => {
+    expect(city('round', [], { use: [0] }).passed).toBe(false)
+    expect(city('round', ['C4', 'C4'], { use: [0] }).passed).toBe(false)
+    const bought = city('round', ['C8', 'C8'], { use: [0] })
     expect(bought.passed).toBe(true)
-    expect(bought.cost).toBeGreaterThan(weighted.cost)
-    expect(bought.points).toBeLessThan(weighted.points - 3)
+    expect(bought.points).toBeLessThan(city('weighted', ['C4', 'C2']).points - 15)
   })
 
-  it('a referência é o ponderado, e um banco menor ainda rende mais', () => {
-    const reference = outcome(level, Object.assign(new Draft(level), { design: solve(level) }))
-    expect(reference.points).toBe(city('weighted').points)
-    expect(city('weighted', [], 'G1').points).toBeGreaterThan(reference.points)
+  it('a referência passa, e um banco menor rende mais que ela', () => {
+    const reference = scoreDesign(level.id, solve(level))
+    expect(reference?.passed).toBe(true)
+    expect(city('weighted', ['C4', 'C2'], { database: 'G1' }).points).toBeGreaterThan(reference?.points ?? 100)
   })
 })
 
@@ -194,11 +215,13 @@ describe('deploy de sexta: o servidor que erra rápido', () => {
     expect(farm(level, 'round', 5, 'C2', 'C2').events).not.toContain('lured')
   })
 
-  it('no rodízio o estrago é a fatia de um servidor: com 4 reprova, com 5 passa', () => {
+  it('no rodízio o estrago é a fatia de um servidor: com 4 reprova pelos erros, com 5 eles cabem', () => {
     const four = farm(level, 'round', 4, 'C4', 'C2')
     const five = farm(level, 'round', 5, 'C2', 'C2')
     expect(four.failed).toEqual(['success'])
-    expect(five.passed).toBe(true)
+    // Com 5 pequenos, o que falta é tempo, e por pouco. Máquina maior resolve.
+    expect(five.failed).toEqual(['p95'])
+    expect(farm(level, 'round', 5, 'C4', 'C2').passed).toBe(true)
     expect(five.success).toBeGreaterThan(four.success)
   })
 

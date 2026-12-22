@@ -284,7 +284,7 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} recebeu o pedido, mas não tem banco pra consultar.`
     case 'overload':
       if (node.kind === 'server') {
-        return `${N} lotou: ${server.slots} vagas ocupadas e fila de espera cheia. Começou a recusar pedidos.`
+        return `${N} lotou: ${specOf(node).slots} vagas ocupadas e fila de espera cheia. Começou a recusar pedidos.`
       }
       return `${N} lotou: chega mais do que dá pra responder. Começou a recusar.`
     case 'memory':
@@ -896,14 +896,14 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Madrugada', 'Horário comercial'],
     hints: [
       'Comece pelo caminho de um acesso: usuário, servidor, banco.',
-      'Um servidor só não aguenta, e os usuários só conhecem um endereço: balanceador na frente de vários servidores.',
+      'Um servidor P só não aguenta, e os usuários só conhecem um endereço: balanceador na frente de vários servidores.',
       'Os servidores não guardam nada, então tanto faz qual atende. O link fica no banco.',
     ],
     lesson: {
       title: 'Servidores sem estado',
       body: 'A resposta clássica começa assim: balanceador, alguns servidores iguais e um banco. Como o servidor não guarda nada, qualquer um atende qualquer acesso, e crescer é só pôr mais um. Repare na proporção das contas: são 10 leituras pra cada gravação. As próximas perguntas vão explorar isso.',
       vertical:
-        'Você passou com uma máquina só, maior. Aqui ela aguenta, mas tem teto: se o movimento dobrar, não existe tamanho acima pra trocar, e se ela cair, cai o serviço inteiro. Na entrevista, diga isso antes que perguntem.',
+        'Você passou com um servidor só, maior. Aqui ele aguenta, mas tem teto: com o dobro do movimento só o G dá conta, e com o triplo nem ele. E se o servidor cair, cai o serviço inteiro. Na entrevista, diga isso antes que perguntem.',
     },
   },
   'encurtador-2': {
@@ -1090,11 +1090,11 @@ const levels: Record<LevelId, LevelText> = {
       'Aqui a nota premia a resposta rápida: o tempo pesa mais que o custo. E no meio do movimento um servidor cai, como sempre cai.',
     ],
     scenario:
-      'São 3 consultas por segundo o tempo todo. Aos 8 s um voo é remarcado e entram mais 12 por segundo, em rajadas de 10. Os check-ins são 1,5 por segundo. Aos 14 s, um servidor cai.',
+      'São 3 consultas por segundo o tempo todo. Aos 8 s um voo é remarcado e entram mais 12 por segundo, em rajadas de 10. Os check-ins são 1,5 por segundo. Aos 14 s, um servidor cai. Pode ser qualquer um: o projeto precisa aguentar a queda de cada um deles.',
     phases: ['Embarque normal', 'Voo remarcado', 'Um servidor a menos'],
     hints: [
       'Uma rajada são 10 consultas de uma vez, e cada uma ocupa um núcleo do servidor por 0,2 s (2 MB, a 10 MB por segundo). Com 10 núcleos, saem todas juntas; com 5, metade espera a outra metade.',
-      'Faça a conta dos núcleos com um servidor a menos: é assim que o sistema passa a maior parte do pico. Várias máquinas menores perdem menos quando uma cai.',
+      'Faça a conta dos núcleos sem o seu maior servidor: é assim que o sistema passa a maior parte do pico. Várias máquinas menores perdem menos quando uma cai.',
       'As consultas são sempre dos mesmos poucos voos. Com um cache, quase nenhuma chega no banco, que fica só com os check-ins: cada um ocupa um núcleo dele por 0,5 s.',
     ],
     lesson: {
@@ -1104,22 +1104,23 @@ const levels: Record<LevelId, LevelText> = {
   },
   matricula: {
     title: 'Dia de matrícula',
-    ask: 'Atender a fila da matrícula com as máquinas que a prefeitura já tem.',
+    ask: 'Atender a fila da matrícula mesmo se a maior máquina da prefeitura cair.',
     story: [
       'A prefeitura abre hoje a matrícula das escolas. Cada família preenche o cadastro no portal, e o sistema monta a ficha de matrícula em PDF e grava a matrícula.',
       'Os servidores são os que a prefeitura já comprou, em licitações diferentes: um grande e dois pequenos. Não dá pra trocar nenhum deles. Dá pra comprar mais, mas é dinheiro público.',
-      'Aqui o balanceador tem mais de um jeito de distribuir os pedidos. Ele sai de fábrica em rodízio simples: um pedido pra cada servidor, do tamanho que for. Clique nele pra ver os outros.',
+      'No ano passado o servidor grande caiu no meio da manhã, e a matrícula parou até o dia seguinte. Este ano a secretaria quer um sistema que continue de pé se isso acontecer de novo.',
     ],
-    scenario: 'Quando a matrícula abre, o movimento sobe pra 13 fichas e 2 matrículas por segundo.',
-    phases: ['Antes de abrir', 'Matrícula aberta'],
+    scenario:
+      'Quando a matrícula abre, o movimento sobe pra 15 fichas e 2 matrículas por segundo. Aos 15 s, um servidor cai. Pode ser qualquer um: o projeto precisa aguentar a queda de cada um deles.',
+    phases: ['Antes de abrir', 'Matrícula aberta', 'Um servidor a menos'],
     hints: [
-      'Montar uma ficha ocupa um núcleo por 0,6 s (6 MB, a 10 MB por segundo). A 13 por segundo, são uns 8 núcleos ocupados. Os três servidores juntos têm 12.',
-      'No rodízio simples cada servidor recebe um terço: mais de 4 fichas por segundo, que pedem 2,6 núcleos. O pequeno só tem 2: a espera cresce até a memória acabar.',
-      'O rodízio ponderado divide pelos núcleos: de cada 12 pedidos, 8 vão pro grande e 2 pra cada pequeno. Todos ficam com a mesma folga.',
+      'Montar uma ficha ocupa um núcleo por 0,6 s (6 MB, a 10 MB por segundo). A 15 por segundo, são 9 núcleos ocupados. Os três servidores da prefeitura têm 12. Sem o grande, sobram 4.',
+      'O balanceador começa em rodízio simples: um pedido pra cada servidor, do tamanho que for. Com os três da prefeitura, cada um recebe 5 fichas por segundo, que pedem 3 núcleos. O pequeno só tem 2: a espera cresce até a memória acabar. Comprar mais dois servidores não salva o pequeno: quando um cai, a parte de cada um ainda pede mais de 2 núcleos. Clique no balanceador pra ver os outros jeitos de dividir.',
+      'O rodízio ponderado divide pelos núcleos: um servidor com o dobro de núcleos recebe o dobro de pedidos. Com ele dá pra misturar tamanhos e comprar só o que falta pro dia sem o grande.',
     ],
     lesson: {
-      title: 'Dividir igual não é dividir certo',
-      body: 'O rodízio simples conta pedidos, não capacidade: com máquinas de tamanhos diferentes, ele afoga a pequena enquanto a grande sobra. O ponderado dá a cada uma a parte que ela aguenta. O menos conexões parece esperto, mas também não sabe o tamanho de ninguém: ele equilibra quantos pedidos estão em andamento, e a máquina pequena com a mesma quantidade está mais apertada. Comprar mais servidores também resolve, só que custa: antes de pagar, veja se o que você já tem está sendo bem usado.',
+      title: 'Faça a conta sem a maior máquina',
+      body: 'O rodízio simples conta pedidos, não capacidade: com máquinas de tamanhos diferentes, ele afoga a pequena enquanto a grande sobra. O ponderado dá a cada uma a parte que ela aguenta, e é isso que deixa misturar tamanhos. O menos conexões parece esperto, mas também não sabe o tamanho de ninguém: ele equilibra quantos pedidos estão em andamento, e a máquina pequena com a mesma quantidade está mais apertada. Só que dividir bem não basta quando a maior parte da capacidade mora numa máquina só: no dia em que ela cai, falta nas outras. O que se compra é a folga pra esse dia.',
     },
   },
   'ultimo-dia': {
@@ -1130,10 +1131,10 @@ const levels: Record<LevelId, LevelText> = {
       'Quem simula quer a resposta na hora, e é esse tempo que a nota mede. Só que as simulações chegam misturadas com as declarações, e no meio do movimento um servidor cai.',
       'O balanceador começa em rodízio simples. Ele divide os pedidos em partes iguais, mas um pedido não é igual ao outro.',
     ],
-    scenario: 'O movimento sobe até 8 simulações e 1,5 declaração por segundo. Aos 12 s, um servidor cai.',
+    scenario: 'O movimento sobe até 8 simulações e 1,5 declaração por segundo. Aos 12 s, um servidor cai. Pode ser qualquer um: o projeto precisa aguentar a queda de cada um deles.',
     phases: ['Manhã', 'Última hora', 'Um servidor a menos'],
     hints: [
-      'Cada declaração ocupa um núcleo por 2,2 s: 0,2 s pra receber e 2 s pra conferir (2 MB, a 1 MB por segundo). A 1,5 por segundo, são uns 3,3 núcleos ocupados o tempo todo. Faça a conta com um servidor a menos.',
+      'Cada declaração ocupa um núcleo por 2,2 s: 0,2 s pra receber e 2 s pra conferir (2 MB, a 1 MB por segundo). A 1,5 por segundo, são uns 3,3 núcleos ocupados o tempo todo. Faça a conta sem o seu maior servidor.',
       'No rodízio, um servidor pode receber duas declarações seguidas enquanto o vizinho só recebe simulações. Numa máquina de 2 núcleos, a simulação que cair ali espera uma declaração terminar.',
       'O menos conexões manda cada pedido pro servidor com menos pedidos em andamento: quem está preso em declarações para de receber. Com ele, várias máquinas pequenas funcionam como uma grande.',
     ],
@@ -1150,7 +1151,7 @@ const levels: Record<LevelId, LevelText> = {
       'Toda sexta à tarde o time publica uma versão nova, um servidor de cada vez. Hoje a versão saiu com defeito: o servidor que recebe ela continua no ar, mas devolve erro na hora, até alguém perceber e voltar atrás.',
       'O balanceador já veio em menos conexões, que foi o que funcionou melhor com pedidos leves e pesados. Rode o ensaio e veja o que ele faz com o servidor com defeito.',
     ],
-    scenario: 'O movimento sobe até 3 buscas e 3 compras por segundo. Aos 10 s, um servidor recebe a versão com defeito e passa 8 s respondendo erro.',
+    scenario: 'O movimento sobe até 3 buscas e 3 compras por segundo. Aos 10 s, um servidor recebe a versão com defeito e passa 8 s respondendo erro. Pode ser qualquer um: o projeto precisa aguentar o defeito em cada um deles.',
     phases: ['Tarde de sexta', 'Movimento subindo', 'Versão com defeito', 'Versão consertada'],
     hints: [
       'O servidor com defeito responde na hora, então quase nunca tem pedido em andamento. Pro menos conexões, isso é o servidor mais livre: ele manda bem mais que a parte dele pra lá.',
@@ -1433,6 +1434,7 @@ export const pt: Messages = {
     failed: REJECTED,
     failedCost: (cost, max) => `Reprovado. O site aguentou, mas o projeto custa ${cost} e o orçamento é de ${max}.`,
     started: 'O ensaio começou.',
+    watched: (piece, passed) => `Com problema ${inThe(piece)}, o projeto ${passed ? '' : 'não '}aguentou.`,
     untouched: 'Monte o sistema e teste se ele aguenta a carga.',
     passedKeepGoing: 'Aprovado. Dá pra continuar mexendo pra gastar menos.',
     ready: 'Quando o desenho estiver pronto, rode o ensaio.',
@@ -1528,6 +1530,12 @@ export const pt: Messages = {
     lost: (lost, total) => `${count(lost, 'pedido se perdeu', 'pedidos se perderam')} de ${total}.`,
     unfinished: 'Todos os pedidos foram aceitos, mas nem tudo ficou pronto.',
     tolerated: 'Está dentro do que a prancha tolera: o projeto passou.',
+    toleratedCase: 'Está dentro do que a prancha tolera: neste ensaio o projeto aguentou.',
+    cases: (fault) => (fault ? 'O defeito vai pra um servidor de cada vez, e vale o pior caso.' : 'O ensaio derruba um servidor de cada vez, e vale o pior caso.'),
+    pick: 'Escolha um pra assistir.',
+    caseResult: (passed) => (passed ? 'aguentou' : 'não aguentou'),
+    worst: 'pior',
+    watch: 'Assistir a este ensaio',
     openSheet: (number) => `Abrir a prancha ${number}`,
     nextStage: (number) => `Seguir pra etapa ${number}`,
     caseDone: 'Entrevista concluída. Esse desenho responde as perguntas que costumam vir com esse caso.',

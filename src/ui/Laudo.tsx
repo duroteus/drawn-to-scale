@@ -3,16 +3,78 @@ import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
 import { replay } from '../state/clock.ts'
-import { backToDrawing, game, levelOf, nextLevel, openSheet } from '../state/game.ts'
+import { backToDrawing, game, levelOf, nextLevel, openSheet, shownRun, shownVerdict, watchCase } from '../state/game.ts'
+import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { Hero } from './art.tsx'
 import { CauseTip } from './CauseTip.tsx'
 import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
+import { Icon } from './Symbol.tsx'
 import { goldOf, medalOf } from '../game/medals.ts'
 import { successOf } from '../game/score.ts'
 import { ShareButton } from './Share.tsx'
 import { pointsOf } from '../game/points.ts'
+
+/**
+ * A prancha em que qualquer servidor pode cair: um ensaio pra cada um, e como o projeto se
+ * saiu. Com o ensaio na tela, cada linha abre o dela. De volta ao desenho, vira só a lista.
+ */
+function Cases({ live }: { live: boolean }) {
+  const cases = useStore(game, (s) => s.result?.cases)
+  const design = useStore(game, (s) => s.resultDesign)
+  const watching = useStore(game, (s) => s.watching)
+  const level = useStore(game, levelOf)
+  const t = useT()
+  // Com uma peça só, o ensaio dela é o que já está na tela.
+  if (!cases || !design || cases.all.length < 2) return null
+  const shown = watching ?? cases.worst
+  const fault = level.events.some((e) => e.type === 'fault')
+
+  function watch(i: number) {
+    watchCase(i)
+    // Numa coluna só, a folha fica embaixo do laudo: sem isto, o ensaio tocava fora da vista.
+    if (screenSize.get() !== 'wide') document.querySelector('.board')?.scrollIntoView({ block: 'start' })
+  }
+
+  return (
+    <div className="cases">
+      <p>
+        {t.report.cases(fault)}
+        {live && ` ${t.report.pick}`}
+      </p>
+      <ul>
+        {cases.all.map(({ node, verdict }, i) => {
+          const numbers = verdict.checks.filter((c) => c.req.type !== 'budget')
+          const row = (
+            <>
+              <Icon name={verdict.passed ? 'check' : 'cross'} size={14} />
+              <strong>{t.pieceName(design.nodes[node])}</strong>
+              <span className="sr-only">{t.report.caseResult(verdict.passed)}</span>
+              {i === cases.worst && <em>{t.report.worst}</em>}
+              {numbers.map((c) => (
+                <span key={c.req.type} className={`cases__value num${c.pass ? '' : ' is-bad'}`}>
+                  {t.requirement.value(c.req.type, c.value)}
+                </span>
+              ))}
+            </>
+          )
+          return (
+            <li key={node} className={verdict.passed ? 'is-pass' : 'is-fail'}>
+              {live ? (
+                <button type="button" className="cases__row pressable" aria-pressed={i === shown} onClick={() => watch(i)} title={t.report.watch}>
+                  {row}
+                </button>
+              ) : (
+                <span className="cases__row">{row}</span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
 
 /**
  * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
@@ -24,23 +86,26 @@ import { pointsOf } from '../game/points.ts'
  */
 export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'summary' | 'outcome' }) {
   const result = useStore(game, (s) => s.result)
+  // A lista das perdas é a do ensaio que está na tela. O desfecho é sempre o do oficial.
+  const run = useStore(game, shownRun)
+  const shown = useStore(game, shownVerdict)
   const design = useStore(game, (s) => s.resultDesign)
   const level = useStore(game, levelOf)
   const practice = useStore(game, (s) => !!s.practiceReturn)
   const next = useStore(game, nextLevel)
   const t = useT()
-  if (!result || !design) return null
+  if (!result || !design || !run || !shown) return null
 
   const { verdict } = result
-  const causes = verdict.causes.slice(0, 4)
-  const lost = verdict.total - verdict.ok
-  const over = overBudgetOnly(verdict)
+  const causes = shown.causes.slice(0, 4)
+  const lost = shown.total - shown.ok
+  const over = overBudgetOnly(shown)
   // No modo avançado ainda não há medalha por custo: ela vai sair das soluções enviadas.
   const medal = medalOf(level.id, verdict.cost, successOf(result))
   const gold = goldOf(level.id)
   const points = level.kind === 'advanced' ? pointsOf(level, verdict) : null
   // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
-  const idle = design.nodes.filter((n, i) => n.kind !== 'client' && result.stats[i].received === 0)
+  const idle = design.nodes.filter((n, i) => n.kind !== 'client' && run.stats[i].received === 0)
 
   const summary = part !== 'outcome'
   const outcome = part !== 'summary' && !compact
@@ -51,20 +116,21 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       {summary && (
         <>
       <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
+      <Cases live={!compact} />
       {causes.length === 0 ? (
         <>
-          <p>{t.report.allServed(verdict.total)}</p>
+          <p>{t.report.allServed(shown.total)}</p>
           {over && <p>{t.report.overBudget(t.format.money(over.cost), t.format.money(over.max))}</p>}
         </>
       ) : (
         <p>
-          {lost > 0 ? t.report.lost(lost, verdict.total) : t.report.unfinished}
+          {lost > 0 ? t.report.lost(lost, shown.total) : t.report.unfinished}
           {/* Aprovado com perdas: elas cabem no que a prancha pede, e o laudo diz isso logo. */}
-          {verdict.passed && ` ${t.report.tolerated}`}
+          {shown.passed && ` ${result.cases ? t.report.toleratedCase : t.report.tolerated}`}
         </p>
       )}
       {(causes.length > 0 || idle.length > 0) && (
-        <ul className={`laudo__causes pencil${verdict.passed ? ' is-tolerated' : ''}`}>
+        <ul className={`laudo__causes pencil${shown.passed ? ' is-tolerated' : ''}`}>
           {/* Cada linha tem uma dica: passando o cursor, ela explica por que aquilo acontece e o que evitaria. */}
           {causes.map((c, i) => (
             <Hint key={i} tag="li" tip={<CauseTip cause={c} design={design} />}>

@@ -5,7 +5,7 @@ import { balanceOf, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../
 import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
-import { designOf, dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select } from '../state/game.ts'
+import { designOf, dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select, shownRun } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
@@ -29,7 +29,7 @@ interface Live {
 /** O estado desta peça no instante atual do ensaio (ou null fora do ensaio). */
 function useLive(index: number): Live | null {
   const frame = useStore(clockView, (v) => (v.active ? v.frame : -1))
-  const result = useStore(game, (s) => (s.mode === 'play' ? s.result : null))
+  const result = useStore(game, (s) => (s.mode === 'play' ? shownRun(s) : null))
   if (!result || frame < 0) return null
   const { frames } = result
   const k = frame * frames.n + index
