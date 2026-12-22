@@ -6,7 +6,7 @@
 
 Um jogo de projeto de sistemas. Cada fase (uma _prancha_) traz um pedido do cliente, um conjunto de peças e um ensaio de carga. Você monta a arquitetura, roda o ensaio e acompanha os pedidos pelo desenho.
 
-[11 pranchas do projeto](#as-pranchas) · [3 entrevistas](#entrevistas) · [5 desafios avançados](#modo-avançado)
+[11 pranchas do projeto](#as-pranchas) · [3 entrevistas](#entrevistas) · [7 desafios avançados](#modo-avançado)
 
 ![Na prancha Saiu no jornal, o único servidor lotou e começou a recusar pedidos](docs/ensaio.jpg)
 
@@ -82,12 +82,13 @@ Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime
 
 ## Modo avançado
 
-Depois de aprovar as onze pranchas do projeto, você libera o primeiro de cinco desafios. Cada um tem um cliente diferente e libera o próximo quando você passa.
+Depois de aprovar as onze pranchas do projeto, você libera o primeiro de sete desafios. Cada um tem um cliente diferente e libera o próximo quando você passa.
 
 - **Catálogo de máquinas.** No lugar dos tamanhos P, M e G, servidor, banco, réplica, cache e worker rodam numa máquina escolhida num catálogo: três famílias (geral, computação e memória), de 1 a 8 núcleos. Cada núcleo atende um pacote por vez, e todo pacote dentro da máquina ocupa memória.
 - **Pacotes com peso.** Cada prancha diz o tamanho (MB) e a memória de cada tipo de pedido. A ficha técnica, dentro do jogo, traz o catálogo e quanto um núcleo de cada peça dá conta.
 - **Pedidos em rajada.** Em algumas pranchas os pedidos chegam em lotes, e quem tem núcleo livre responde na hora.
 - **Algoritmo do balanceador.** O jogador escolhe como o balanceador distribui os pedidos: rodízio, rodízio ponderado (pelos núcleos) ou menos conexões.
+- **Pedidos repetidos.** Em duas pranchas, o jogador também escolhe quem repete um pedido: o que o aplicativo faz quando fica sem resposta (tenta na hora, não tenta de novo ou espera cada vez mais) e quem busca a cópia nova quando a do cache vence.
 - **Nota.** O projeto aprovado ganha uma nota de 0 a 100. O tempo de resposta (p95) e o custo viram pontos (no limite da prancha vale 0, na metade dele vale 50), e cada prancha diz quanto cada um pesa (`src/game/points.ts`).
 
 | Nº | Prancha | Tempo · custo | O que ensina |
@@ -97,6 +98,8 @@ Depois de aprovar as onze pranchas do projeto, você libera o primeiro de cinco 
 | 3 | Dia de matrícula | 40 · 60 | Máquinas de tamanhos diferentes: rodízio simples contra ponderado |
 | 4 | Último dia | 50 · 50 | Pedidos leves e pesados misturados: rodízio contra menos conexões |
 | 5 | Deploy de sexta | 50 · 50 | Um servidor que erra rápido: o ponto fraco do menos conexões |
+| 6 | Saiu o resultado | 30 · 70 | Insistir também é carga: a tempestade de retentativas num banco lento |
+| 7 | Placar da final | 45 · 55 | A cópia do cache vence pra todo mundo junto: quem busca a nova, e o que os outros recebem |
 
 **Medalha pela posição.** Aqui a medalha sai da comparação com o que as outras pessoas mandaram: ouro pros 10% de maior nota (o primeiro lugar sempre leva), prata até 35% e bronze pro resto que passou (`src/game/rank.ts`). Ela pode mudar quando alguém manda coisa melhor. A galeria dessas pranchas mostra a classificação com as notas e não mostra os desenhos. Uma solução de referência do jogo aparece como marca na lista, sem ocupar lugar. No perfil, aberto pelo campo Desenhista do carimbo, quem entrou vê a nota, a posição e a medalha atual em cada desafio.
 
@@ -238,6 +241,7 @@ Os textos das pranchas citam os números das peças direto de `SPECS`, pra não 
 
 - Pra criar uma entrevista, registre o caso em `CASE_IDS`, as etapas em `STAGE_IDS` e `CASES`, e as estimativas em `ESTIMATES` no arquivo `src/game/levels.ts`. Inclua os textos em `levels` e `cases` nos dois idiomas, as soluções de referência e as metas de ouro de cada etapa.
 - Pra criar um desafio avançado, inclua o identificador em `ADVANCED_IDS` e a prancha em `ADVANCED`, com pacotes (`packets`) e pesos (`weights`). Escreva os textos em `levels` e `advanced` nos dois idiomas, a solução de referência e os testes. Veja `src/game/points.test.ts` e `src/game/balance.test.ts`.
+- As escolhas que não são de máquina ficam em `CHOICES` (`src/engine/pieces.ts`). A do balanceador existe em todo desafio avançado. As outras só aparecem na prancha que tem a regra delas: `retry` pras tentativas do aplicativo e `expires` pra validade da cópia no cache.
 
 ## Criar uma peça
 

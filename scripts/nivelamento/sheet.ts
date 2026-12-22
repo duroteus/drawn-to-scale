@@ -1,15 +1,25 @@
-import type { Balance, Cause, Design, MachineId, PieceKind, PieceNode, Requirement, SimResult, Size, Wire } from '../../src/engine/types.ts'
+import type { Cause, ChoiceId, Choices, Design, MachineId, PieceKind, PieceNode, Requirement, SimResult, Size, Wire } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
 import type { Medal } from '../../src/game/medals.ts'
 import type { Game } from './game.ts'
+
+/** Uma opção de uma escolha que não é de máquina: um algoritmo do balanceador, por exemplo. */
+export type Option = Choices[ChoiceId]
+
+/** Uma escolha que a prancha deixa fazer, em que peça, e as opções. A primeira é a de toda peça nova. */
+export interface Choice {
+  id: ChoiceId
+  kind: PieceKind
+  options: readonly Option[]
+}
 
 /** Uma peça de uma montagem. A posição na folha não muda o ensaio, então não aparece aqui. */
 export interface Part {
   kind: PieceKind
   /** O tamanho (1, 2 ou 4) ou a máquina do catálogo. `null` em peça que não tem escolha. */
   power: Size | MachineId | null
-  /** O algoritmo, só no balanceador do modo avançado. */
-  balance: Balance | null
+  /** O que está escolhido nela fora a máquina, como o algoritmo do balanceador. `null` em peça que não tem isso. */
+  option: Option | null
   /** Já vem na folha: não dá pra tirar. */
   fixed: boolean
   /** Já vem na folha numa máquina que não troca. */
@@ -52,7 +62,7 @@ export function debt(result: Result, budget = true): number {
   for (const { req, value, pass } of result.checks) {
     if (pass || (req.type === 'budget' && !budget)) continue
     if (Number.isNaN(value)) sum += 2
-    else if (req.type === 'success' || req.type === 'jobs') sum += (req.min - value) / req.min
+    else if ('min' in req) sum += (req.min - value) / req.min
     else sum += value / req.max - 1
   }
   return sum
@@ -67,6 +77,8 @@ export class Sheet {
   readonly budget: number
   /** Modo avançado: catálogo de máquinas no lugar dos três tamanhos. */
   readonly advanced: boolean
+  /** As escolhas que não são de máquina, no modo avançado. */
+  readonly choices: Choice[]
   /** A folha como ela abre. */
   readonly start: Build
   /** Tudo o que já foi ensaiado, pra uma prova não repetir o ensaio da outra. */
@@ -78,9 +90,11 @@ export class Sheet {
     this.game = game
     this.level = level
     this.advanced = level.packets !== undefined
+    const ids = Object.keys(game.CHOICES) as ChoiceId[]
+    this.choices = ids.filter((id) => game.CHOICES[id].open(level)).map((id) => ({ id, kind: game.CHOICES[id].kind, options: game.CHOICES[id].options }))
     this.budget = Math.min(Infinity, ...level.requirements.flatMap((r) => (r.type === 'budget' ? [r.max] : [])))
     this.start = this.fromDesign(level.preset, false)
-    this.orderPicks = level.events.some((e) => 'pick' in e.target && e.target.pick !== 'each')
+    this.orderPicks = level.events.some((e) => 'pick' in e.target && e.target.pick !== 'each' && !this.single(e.target.kind))
   }
 
   // ───────────── peças ─────────────
@@ -102,10 +116,20 @@ export class Sheet {
     return vcpu * 1000 + gb
   }
 
+  /** A escolha que uma peça deste tipo tem, se tiver alguma. */
+  choiceOf(kind: PieceKind): Choice | undefined {
+    return this.choices.find((c) => c.kind === kind)
+  }
+
+  /** Só cabe uma peça deste tipo na prancha? Então não há dúvida de qual é. */
+  single(kind: PieceKind): boolean {
+    return this.level.preset.nodes.filter((n) => n.kind === kind).length + (this.level.inventory[kind] ?? 0) <= 1
+  }
+
   /** Uma peça nova, como ela sai da lista. */
   piece(kind: PieceKind): Part {
     const power = !this.hasPower(kind) ? null : this.advanced ? this.game.DEFAULT_MACHINE : 1
-    return { kind, power, balance: kind === 'lb' && this.advanced ? this.game.DEFAULT_BALANCE : null, fixed: false, locked: false, loose: false }
+    return { kind, power, option: this.choiceOf(kind)?.options[0] ?? null, fixed: false, locked: false, loose: false }
   }
 
   /** Quantas peças deste tipo ainda dá pra acrescentar. */
@@ -129,14 +153,17 @@ export class Sheet {
   fromDesign(design: Design, wired = true): Build {
     const linked = new Set(design.wires.flatMap((w) => [w.from, w.to]))
     return this.group(
-      design.nodes.map((node) => ({
-        ...this.piece(node.kind),
-        ...(this.hasPower(node.kind) ? { power: this.advanced ? this.game.machineOf(node).id : this.game.sizeOf(node) } : {}),
-        ...(node.kind === 'lb' && this.advanced ? { balance: this.game.balanceOf(node) } : {}),
-        fixed: node.fixed === true,
-        locked: node.locked === true,
-        loose: wired && node.fixed === true && node.kind === 'server' && !linked.has(node.id),
-      })),
+      design.nodes.map((node) => {
+        const [piece, choice] = [this.piece(node.kind), this.choiceOf(node.kind)]
+        return {
+          ...piece,
+          ...(this.hasPower(node.kind) ? { power: this.advanced ? this.game.machineOf(node).id : this.game.sizeOf(node) } : {}),
+          option: (choice && node[choice.id]) ?? piece.option,
+          fixed: node.fixed === true,
+          locked: node.locked === true,
+          loose: wired && node.fixed === true && node.kind === 'server' && !linked.has(node.id),
+        }
+      }),
     )
   }
 
@@ -149,7 +176,7 @@ export class Sheet {
       const node: PieceNode = { id: `${part.kind}-${n}`, kind: part.kind, tag, x: 0, y: 0 }
       if (typeof part.power === 'string') node.machine = part.power
       else if (part.power !== null && part.power !== 1) node.size = part.power
-      if (part.balance) node.balance = part.balance
+      if (part.option) Object.assign(node, { [this.choiceOf(part.kind)!.id]: part.option })
       if (part.fixed) node.fixed = true
       if (part.locked) node.locked = true
       if (part.loose) loose.add(node.id)
@@ -158,28 +185,35 @@ export class Sheet {
     return { nodes, wires: wireAll(nodes.filter((n) => !loose.has(n.id))) }
   }
 
-  /** "lb(least) server(C4+G1) db(C2)": a montagem numa linha, que `parse` lê de volta. `~` é a peça que ficou sem fio. */
+  /**
+   * "lb(least) server(C4+G1) cache(G1:one) db(C2)": a montagem numa linha, que `parse` lê de volta.
+   * `~` é a peça que ficou sem fio. Os usuários só aparecem quando há o que escolher neles.
+   */
   say(build: Build): string {
     const groups = new Map<PieceKind, Part[]>()
-    for (const part of this.group(build)) if (part.kind !== 'client') groups.set(part.kind, [...(groups.get(part.kind) ?? []), part])
+    for (const part of this.group(build)) if (part.kind !== 'client' || part.option) groups.set(part.kind, [...(groups.get(part.kind) ?? []), part])
     return [...groups]
       .map(([kind, parts]) => {
-        const labels = parts.map((p) => `${p.balance ?? (typeof p.power === 'number' ? LETTERS[p.power] : (p.power ?? ''))}${p.loose ? '~' : ''}`)
+        const labels = parts.map((p) => `${[p.power === null ? '' : this.label(p.power), p.option].filter(Boolean).join(':')}${p.loose ? '~' : ''}`)
         if (labels.some(Boolean)) return `${kind}(${labels.join('+')})`
         return parts.length > 1 ? `${kind}(${parts.length})` : kind
       })
       .join(' ')
   }
 
+  private label(power: Size | MachineId): string {
+    return typeof power === 'number' ? LETTERS[power] : power
+  }
+
   /** Lê uma montagem escrita como a de `say`. O que já vem na folha e não foi citado fica como veio. */
   parse(text: string): Build {
     const build: Build = []
-    const cited = new Set<PieceKind>(['client'])
+    const cited = new Set<PieceKind>()
     const rest = text.replace(/([a-z]+)(?:\(([^)]*)\))?/g, (_, name: string, inside: string | undefined) => {
       const kind = name as PieceKind
       if (!ORDER.includes(kind)) throw new Error(`Peça desconhecida: "${name}". As que existem: ${ORDER.slice(1).join(', ')}.`)
       cited.add(kind)
-      const plain = !this.hasPower(kind) && !(kind === 'lb' && this.advanced)
+      const plain = !this.hasPower(kind) && !this.choiceOf(kind)
       const values = inside === undefined ? [''] : plain && /^\d+$/.test(inside) ? Array<string>(Number(inside)).fill('') : inside.split('+').map((v) => v.trim())
       const fixed = this.start.filter((p) => p.kind === kind)
       for (const part of fixed) {
@@ -193,7 +227,7 @@ export class Sheet {
       return ''
     })
     if (rest.trim()) throw new Error(`Não entendi "${rest.trim()}". Escreva como em: ${this.say(this.fromDesign(this.game.solve(this.level)))}`)
-    for (const part of this.start) if (!cited.has(part.kind) || part.kind === 'client') build.push(part)
+    for (const part of this.start) if (!cited.has(part.kind)) build.push(part)
     for (const kind of Object.keys(this.level.inventory) as PieceKind[]) {
       if (this.left(build, kind) < 0) throw new Error(`Esta prancha só deixa acrescentar ${this.level.inventory[kind]} de ${kind}.`)
     }
@@ -201,16 +235,18 @@ export class Sheet {
     return this.group(build)
   }
 
+  /** A mesma peça com o que está escrito nela: a máquina, a opção, ou as duas, separadas por dois-pontos. */
   private choose(part: Part, value: string): Part {
-    if (!value) return part
-    if (part.kind === 'lb' && this.advanced) {
-      const balance = this.game.BALANCES.find((b) => b === value)
-      if (!balance) throw new Error(`Algoritmo desconhecido: "${value}". Os que existem: ${this.game.BALANCES.join(', ')}.`)
-      return { ...part, balance }
+    const powers = this.hasPower(part.kind) ? this.powers() : []
+    const options = this.choiceOf(part.kind)?.options ?? []
+    let out = part
+    for (const word of value.split(':').filter(Boolean)) {
+      const power = powers.find((p) => this.label(p) === word)
+      const option = options.find((o) => o === word)
+      if (power === undefined && !option) throw new Error(`${part.kind} não tem "${word}". Aqui se escolhe entre ${[...powers.map((p) => this.label(p)), ...options].join(', ') || 'nada'}.`)
+      out = { ...out, power: power ?? out.power, option: option ?? out.option }
     }
-    const power = this.advanced ? this.game.MACHINE_IDS.find((id) => id === value) : this.game.SIZES.find((size) => LETTERS[size] === value)
-    if (!this.hasPower(part.kind) || power === undefined) throw new Error(`${part.kind} não tem "${value}". Aqui se escolhe entre ${this.powers().map((p) => (typeof p === 'number' ? LETTERS[p] : p)).join(', ')}.`)
-    return { ...part, power }
+    return out
   }
 
   // ───────────── ensaio ─────────────
@@ -290,7 +326,7 @@ export class Sheet {
 
   // ───────────── o que dá pra mudar ─────────────
 
-  /** Todas as montagens a uma mudança desta: pôr, tirar, trocar a máquina, trocar o algoritmo, soltar o que já veio. */
+  /** Todas as montagens a uma mudança desta: pôr, tirar, trocar a máquina ou outra escolha da peça, soltar o que já veio. */
   moves(build: Build): Build[] {
     const out: Build[] = []
     const swap = (i: number, part: Part) => out.push(build.map((p, j) => (j === i ? part : p)))
@@ -302,7 +338,7 @@ export class Sheet {
       done.add(same)
       if (!part.fixed) out.push(build.filter((_, j) => j !== i))
       if (this.hasPower(part.kind) && !part.locked) for (const power of this.powers()) if (power !== part.power) swap(i, { ...part, power })
-      if (part.balance) for (const balance of this.game.BALANCES) if (balance !== part.balance) swap(i, { ...part, balance })
+      for (const option of this.choiceOf(part.kind)?.options ?? []) if (option !== part.option) swap(i, { ...part, option })
       // Deixar um servidor sem fio só muda alguma coisa quando há quem divida os pedidos entre os outros.
       if (part.fixed && part.kind === 'server' && build.some((p) => p.kind === 'lb') && build.filter((p) => p.kind === 'server' && !p.loose).length > (part.loose ? 0 : 1)) swap(i, { ...part, loose: !part.loose })
     })
@@ -318,7 +354,7 @@ export class Sheet {
   /** O que separa a folha como ela abre desta montagem, uma decisão por linha. */
   decisions(build: Build): string[] {
     const out: string[] = []
-    const name = (p: Part) => (p.power === null ? p.kind : `${p.kind} ${typeof p.power === 'number' ? LETTERS[p.power] : p.power}`)
+    const name = (p: Part) => (p.power === null ? p.kind : `${p.kind} ${this.label(p.power)}`)
     const sorted = this.group(build)
     for (const kind of ORDER) {
       const now = sorted.filter((p) => p.kind === kind)
@@ -327,7 +363,7 @@ export class Sheet {
         const before = part.fixed ? was[i] : undefined
         if (!before) out.push(`pôr ${name(part)}`)
         else if (before.power !== part.power) out.push(`trocar ${name(before)} por ${name(part)}`)
-        if (part.balance && part.balance !== (before?.balance ?? this.game.DEFAULT_BALANCE)) out.push(`algoritmo ${part.balance}`)
+        if (part.option !== (before ?? this.piece(kind)).option) out.push(`escolher ${part.option} no ${kind}`)
         if (part.loose) out.push(`deixar ${name(part)} sem fio`)
       })
     }

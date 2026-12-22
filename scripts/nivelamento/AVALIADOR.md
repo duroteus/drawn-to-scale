@@ -18,7 +18,7 @@ São três trilhas:
 
 - **Projeto**: do tutorial ao sênior, e cada prancha apresenta uma ideia.
 - **Entrevistas**: cada etapa continua o desenho da anterior e faz uma pergunta nova sobre ele.
-- **Avançado**: só abre pra quem terminou o projeto. O jogador escolhe máquinas num catálogo (núcleos e memória) e o projeto aprovado ganha uma nota de tempo e custo, que vai pra uma classificação entre jogadores. A nota mais alta é a que as pessoas perseguem.
+- **Avançado**: só abre pra quem terminou o projeto. O jogador escolhe máquinas num catálogo (núcleos e memória) e, em algumas peças, também o que elas fazem (o `ver` lista as opções de cada prancha). O projeto aprovado ganha uma nota de tempo e custo, que vai pra uma classificação entre jogadores. A nota mais alta é a que as pessoas perseguem.
 
 ## O programa
 

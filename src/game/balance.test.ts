@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { setMachine } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
-import { BALANCES, balanceOf } from '../engine/pieces.ts'
-import type { Balance, MachineId } from '../engine/types.ts'
+import { CHOICES, MACHINE_IDS, balanceOf } from '../engine/pieces.ts'
+import type { Balance, MachineId, Refill, Retry } from '../engine/types.ts'
 import { ADVANCED } from './levels.ts'
 import type { AdvancedLevel } from './levels.ts'
 import { pointsOf } from './points.ts'
@@ -10,9 +10,10 @@ import { scoreDesign } from './score.ts'
 import { Draft, solve } from './solutions.ts'
 
 /**
- * As três pranchas do algoritmo do balanceador. Cada uma promete que um jeito errado de
- * distribuir os pedidos quebra e que o certo resolve. Se um rebalanceio desfizer isso,
- * a prancha deixa de ensinar o que diz.
+ * As pranchas avançadas em que uma escolha decide, além das máquinas: o algoritmo do
+ * balanceador, o que o aplicativo faz sem resposta, quem busca a cópia que venceu. Cada uma
+ * promete que um jeito quebra e que outro resolve. Se um rebalanceio desfizer isso, a
+ * prancha deixa de ensinar o que diz.
  */
 
 const sheet = (id: string): AdvancedLevel => ADVANCED.find((l) => l.id === id)!
@@ -101,7 +102,7 @@ describe('dia de matrícula: máquinas de tamanhos diferentes, e a maior pode ca
   })
 
   it('sem comprar nada, nenhum algoritmo aguenta a queda da grande', () => {
-    for (const balance of BALANCES) expect(city(balance).passed, balance).toBe(false)
+    for (const balance of CHOICES.balance.options) expect(city(balance).passed, balance).toBe(false)
     // No ponderado é só ela: as pequenas podem cair.
     expect(city('weighted').survives).toEqual([false, true, true])
   })
@@ -243,5 +244,120 @@ describe('deploy de sexta: o servidor que erra rápido', () => {
     const reference = scoreDesign(level.id, solve(level))
     expect(reference?.passed).toBe(true)
     expect(farm(level, 'round', 6, 'C2', 'C2').points).toBeGreaterThan(reference?.points ?? 0)
+  })
+})
+
+/** `n` servidores iguais e o banco, com balanceador só quando há o que dividir. */
+function plain(level: AdvancedLevel, n: number, server: MachineId, database: MachineId): { d: Draft; servers: string[] } {
+  const d = new Draft(level)
+  const db = d.add('db', 920, 300)
+  if (database !== 'G1') d.machine(db, database)
+  const lb = n > 1 ? d.add('lb', 260, 300) : null
+  if (lb) d.wire('client-1', lb)
+  const servers = Array.from({ length: n }, (_, i) => {
+    const s = d.add('server', 480, 20 + i * 90)
+    if (server !== 'G1') d.machine(s, server)
+    d.wire(lb ?? 'client-1', s).wire(s, db)
+    return s
+  })
+  return { d, servers }
+}
+
+/** Toda fazenda de máquinas iguais que cabe no orçamento, com qualquer banco: as que passam. */
+function passing(level: AdvancedLevel, build: (n: number, server: MachineId, database: MachineId) => Outcome): { checked: number; databases: Set<MachineId> } {
+  const out = { checked: 0, databases: new Set<MachineId>() }
+  for (let n = 1; n <= level.inventory.server!; n++) {
+    for (const server of MACHINE_IDS) {
+      for (const database of MACHINE_IDS) {
+        const res = build(n, server, database)
+        if (res.failed.includes('budget')) continue
+        out.checked++
+        if (res.passed) out.databases.add(database)
+      }
+    }
+  }
+  return out
+}
+
+describe('saiu o resultado: o banco lento e o aplicativo que tenta de novo', () => {
+  const level = sheet('resultado')
+  const city = (retry: Retry, n: number, server: MachineId, database: MachineId) => {
+    const { d } = plain(level, n, server, database)
+    if (retry !== 'now') d.choose('client-1', 'retry', retry)
+    return outcome(level, d)
+  }
+
+  it('insistir na hora e não insistir não passam com nenhuma compra que cabe no orçamento', { timeout: 60_000 }, () => {
+    for (const retry of ['now', 'never'] as const) {
+      const { checked, databases } = passing(level, (...farm) => city(retry, ...farm))
+      expect(checked).toBeGreaterThan(100)
+      expect([...databases], retry).toEqual([])
+    }
+  })
+
+  it('esperar entre as tentativas também pede a compra certa: só passa com um banco de 4 núcleos', { timeout: 60_000 }, () => {
+    const { databases } = passing(level, (...farm) => city('wait', ...farm))
+    expect([...databases].sort()).toEqual(['C4', 'G4'])
+    expect(city('wait', 2, 'C4', 'C2').failed).toEqual(['success'])
+  })
+
+  it('com as mesmas máquinas, só a escolha muda: na hora perde mais que não insistir, e com pausa ninguém se perde', () => {
+    const [now, never, wait] = (['now', 'never', 'wait'] as const).map((retry) => city(retry, 2, 'C4', 'C4'))
+    expect([now.failed, never.failed, wait.failed]).toEqual([['success'], ['success'], []])
+    expect(now.success).toBeLessThan(never.success - 0.1)
+    expect(wait.success).toBe(1)
+  })
+
+  it('e a narração diz por quê: a repetição só toma conta do banco quando não há pausa', () => {
+    const told = (retry: Retry) => city(retry, 2, 'C4', 'C4').events.filter((code) => code === 'resend' || code === 'flood')
+    expect(told('now')).toEqual(['resend', 'flood'])
+    expect(told('wait')).toEqual(['resend'])
+    expect(told('never')).toEqual([])
+  })
+
+  it('a referência passa, e três servidores menores rendem mais que ela', () => {
+    const reference = scoreDesign(level.id, solve(level))
+    expect(reference?.passed).toBe(true)
+    expect(city('wait', 3, 'C2', 'C4').points).toBeGreaterThan(reference?.points ?? 100)
+  })
+})
+
+describe('placar da final: a cópia do cache que vence com todo mundo olhando', () => {
+  const level = sheet('placar')
+  const city = (refill: Refill | null, n: number, server: MachineId, database: MachineId) => {
+    const { d, servers } = plain(level, n, server, database)
+    if (refill) {
+      const cache = d.add('cache', 700, 60)
+      if (refill !== 'all') d.choose(cache, 'refill', refill)
+      for (const s of servers) d.wire(s, cache)
+    }
+    return outcome(level, d)
+  }
+
+  it('sem cache, ou com todos indo buscar, não passa com nenhuma compra que cabe no orçamento', { timeout: 60_000 }, () => {
+    for (const refill of [null, 'all'] as const) {
+      const { checked, databases } = passing(level, (...farm) => city(refill, ...farm))
+      expect(checked).toBeGreaterThan(70)
+      expect([...databases], String(refill)).toEqual([])
+    }
+  })
+
+  it('cada saída pede uma compra diferente: uma cobra memória do servidor, a outra um banco mais rápido', () => {
+    expect(city('one', 1, 'G4', 'C2').passed).toBe(true)
+    expect(city('stale', 1, 'G4', 'C2').failed).toEqual(['fresh'])
+    expect(city('stale', 1, 'C4', 'C4').passed).toBe(true)
+    expect(city('one', 1, 'C4', 'C4').failed).toEqual(['success'])
+  })
+
+  it('a cópia antiga responde mais rápido, e nem por isso ganha: as duas saídas rendem parecido', () => {
+    const [one, stale] = [city('one', 1, 'M2', 'C2'), city('stale', 1, 'C4', 'C4')]
+    expect(stale.time).toBeLessThan(one.time - 1000)
+    expect(Math.abs(stale.points - one.points)).toBeLessThan(3)
+  })
+
+  it('a referência passa, e a família de memória rende mais que ela', () => {
+    const reference = scoreDesign(level.id, solve(level))
+    expect(reference?.passed).toBe(true)
+    expect(city('one', 1, 'M2', 'C2').points).toBeGreaterThan(reference?.points ?? 100)
   })
 })

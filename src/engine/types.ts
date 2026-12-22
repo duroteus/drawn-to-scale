@@ -46,6 +46,32 @@ export type MachineId = 'G1' | 'G2' | 'G4' | 'G8' | 'C2' | 'C4' | 'C8' | 'M2' | 
 export type Balance = 'round' | 'weighted' | 'least'
 
 /**
+ * Modo avançado: o que o aplicativo dos usuários faz quando uma tentativa fica sem resposta
+ * ou volta com erro.
+ * - now: manda de novo na hora.
+ * - never: não manda de novo, mostra o erro.
+ * - wait: manda de novo, mas faz uma pausa antes, e cada pausa é o dobro da anterior.
+ */
+export type Retry = 'now' | 'never' | 'wait'
+
+/**
+ * Modo avançado: quem vai ao banco quando a cópia do cache vence.
+ * - all: todos os que chegam enquanto a cópia nova não fica pronta.
+ * - one: só o primeiro. Os outros esperam no cache pela cópia nova.
+ * - stale: só o primeiro. Os outros recebem a cópia vencida.
+ */
+export type Refill = 'all' | 'one' | 'stale'
+
+/** As escolhas de uma peça que não são de máquina (as opções de cada uma ficam em `pieces.ts`). */
+export interface Choices {
+  balance: Balance
+  retry: Retry
+  refill: Refill
+}
+
+export type ChoiceId = keyof Choices
+
+/**
  * Modo avançado: quanto pesa um tipo de pedido. O tamanho decide quanto tempo de CPU
  * ele gasta em cada máquina; a memória é o que ele ocupa enquanto está dentro de uma.
  */
@@ -54,9 +80,14 @@ export interface Packet {
   mb: number
   /** Memória ocupada enquanto está dentro de uma máquina, em MB. */
   mem: number
+  /**
+   * Consulta pesada: quantos MB o banco lê pra montar a resposta (somar os gols de um
+   * campeonato lê bem mais do que a tabela pronta pesa). Ausente: só o tamanho dela.
+   */
+  scan?: number
 }
 
-export interface PieceNode {
+export interface PieceNode extends Partial<Choices> {
   id: string
   kind: PieceKind
   /**
@@ -71,11 +102,6 @@ export interface PieceNode {
   size?: Size
   /** Modo avançado: a máquina do catálogo em que a peça roda. Ausente é a menor (G1). */
   machine?: MachineId
-  /**
-   * Modo avançado: como o balanceador distribui os pedidos. Ausente é o rodízio simples,
-   * que é como todo balanceador novo começa.
-   */
-  balance?: Balance
   /** Peça que já veio na prancha: pode mover, religar e trocar de tamanho, não pode remover. */
   fixed?: boolean
   /** Peça que já veio na prancha numa máquina que não dá pra trocar (já está comprada). */
@@ -136,6 +162,20 @@ export interface ScenarioEvent {
   target: CrashTarget
   /** Volta ao normal depois de tantos segundos. Ausente: não volta durante o ensaio. */
   recoverAfter?: number
+  /** `slow` num banco: quantas vezes mais devagar ele trabalha. O serviço de fora tem o tempo dele. */
+  factor?: number
+}
+
+/** Como o aplicativo dos usuários insiste, em segundos. O que ele faz entre as tentativas é o jogador quem escolhe. */
+export interface RetryRules {
+  /** Quanto o aplicativo espera a resposta de uma tentativa. */
+  answer: number
+  /** Quantas vezes ele tenta, contando a primeira. */
+  tries: number
+  /** A pausa antes da segunda tentativa. As seguintes dobram. */
+  pause: number
+  /** Quanto o usuário espera ao todo antes de desistir. */
+  patience: number
 }
 
 /** Um trecho do roteiro do ensaio. O rótulo de cada fase fica com os textos da prancha. */
@@ -155,6 +195,8 @@ export interface TimeLimit {
 export type Requirement =
   | { type: 'success'; min: number; kinds?: ReqKind[] }
   | TimeLimit
+  /** Das respostas, quantas não saíram de uma cópia vencida do cache. */
+  | { type: 'fresh'; min: number }
   | { type: 'jobs'; min: number }
   | { type: 'budget'; max: number }
 
@@ -184,6 +226,10 @@ export interface Level {
    * máquinas (CPU e memória) no lugar dos tamanhos P, M e G.
    */
   packets?: Partial<Record<ReqKind, Packet>>
+  /** Modo avançado: o aplicativo dos usuários tenta de novo, e o jogador escolhe como (`Retry`). */
+  retry?: RetryRules
+  /** Modo avançado: a cópia do cache vence depois de tantos segundos, e o jogador escolhe quem busca a nova (`Refill`). */
+  expires?: number
   /** O que já vem desenhado. */
   preset: Design
 }
@@ -210,6 +256,7 @@ export type FailReason =
   | 'queue-full' // fila cheia
   | 'no-handler' // a peça não sabe atender isso
   | 'timeout' // o usuário desistiu de esperar
+  | 'no-answer' // o aplicativo desistiu: nenhuma tentativa voltou a tempo
   | 'worker-no-db' // worker sem banco pra gravar o resultado
   | 'job-stuck' // tarefa aceita, mas não processada até o fim
 
@@ -225,6 +272,12 @@ export interface Hop {
   shape: HopShape
   /** O pedido é de um robô: a animação desenha diferente. */
   bot?: boolean
+  /** Outra tentativa de um pedido que já tinha ido. */
+  again?: boolean
+  /** Até quando o aplicativo espera esta tentativa. Depois disso ela segue viagem, mas ninguém está esperando. */
+  until?: number
+  /** A resposta saiu de uma cópia vencida do cache. */
+  old?: boolean
 }
 
 /**
@@ -257,10 +310,16 @@ export type SimEventBody =
   | { code: 'fixed'; node: number }
   /** O balanceador `node`, no menos conexões, está mandando pedidos a mais pra peça com defeito `to`. */
   | { code: 'lured'; node: number; to: number }
-  /** O serviço de fora ficou lento. */
-  | { code: 'slow'; node: number }
-  /** O serviço de fora voltou a responder no tempo normal. */
+  /** O serviço de fora ficou lento. Se foi o banco, `factor` diz quantas vezes. */
+  | { code: 'slow'; node: number; factor?: number }
+  /** O serviço de fora, ou o banco, voltou ao tempo normal. */
   | { code: 'fast'; node: number }
+  /** O aplicativo dos usuários mandou de novo o primeiro pedido que ficou sem resposta. */
+  | { code: 'resend'; node: number }
+  /** Pelo menos metade do que chega no banco é repetição: `again` dos últimos `of` pedidos. */
+  | { code: 'flood'; node: number; again: number; of: number }
+  /** Venceu a primeira cópia do cache que tinha gente querendo: até a nova chegar, `others` pedidos fizeram o que `how` manda. */
+  | { code: 'refill'; node: number; how: Refill; others: number }
   /** O disjuntor abriu: passa a recusar na hora, sem chamar o serviço `of`. */
   | { code: 'tripped'; node: number; of: number }
   /** O disjuntor fechou de novo: o serviço voltou a responder. */
@@ -293,6 +352,10 @@ export interface ReqRec {
   where: number
   /** Índice da peça que mais segurou o pedido, até a resposta chegar ou o usuário desistir. */
   held: number
+  /** Quantas vezes o aplicativo mandou este pedido. Só nas pranchas em que ele tenta de novo. */
+  tries?: number
+  /** A resposta saiu de uma cópia vencida do cache. */
+  old?: boolean
   /** Tarefas: quando terminou de ser processada. */
   jobDone?: number
   jobFail?: FailReason
@@ -309,6 +372,12 @@ export interface NodeStats {
   peakQueue: number
   /** Modo avançado: o máximo de memória ocupada, em MB. */
   peakMem: number
+  /** Dos recebidos, quantos eram outra tentativa de um pedido que já tinha vindo. Nos usuários, quantas vezes o aplicativo mandou de novo. */
+  again?: number
+  /** Banco: dos recebidos, quantos pediam o que outro já estava buscando. */
+  same?: number
+  /** Cache: quantas respostas saíram de cópia vencida. */
+  old?: number
 }
 
 /** Estado das peças amostrado a cada `dt` ms, em arrays achatados [quadro * n + peça]. */
@@ -356,7 +425,7 @@ export interface Check {
 }
 
 /** O que o laudo conta: um motivo, a peça onde aconteceu e em quantos pedidos. */
-export type Cause = Loss | Delay
+export type Cause = Loss | Delay | Stale
 
 interface Blame {
   node: number
@@ -366,6 +435,11 @@ interface Blame {
    * tinha núcleo livre (posição dele no desenho). Não faltava máquina: faltava dividir.
    */
   spare?: number
+  /**
+   * De tudo o que chegou nesta peça, quanto era repetição: outra tentativa, ou a mesma busca que
+   * outro já fazia. `short`: nem sem a repetição os núcleos dela dariam conta do que chega.
+   */
+  waste?: { kind: 'again' | 'same'; count: number; of: number; short?: true }
 }
 
 /** Pedidos que se perderam pelo mesmo motivo, na mesma peça. */
@@ -373,6 +447,15 @@ export interface Loss extends Blame {
   reason: FailReason
   /** true: são tarefas que não foram processadas (não pedidos recusados). */
   job: boolean
+  /** Desistência numa prancha em que o aplicativo tenta de novo: quantos ms se esperou, e em quantas tentativas. */
+  after?: number
+  tries?: number
+}
+
+/** Respostas que saíram de uma cópia vencida do cache, quando a prancha limita quantas podem. */
+export interface Stale extends Blame {
+  reason: 'old'
+  job: false
 }
 
 /** Pedidos que foram atendidos, mas depois do tempo que a prancha pede, e a peça que mais segurou eles. */

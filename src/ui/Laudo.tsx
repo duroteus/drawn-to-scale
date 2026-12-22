@@ -1,4 +1,4 @@
-import { overBudgetOnly, tooSlow } from '../engine/evaluate.ts'
+import { overBudgetOnly, tooOld, tooSlow } from '../engine/evaluate.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
@@ -106,6 +106,9 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   const lost = shown.total - shown.ok
   const over = overBudgetOnly(shown)
   const slow = tooSlow(shown)
+  const old = tooOld(shown)
+  // Fora o que se perdeu: as respostas demoraram demais, ou saíram de cópia vencida demais.
+  const besides = `${slow ? ` ${t.report.slow(slow)}` : ''}${old ? ` ${t.report.old(slow ? 'failed' : old)}` : ''}`
   // No modo avançado ainda não há medalha por custo: ela vai sair das soluções enviadas.
   const medal = medalOf(level.id, verdict.cost, successOf(result))
   const gold = goldOf(level.id)
@@ -123,11 +126,11 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
         <>
       <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
       <Cases live={!compact} />
-      {causes.length === 0 || slow === 'none' ? (
+      {causes.length === 0 || slow === 'none' || old === 'none' ? (
         <>
           <p>
             {t.report.allServed(shown.total)}
-            {slow && ` ${t.report.slow(slow)}`}
+            {besides}
           </p>
           {over && <p>{t.report.overBudget(t.format.money(over.cost), t.format.money(over.max))}</p>}
         </>
@@ -136,14 +139,14 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
           {lost > 0 ? t.report.lost(lost, shown.total) : t.report.unfinished}
           {/* Aprovado com perdas: elas cabem no que a prancha pede, e o laudo diz isso logo. */}
           {shown.passed && ` ${result.cases ? t.report.toleratedCase : t.report.tolerated}`}
-          {slow && ` ${t.report.slow(slow)}`}
+          {besides}
         </p>
       )}
       {(causes.length > 0 || idle.length > 0) && (
         <ul className={`laudo__causes pencil${shown.passed ? ' is-tolerated' : ''}`}>
           {/* Cada linha tem uma dica: passando o cursor, ela explica por que aquilo acontece e o que evitaria. */}
           {causes.map((c, i) => (
-            <Hint key={i} tag="li" tip={<CauseTip cause={c} design={design} />}>
+            <Hint key={i} tag="li" tip={<CauseTip causes={[c]} design={design} />}>
               {t.cause(c, design, wordsOf(t, level).requests)}
             </Hint>
           ))}

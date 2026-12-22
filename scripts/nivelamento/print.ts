@@ -1,5 +1,5 @@
-import { tooSlow } from '../../src/engine/evaluate.ts'
-import type { Design, PieceKind, Requirement, ScenarioEvent, SimResult, Size, Stream } from '../../src/engine/types.ts'
+import { tooOld, tooSlow } from '../../src/engine/evaluate.ts'
+import type { ChoiceId, Design, PieceKind, Requirement, ScenarioEvent, SimResult, Size, Stream } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
 import type { Medal } from '../../src/game/medals.ts'
 import { placeOf, requestsOf } from './game.ts'
@@ -39,6 +39,8 @@ function measured(game: Game, req: Requirement, value: number): string {
   switch (req.type) {
     case 'success':
       return `${format.rate(value)}${of} atendidos`
+    case 'fresh':
+      return `${format.rate(value)} em dia`
     case 'jobs':
       return `${format.rate(value)} das tarefas prontas`
     case 'p95':
@@ -97,12 +99,14 @@ function example(sheet: Sheet, { example: build }: Tally): string[] {
 }
 
 /** Quem é atingido, pela regra da prancha. */
-function targetOf(game: Game, level: GameLevel, { target }: ScenarioEvent): string {
+function targetOf(sheet: Sheet, { target }: ScenarioEvent): string {
+  const { game, level } = sheet
   if ('id' in target) {
     const piece = level.preset.nodes.find((n) => n.id === target.id)
     return piece ? game.pt.pieceName(piece) : target.id
   }
   const name = game.pt.pieces[target.kind].name.toLowerCase()
+  if (sheet.single(target.kind)) return `o ${name}`
   switch (target.pick) {
     case 'each':
       return `cada ${name}, um por ensaio, e vale o pior caso`
@@ -115,16 +119,16 @@ function targetOf(game: Game, level: GameLevel, { target }: ScenarioEvent): stri
 
 const HAPPENS: Record<ScenarioEvent['type'], string> = { crash: 'cai', fault: 'passa a responder tudo com erro, na hora', slow: 'fica lento' }
 
-function accident(game: Game, level: GameLevel, event: ScenarioEvent): string {
-  const back = event.recoverAfter === undefined ? 'e não volta' : `e volta ao normal ${game.pt.format.number(event.recoverAfter)} s depois`
-  return `aos ${game.pt.format.number(event.at)} s, ${targetOf(game, level, event)}: ${HAPPENS[event.type]} ${back}`
+function accident(sheet: Sheet, event: ScenarioEvent): string {
+  const { number } = sheet.game.pt.format
+  const back = event.recoverAfter === undefined ? 'e não volta' : `e volta ao normal ${number(event.recoverAfter)} s depois`
+  return `aos ${number(event.at)} s, ${targetOf(sheet, event)}: ${event.factor ? `fica ${number(event.factor)} vezes mais lento` : HAPPENS[event.type]} ${back}`
 }
 
 function victims(sheet: Sheet, m: Measures): string[] {
-  const { game, level } = sheet
   const v = m.victims
   if (!v) return ['QUEM CAI', '  nada cai nem falha nesta prancha']
-  const out = level.events.map((e) => accident(game, level, e))
+  const out = sheet.level.events.map((e) => accident(sheet, e))
   if (m.calm) out.push(`das reprovadas que cabem no orçamento, ${ratio(m.calm)} passariam sem o acidente`)
   if (v.rule === 'busiest' || v.rule === 'first') {
     out.push(
@@ -152,6 +156,7 @@ function report(sheet: Sheet, m: Measures): string[] {
   }
   out.push(`nenhum conselho mostrado melhora o resultado em ${ratio(r.deadEnds)}`, ...example(sheet, r.deadEnds))
   if (r.noRoom.of) out.push(`diz que um vizinho tinha núcleo livre, e nenhum outro algoritmo diminui a perda ou a demora em ${ratio(r.noRoom)}`, ...example(sheet, r.noRoom))
+  if (r.noWaste.of) out.push(`diz que muito do que chega é repetição, e o que ele manda fazer contra isso não diminui a perda ou a demora em ${ratio(r.noWaste)}`, ...example(sheet, r.noWaste))
   if (level.requirements.some((req) => req.type === 'p95')) {
     out.push(`reprovou no tempo de resposta e o laudo não fala de espera nem de peça cheia em ${ratio(r.silent)}`, ...example(sheet, r.silent))
     out.push(`  das que só reprovaram no tempo, em ${ratio(r.silentAlone)}`, ...example(sheet, r.silentAlone))
@@ -179,7 +184,7 @@ export function measureLines(sheet: Sheet, m: Measures): string[] {
     ...(m.laudo.endings.length
       ? indent([
           `as aprovadas de quem lê o laudo usam: ${share(m.used.kinds, (kind) => kind)}`,
-          ...(m.used.balances.length ? [`  algoritmo: ${share(m.used.balances, (balance) => balance)}`] : []),
+          ...m.used.choices.map(({ kind, options }) => `  ${kind}: ${share(options, (option) => option)}`),
         ])
       : []),
     '',
@@ -270,15 +275,15 @@ export function rehearsalLines(sheet: Sheet, texts: Texts, { build, design, run,
   }
 
   out.push('', 'O LAUDO, COMO O JOGADOR LÊ (as linhas de dentro abrem ao passar o cursor)')
-  const loss = tooSlow(verdict)
-  const slow = loss && texts.report.slow ? ` ${texts.report.slow(loss)}` : ''
-  if (!verdict.causes.length || loss === 'none') {
-    out.push(`  ${texts.report.allServed(verdict.total)}${slow}`)
+  const [slow, old] = [tooSlow(verdict), tooOld(verdict)]
+  const besides = `${slow && texts.report.slow ? ` ${texts.report.slow(slow)}` : ''}${old && texts.report.old ? ` ${texts.report.old(slow ? 'failed' : old)}` : ''}`
+  if (!verdict.causes.length || slow === 'none' || old === 'none') {
+    out.push(`  ${texts.report.allServed(verdict.total)}${besides}`)
     const over = game.overBudgetOnly(verdict)
     if (over) out.push(`  ${texts.report.overBudget(texts.format.money(over.cost), texts.format.money(over.max))}`)
   } else {
     const tolerated = verdict.passed ? ` ${(run.cases && texts.report.toleratedCase) || texts.report.tolerated}` : ''
-    out.push(`  ${lost > 0 ? texts.report.lost(lost, verdict.total) : texts.report.unfinished}${tolerated}${slow}`)
+    out.push(`  ${lost > 0 ? texts.report.lost(lost, verdict.total) : texts.report.unfinished}${tolerated}${besides}`)
   }
   verdict.causes.slice(0, SHOWN).forEach((cause, i) => {
     // A segunda e a terceira linha são a dica que abre ao passar o cursor na primeira.
@@ -301,9 +306,15 @@ export function rehearsalLines(sheet: Sheet, texts: Texts, { build, design, run,
 
   out.push('', 'AS PEÇAS')
   design.nodes.forEach((node, i) => {
-    if (node.kind === 'client') return
     const s = run.stats[i]
+    if (node.kind === 'client') {
+      if (s.again) out.push(`  ${pad(node.id, 12)}${pad(texts.pieceName(node), 20)}o aplicativo mandou de novo ${s.again} vezes`)
+      return
+    }
     const parts = [`recebeu ${s.received}`, `respondeu ${s.done}`]
+    if (s.again) parts.push(`${s.again} eram tentativas repetidas`)
+    if (s.same) parts.push(`${s.same} pediam o que outro já buscava`)
+    if (s.old) parts.push(`${s.old} respostas de cópia vencida`)
     if (s.rejected) parts.push(`recusou ${s.rejected}`)
     if (s.lost) parts.push(`perdeu ${s.lost} na queda`)
     if (s.hits + s.misses) parts.push(`acertou ${percent(s.hits, s.hits + s.misses)}`)
@@ -338,7 +349,17 @@ function priceOf(sheet: Sheet, kind: PieceKind): string {
   return `de ${money(Math.min(...costs))} a ${money(Math.max(...costs))}, conforme a máquina`
 }
 
-function reading(sheet: Sheet, texts: Texts, words: Record<'title' | 'ask' | 'story' | 'scenario' | 'phases' | 'needs' | 'score' | 'hints' | 'lesson' | 'vertical' | 'sums', string>): string[] {
+/** Toda prancha do modo avançado tem esta escolha? Então ela é regra do jogo, e não da prancha. */
+const isRule = (game: Game, id: ChoiceId): boolean => game.SHEETS.every((l) => !l.packets || game.CHOICES[id].open(l))
+
+/** O que o jogador lê sobre uma escolha que não é de máquina. À esquerda, como ela se escreve numa montagem. */
+function choiceLines(game: Game, texts: Texts, id: ChoiceId, on: string, level?: GameLevel): string[] {
+  const { pick, names, does, note, facts } = texts[id]
+  const { kind, options } = game.CHOICES[id]
+  return [`${on} ${kind}, "${pick}":`, ...indent([...(level ? (facts?.(level) ?? []) : []), ...options.map((o) => `${pad(o, 10)}${names[o]}. ${does[o]}`), note])]
+}
+
+function reading(sheet: Sheet, texts: Texts, words: Record<'title' | 'ask' | 'story' | 'scenario' | 'phases' | 'needs' | 'score' | 'choice' | 'hints' | 'lesson' | 'vertical' | 'sums', string>): string[] {
   const { level, game } = sheet
   const text = texts.levels[level.id]
   const requests = requestsOf(texts, level)
@@ -357,6 +378,7 @@ function reading(sheet: Sheet, texts: Texts, words: Record<'title' | 'ask' | 'st
     const limits = game.limitsOf(level)
     if (limits) out.push(`${words.score}: ${texts.score.brief(level.weights.time, level.weights.cost, texts.format.seconds(limits.time), texts.format.money(limits.cost))}`)
   }
+  for (const { id } of sheet.choices) if (!isRule(game, id)) out.push(...choiceLines(game, texts, id, words.choice, level))
   out.push(`${words.hints}:`, ...text.hints.map((hint, i) => `  ${i + 1}. ${hint}`))
   out.push(`${words.lesson}: ${text.lesson.title}`, `  ${text.lesson.body}`)
   if (text.lesson.vertical) out.push(`  ${words.vertical}: ${text.lesson.vertical}`)
@@ -412,6 +434,7 @@ export function sheetLines(sheet: Sheet): string[] {
         phases: 'Fases',
         needs: 'O projeto precisa de',
         score: 'Nota',
+        choice: 'Escolha no',
         hints: 'Dicas (só quando ele pede)',
         lesson: 'Lição (só depois de aprovar)',
         vertical: 'Se aprovou sem balanceador',
@@ -429,6 +452,7 @@ export function sheetLines(sheet: Sheet): string[] {
         phases: 'Phases',
         needs: 'The design needs',
         score: 'Score',
+        choice: 'Choice on',
         hints: 'Hints (only when asked for)',
         lesson: 'Lesson (only after passing)',
         vertical: 'If it passed without a load balancer',
@@ -440,8 +464,8 @@ export function sheetLines(sheet: Sheet): string[] {
       `Movimento durante ${level.duration} s, e mais ${level.drain} s pra terminar o que ficou:`,
       ...indent(Object.values(level.traffic).flat().map((s) => streamLine(game, game.pt, level, s))),
       `No total: ${[...sent].map(([kind, n]) => `${n} ${kind}`).join(', ')}`,
-      ...(level.packets ? [`Cada pedido: ${Object.entries(level.packets).map(([kind, p]) => `${kind} ${mb(p.mb)} MB, ocupando ${mb(p.mem)} MB de memória`).join(' · ')}`] : []),
-      `Acidente: ${level.events.length ? level.events.map((e) => accident(game, level, e)).join('; ') : 'nenhum'}`,
+      ...(level.packets ? [`Cada pedido: ${Object.entries(level.packets).map(([kind, p]) => `${kind} ${mb(p.mb)} MB, ocupando ${mb(p.mem)} MB de memória${p.scan ? ` (o banco lê ${mb(p.scan)} MB)` : ''}`).join(' · ')}`] : []),
+      `Acidente: ${level.events.length ? level.events.map((e) => accident(sheet, e)).join('; ') : 'nenhum'}`,
       `Já vem na folha: ${sheet.say(sheet.start) || 'só os usuários'}${sheet.start.some((p) => p.locked) ? ` (não trocam de máquina: ${sheet.say(sheet.start.filter((p) => p.locked))})` : ''}`,
       `Dá pra acrescentar${sheet.advanced || level.resize ? '' : ' (sem escolher tamanho)'}:`,
       ...indent(pieces.length ? pieces : ['nada']),
@@ -477,9 +501,7 @@ export function rulesLines(game: Game): string[] {
     `  ${pt.machines.sheet.managed}`,
     `  Um núcleo dá conta de: ${(Object.keys(SPEED) as (keyof typeof SPEED)[]).map((key) => `${pt.machines.sheet.speed[key].toLowerCase()}, ${number(SPEED[key])} MB/s`).join(' · ')}`,
     ...indent(pt.machines.sheet.rules),
-    '  Algoritmos do balanceador:',
-    ...indent(game.BALANCES.map((b) => `${pad(b, 10)}${pt.balance.names[b]}. ${pt.balance.does[b]}`), '    '),
-    `    ${pt.balance.note}`,
+    ...indent((Object.keys(game.CHOICES) as ChoiceId[]).filter((id) => isRule(game, id)).flatMap((id) => choiceLines(game, pt, id, 'Escolha no'))),
     '  Nota: tempo e custo valem de 0 (no limite da prancha) a 100 (em zero), com o peso que a prancha der a cada um.',
     '',
     'TEMPOS',

@@ -1,4 +1,5 @@
 import type { Design, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
+import type { Scope } from '../game/scope.ts'
 import type { Locale } from './detect.ts'
 import type { Format, PieceRef, PieceStateId, PieceText } from './types.ts'
 
@@ -44,6 +45,28 @@ export function sharesReads(design: Design, db: PieceNode): boolean {
   const replicas = design.wires.filter((w) => w.from === db.id && kindOf(w.to) === 'replica').map((w) => w.to)
   return replicas.some((replica) => callers(replica).some((from) => from !== db.id && mine.includes(from)))
 }
+
+/**
+ * `node` já tem a ajuda de uma peça do tipo `kind`? A CDN e o limitador ficam na entrada, na
+ * frente de todo mundo. O cache e a fila ajudam quem está ligado neles: um banco só tem a ajuda
+ * do cache se todo servidor que chama ele tiver um. A réplica divide leituras com o banco dela.
+ */
+export function helped(design: Design, node: PieceNode, kind: PieceKind): boolean {
+  const kindOf = (id: string) => design.nodes.find((n) => n.id === id)?.kind
+  if (kind === 'cdn' || kind === 'limiter') return design.wires.some((w) => kindOf(w.to) === kind)
+  if (kind === 'replica') return node.kind === 'replica' || sharesReads(design, node)
+  if (kind !== 'cache' && kind !== 'queue') return false
+  const servers = node.kind === 'server' ? [node.id] : design.wires.filter((w) => w.to === node.id && kindOf(w.from) === 'server').map((w) => w.from)
+  return servers.length > 0 && servers.every((id) => design.wires.some((w) => w.from === id && kindOf(w.to) === kind))
+}
+
+/**
+ * Vale sugerir a peça `kind` pra aliviar `node`? Se ela já está ligada, não. No projeto da
+ * padaria, vale mesmo que ela só apareça mais adiante. No modo avançado cada prancha é um
+ * desafio solto: o que ela não tem não ajuda em nada.
+ */
+export const worth = (kind: PieceKind, node: PieceNode, design: Design, scope: Scope): boolean =>
+  !helped(design, node, kind) && (!scope.machines || scope.has(kind) === 'here')
 
 /** "1 pedido", "3 pedidos" */
 export function count(n: number, one: string, many: string): string {
@@ -96,6 +119,7 @@ export function requirementValue(format: Format, type: Requirement['type'], valu
   if (Number.isNaN(value)) return '—'
   switch (type) {
     case 'success':
+    case 'fresh':
     case 'jobs':
       return format.rate(value)
     case 'p95':

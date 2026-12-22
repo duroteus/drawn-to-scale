@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent, RefObject } from 'react'
 import { PIECE, SHEET, spliceInto } from '../engine/design.ts'
-import { balanceOf, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
+import { choiceIn, chosen, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
+import type { ChoiceTexts } from '../i18n/types.ts'
 import { clockView } from '../state/clock.ts'
 import { designOf, dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select, shownRun } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
@@ -19,7 +20,7 @@ interface Live {
   up: boolean
   /** No ar, mas com a versão com defeito: respondendo erro. */
   faulty: boolean
-  /** No ar, mas demorando pra responder (serviço de fora travado). */
+  /** No ar, mas demorando pra responder (serviço de fora travado, banco lento). */
   slow: boolean
   aux: number
   /** Modo avançado: memória ocupada, em MB. */
@@ -51,21 +52,38 @@ function Pips({ on, total, kind }: { on: number; total: number; kind: 'slot' | '
   )
 }
 
+/**
+ * A escolha que vale nesta peça, em poucas palavras: o algoritmo do balanceador, o que o
+ * aplicativo faz sem resposta, quem busca a cópia do cache. `null` em peça que não tem.
+ */
+function useChoice(node: PieceNode): string | null {
+  const level = useStore(game, levelOf)
+  const texts: ChoiceTexts = useT()
+  const id = choiceIn(level, node.kind)
+  if (!id) return null
+  const short: Record<string, string> = texts[id].short
+  return short[chosen(node, id)]
+}
+
 /** A linha embaixo do nome durante o ensaio: vagas ocupadas, fila, acerto do cache. */
-function Status({ node, live, packets }: { node: PieceNode; live: Live; packets: Level['packets'] }) {
+function Status({ node, live, packets, choice }: { node: PieceNode; live: Live; packets: Level['packets']; choice: string | null }) {
   const spec = specOf(node, packets)
   const t = useT()
+  // Um banco lento continua mostrando os núcleos e a memória: é neles que se vê o que o atraso faz.
+  const gauged = packets && usesMachine(node.kind) && node.kind !== 'cache'
   if (!live.up) return <span className="token__meta">{t.piece.down}</span>
   if (live.faulty) return <span className="token__meta">{t.piece.faulty}</span>
-  if (live.slow) return <span className="token__meta">{t.piece.slow}</span>
+  if (live.slow && !gauged) return <span className="token__meta">{t.piece.slow}</span>
   if (node.kind === 'breaker') {
     return <span className="token__meta">{live.aux === 1 ? t.piece.breaker.open : live.aux > 0 ? t.piece.breaker.testing : t.piece.breaker.closed}</span>
   }
   if (node.kind === 'limiter') return <span className="token__meta">{live.aux > 0 ? t.piece.cut(live.aux) : <>&nbsp;</>}</span>
-  // Modo avançado: o balanceador mostra o algoritmo que está valendo.
-  if (packets && node.kind === 'lb') return <span className="token__meta">{t.balance.short[balanceOf(node)]}</span>
+  // Quem tem uma escolha mostra a que está valendo. O cache mostra o resultado dela: os acertos ou,
+  // enquanto a cópia nova não chega, quantos estão parados esperando.
+  if (choice && node.kind !== 'cache') return <span className="token__meta">{choice}</span>
+  if (choice && live.waiting > 0) return <span className="token__meta">{t.piece.held(live.waiting)}</span>
   // Modo avançado: os núcleos ocupados e, ao lado, quanto da memória está tomada.
-  if (packets && usesMachine(node.kind) && node.kind !== 'cache') {
+  if (gauged) {
     const memory = Math.min(100, Math.round((100 * live.mem) / memoryOf(machineOf(node))))
     return (
       <span className="token__load" aria-label={t.machines.load(live.busy, spec.slots, memory)}>
@@ -74,6 +92,7 @@ function Status({ node, live, packets }: { node: PieceNode; live: Live; packets:
           <i style={{ width: `${memory}%` }} />
         </span>
         {node.kind === 'replica' && live.aux === 1 && <span className="token__tag">{t.piece.primary}</span>}
+        {live.slow && <span className="token__tag">{t.piece.slow}</span>}
       </span>
     )
   }
@@ -267,8 +286,8 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
   const faulty = live !== null && (live.faulty || live.slow)
   // Disjuntor aberto: a peça avisa, em vermelho, que está recusando.
   const tripped = live !== null && node.kind === 'breaker' && live.aux === 1
-  // Modo avançado: o algoritmo do balanceador vai escrito embaixo dele, no lugar do preço fixo.
-  const balance = packets && node.kind === 'lb' ? t.balance.short[balanceOf(node)] : null
+  // Modo avançado: o que está escolhido na peça vai escrito embaixo dela, no lugar do preço.
+  const choice = useChoice(node)
   // O que vai no lugar do preço em quem não custa nada: os usuários, e o serviço de fora.
   const free = node.kind === 'partner' ? t.piece.outside : t.piece.customers
 
@@ -388,10 +407,10 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
       <Model kind={node.kind} size={68} />
       <span className="token__name">{t.pieceName(node)}</span>
       {live ? (
-        <Status node={node} live={live} packets={packets} />
+        <Status node={node} live={live} packets={packets} choice={choice} />
       ) : (
         <span className="token__meta token__meta--static">
-          {balance ?? (spec.cost ? t.format.money(spec.cost) : free)}
+          {choice ?? (spec.cost ? t.format.money(spec.cost) : free)}
           {size > 1 && <span className="token__size">{t.sizes[size].letter}</span>}
           {machine && <span className="token__size">{machine.id}</span>}
         </span>

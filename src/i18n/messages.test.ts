@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { runTest } from '../engine/evaluate.ts'
 import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
-import type { Cause, Design, FailReason, PieceKind, PieceNode, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
+import type { Cause, Design, FailReason, PieceKind, PieceNode, Refill, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
-import { CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS } from '../game/levels.ts'
+import { ADVANCED, CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS, levelById } from '../game/levels.ts'
 import { scopeOf } from '../game/scope.ts'
 import type { Reach, Scope } from '../game/scope.ts'
 import { solve } from '../game/solutions.ts'
@@ -129,6 +129,7 @@ const REASONS: Record<FailReason, true> = {
   'queue-full': true,
   'no-handler': true,
   timeout: true,
+  'no-answer': true,
   'worker-no-db': true,
   'job-stuck': true,
 }
@@ -137,12 +138,20 @@ const reasons = Object.keys(REASONS) as FailReason[]
 /** Respostas que passaram do tempo, na peça que mais segurou elas. */
 const late = (node: number, count: number, ...kinds: ReqKind[]): Cause => ({ reason: 'late', node, count, job: false, req: { type: 'p95', max: 2500, ...(kinds.length ? { kinds } : {}) } })
 
+/** Respostas que saíram de cópia vencida. */
+const expired = (node: number, count: number): Cause => ({ reason: 'old', node, count, job: false })
+
 /** Tudo o que o laudo pode contar sobre uma peça. */
 const causesAt = (node: number, count: number): Cause[] => [
   ...reasons.map((reason): Cause => ({ reason, node, count, job: reason === 'job-stuck' })),
   late(node, count),
   late(node, count, 'read'),
   { ...late(node, count), spare: at('server') },
+  // Onde o aplicativo tenta de novo, o laudo diz quanto se esperou, e em quantas tentativas.
+  { reason: 'timeout', node, count, job: false, after: 20_000 },
+  ...[1, 4].map((tries): Cause => ({ reason: 'no-answer', node, count, job: false, after: 3000, tries })),
+  expired(node, count),
+  ...(['again', 'same'] as const).flatMap((kind) => [1, 12].flatMap((n) => [{}, { short: true as const }].map((more): Cause => ({ ...late(node, count), waste: { kind, count: n, of: 12, ...more } })))),
 ]
 
 const EVENTS: Record<SimEvent['code'], SimEvent[]> = {
@@ -154,11 +163,17 @@ const EVENTS: Record<SimEvent['code'], SimEvent[]> = {
   fault: [{ t: 12_000, tone: 'bad', code: 'fault', node: at('server') }],
   fixed: [{ t: 18_000, tone: 'good', code: 'fixed', node: at('server') }],
   lured: [{ t: 13_000, tone: 'warn', code: 'lured', node: at('lb'), to: at('server') }],
-  slow: [{ t: 10_000, tone: 'bad', code: 'slow', node: at('partner') }],
+  slow: [
+    { t: 10_000, tone: 'bad', code: 'slow', node: at('partner') },
+    { t: 8000, tone: 'bad', code: 'slow', node: at('db'), factor: 10 },
+  ],
   fast: [{ t: 18_000, tone: 'good', code: 'fast', node: at('partner') }],
   tripped: [{ t: 12_000, tone: 'warn', code: 'tripped', node: at('breaker'), of: at('partner') }],
   reset: [{ t: 19_000, tone: 'good', code: 'reset', node: at('breaker') }],
   limiting: [{ t: 9000, tone: 'good', code: 'limiting', node: at('limiter') }],
+  resend: [{ t: 13_000, tone: 'warn', code: 'resend', node: at('client') }],
+  flood: [{ t: 16_000, tone: 'bad', code: 'flood', node: at('db'), again: 10, of: 20 }],
+  refill: (['all', 'one', 'stale'] as const).flatMap((how) => [1, 5].map((others): SimEvent => ({ t: 12_000, tone: 'info', code: 'refill', node: at('cache'), how, others }))),
   detected: [
     { t: 11_000, tone: 'info', code: 'detected', node: at('server'), by: [at('lb')] },
     { t: 11_000, tone: 'info', code: 'detected', node: at('db'), by: [at('server'), at('worker')] },
@@ -192,6 +207,52 @@ describe('os dois idiomas', () => {
     }
     expect(pt.pieces.server.facts(specOf({ kind: 'server', size: 4 }))[0]).toBe('Atende 12 pedidos por vez')
     expect(en.pieces.db.facts(specOf({ kind: 'db', size: 2 }))[0]).toBe('Handles 6 operations at a time')
+  })
+
+  it('descrevem as regras das escolhas com os números da prancha, só onde elas existem', () => {
+    for (const level of ADVANCED) {
+      for (const choice of ['retry', 'refill'] as const) {
+        const [mine, theirs] = [pt[choice].facts!(level), en[choice].facts!(level)]
+        expect(mine.length > 0, `${level.id}: ${choice}`).toBe(choice === 'retry' ? level.retry !== undefined : level.expires !== undefined)
+        expect(theirs.length, `${level.id}: ${choice}`).toBe(mine.length)
+        for (const fact of [...mine, ...theirs]) sound(fact, `${level.id}: ${choice}`)
+      }
+    }
+    expect(pt.retry.facts!(levelById('resultado'))).toEqual([
+      'O aplicativo espera 3 s pela resposta',
+      'São até 4 tentativas ao todo',
+      'A primeira pausa, se tiver, é de 3 s',
+      'A pessoa desiste depois de 20 s',
+    ])
+    expect(en.retry.facts!(levelById('resultado'))).toEqual([
+      'The app waits 3 s for an answer',
+      'It makes up to 4 attempts in all',
+      'The first pause, if any, is 3 s',
+      'The person gives up after 20 s',
+    ])
+    expect(pt.refill.facts!(levelById('placar'))).toEqual(['Cada cópia vale por 7 s'])
+    expect(en.refill.facts!(levelById('placar'))).toEqual(['Each copy is good for 7 s'])
+  })
+
+  it('narram o que se repete em frases que cabem na linha de voz, sem depender do diário', () => {
+    for (const code of LOCALES) {
+      for (const [id, kinds] of [['resultado', ['slow', 'resend', 'flood']], ['placar', ['refill']]] as const) {
+        for (const ev of kinds.flatMap((kind) => EVENTS[kind])) {
+          // O serviço de fora, que também fica lento, é de outra prancha.
+          if (ev.code === 'slow' && !ev.factor) continue
+          const text = ALL[code].event(ev, everything, wordsOf(ALL[code], levelById(id)))
+          expect(text.length, `${code}: ${text}`).toBeLessThanOrEqual(85)
+        }
+      }
+    }
+  })
+
+  it('têm nomes de escolha que cabem embaixo da peça, ao lado da máquina quando ela tem uma', () => {
+    for (const code of LOCALES) {
+      const { balance, retry, refill } = ALL[code]
+      for (const name of [...Object.values(balance.short), ...Object.values(retry.short)]) expect(name.length, `${code}: ${name}`).toBeLessThanOrEqual(18)
+      for (const name of Object.values(refill.short)) expect(name.length, `${code}: ${name}`).toBeLessThanOrEqual(13)
+    }
   })
 
   it('explicam os três estados do disjuntor com os mesmos nomes que aparecem embaixo da peça', () => {
@@ -752,6 +813,129 @@ describe('português', () => {
     expect(pt.advise(cause('db-down', 1, 2), alone, scope('here')).note).toBe('')
   })
 
+  it('não sugere uma peça que já está ligada, nem no projeto da padaria', () => {
+    const [server, twin, db, cache, cdn, limiter, queue, client] = [piece('server', 'A'), piece('server', 'B'), piece('db'), piece('cache'), piece('cdn'), piece('limiter'), piece('queue'), piece('client')]
+    const nodes = [client, server, twin, db, cache, cdn, limiter, queue]
+    const sheet = (...wires: [PieceNode, PieceNode][]): Design => ({ nodes, wires: wires.map(([a, b]) => ({ id: `${a.id}>${b.id}`, from: a.id, to: b.id })) })
+    const everywhere: Scope = { ...scope('here', 'read', 'static', 'job'), flooded: true }
+    const fix = (reason: 'overload' | 'timeout', node: number, d: Design) => pt.advise(cause(reason, node, 9), d, everywhere).fix
+    const base: [PieceNode, PieceNode][] = [[server, db], [twin, db]]
+    // Solta na folha não ajuda ninguém. Ligada, a dica já não fala dela.
+    expect(fix('overload', 1, sheet(...base))).toMatch(/um cache.*uma CDN.*uma fila com workers.*um limitador/)
+    expect(fix('overload', 1, sheet(...base, [server, cache]))).not.toContain('cache')
+    expect(fix('overload', 1, sheet(...base, [server, queue]))).not.toContain('fila')
+    expect(fix('timeout', 1, sheet(...base, [client, cdn]))).not.toContain('CDN')
+    expect(fix('timeout', 1, sheet(...base, [client, limiter]))).not.toContain('limitador')
+    // Quem está sem o cache é o outro servidor: pra ele, e pro banco dos dois, ainda serve.
+    expect(fix('overload', 2, sheet(...base, [server, cache]))).toContain('um cache')
+    expect(fix('overload', 3, sheet(...base, [server, cache]))).toContain('um cache')
+    expect(fix('overload', 3, sheet(...base, [server, cache], [twin, cache]))).not.toContain('cache')
+    // Réplica que já divide as leituras com o banco também não volta como conselho.
+    expect(pt.advise(cause('overload', 2, 9), hinted.failover, everywhere).fix).not.toContain('réplica')
+    expect(pt.advise(cause('overload', 2, 9), hinted.alone, everywhere).fix).toContain('uma réplica')
+  })
+
+  it('no modo avançado, só sugere peça que a prancha tem', () => {
+    const { alone } = hinted
+    const only = (...here: string[]): Scope => ({ ...machines('never', 'read', 'static'), has: (item) => (here.includes(item) ? 'here' : 'never') })
+    expect(pt.advise(cause('timeout', 2, 9), alone, only('resize'))).toEqual({ fix: 'Pra evitar, dá pra aliviar o banco: uma máquina maior tem mais núcleos.', note: '' })
+    expect(pt.advise(cause('timeout', 2, 9), alone, only('resize', 'cache')).fix).toMatch(/um cache responde as leituras repetidas sem chegar nele\.$/)
+    expect(pt.advise(cause('timeout', 1, 9), alone, only('resize', 'lb'))).toEqual({ fix: 'Pra evitar, dá pra dar mais núcleos ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.', note: '' })
+  })
+
+  describe('o aplicativo que tenta de novo', () => {
+    const level = levelById('resultado')
+    const words = wordsOf(pt, level).requests
+    const { alone } = hinted
+    const lab = machines('here', 'read')
+    const silent = (tries: number, count = 43): Cause => ({ reason: 'no-answer', node: 2, count, job: false, after: 3000, tries })
+    const waste = (short?: true): Cause => ({ ...silent(4), waste: { kind: 'again', count: 61, of: 90, ...(short ? { short } : {}) } })
+
+    it('diz quem ficou sem resposta, em quanto tempo e em quantas tentativas', () => {
+      expect(pt.cause(silent(1), alone, words)).toBe('43 pedidos ficaram sem resposta em 3 s, e o aplicativo não tentou de novo. A espera mais longa foi no Banco.')
+      expect(pt.cause(silent(4), alone, words)).toBe('43 pedidos ficaram sem resposta depois de 4 tentativas. A espera mais longa foi no Banco.')
+      expect(pt.cause(silent(4, 1), alone, words)).toBe('1 pedido ficou sem resposta depois de 4 tentativas. A espera mais longa foi no Banco.')
+      expect(pt.cause({ reason: 'timeout', node: 2, count: 73, job: false, after: 20_000 }, alone, words)).toBe('73 usuários desistiram depois de 20 s. A espera mais longa foi no Banco.')
+      expect(pt.mark(silent(4, 9))).toBe('9 sem resposta')
+    })
+
+    it('explica a espera, e não garante que ninguém recusou quando houve mais de uma tentativa', () => {
+      expect(pt.explain(silent(1), alone, lab)).toBe('O aplicativo espera cada tentativa por 3 segundos. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e foi aqui que passaram mais tempo.')
+      expect(pt.explain(silent(4), alone, lab)).toBe('O aplicativo espera cada tentativa por 3 segundos. Ninguém recusou a última tentativa: ela ficou na espera. Somando todas, foi aqui que o pedido passou mais tempo.')
+      // Quando é repetição, ela explica a espera, e onde foi a mais longa a linha do laudo já disse.
+      expect(pt.explain(waste(), alone, lab)).toBe(
+        'O aplicativo espera cada tentativa por 3 segundos. De tudo o que chegou no Banco (90 pedidos), 61 eram tentativas repetidas: o aplicativo manda de novo, e a que ele largou continua na fila.',
+      )
+    })
+
+    it('manda insistir menos antes de comprar, e avisa quando a compra também falta', () => {
+      expect(pt.advise(waste(), alone, lab)).toEqual({
+        fix: 'Pra evitar, o aplicativo precisa insistir menos: clique nos usuários pra escolher o que ele faz quando fica sem resposta. Mais núcleos sem isso só atendem mais repetição.',
+        note: '',
+      })
+      expect(pt.advise(waste(true), alone, lab).fix).toBe(
+        'Pra evitar, o aplicativo precisa insistir menos: clique nos usuários pra escolher o que ele faz quando fica sem resposta. Mesmo assim esta peça vai precisar de mais núcleos: nem sem as repetições ela daria conta.',
+      )
+      // Uma tentativa só: a saída é tentar outra vez, não comprar banco.
+      expect(pt.advise(silent(1), alone, lab).fix).toBe(
+        'Pra evitar, uma tentativa só não basta: quem chega com o banco lento fica sem resposta. Clique nos usuários pra escolher o que o aplicativo faz nessa hora.',
+      )
+      expect(pt.advise(silent(4), alone, lab).fix).toContain('uma máquina maior tem mais núcleos')
+    })
+  })
+
+  describe('a cópia que venceu', () => {
+    const level = levelById('placar')
+    const words = wordsOf(pt, level).requests
+    const lab = machines('here', 'read', 'write')
+    const design = (refill?: Refill): Design => {
+      const nodes = [piece('client'), piece('server', 'A'), piece('db'), { ...piece('cache'), ...(refill ? { refill } : {}) }]
+      return { nodes, wires: [[0, 1], [1, 2], [1, 3]].map(([a, b]) => ({ id: `${a}>${b}`, from: nodes[a].id, to: nodes[b].id })) }
+    }
+    const [DB, CACHE] = [2, 3]
+    const same: Cause = { ...cause('memory', DB, 114), waste: { kind: 'same', count: 215, of: 377 } }
+
+    it('o requisito fala das telas em dia, e a nota diz o que é o resto', () => {
+      const fresh: Requirement = { type: 'fresh', min: 0.8 }
+      expect(pt.requirement.label(fresh, words)).toBe('80% das telas em dia')
+      expect(pt.requirement.note(fresh)).toBe('o resto pode ser cópia vencida do cache')
+      expect(pt.requirement.value('fresh', 0.7737)).toBe('77,3%')
+      expect(pt.requirement.summary({ type: 'fresh', value: 0.7737 })).toBe('77,3% em dia')
+      expect(pt.requirement.value('fresh', NaN)).toBe('—')
+    })
+
+    it('conta as cópias vencidas, no laudo e a lápis', () => {
+      expect(pt.cause(expired(CACHE, 79), design('stale'), words)).toBe('O Cache entregou 79 telas de uma cópia vencida.')
+      expect(pt.cause(expired(CACHE, 1), design('stale'), words)).toBe('O Cache entregou 1 tela de uma cópia vencida.')
+      expect([pt.mark(expired(CACHE, 9)), pt.mark(expired(CACHE, 1))]).toEqual(['9 cópias vencidas', '1 cópia vencida'])
+      expect(pt.report.old('none')).toBe('Mas saiu mais cópia vencida do que a prancha aceita.')
+      expect(pt.report.old('tolerated')).toBe('Isso a prancha tolera. O que ela não aceita é tanta cópia vencida.')
+      expect(pt.report.old('failed')).toBe('E saiu mais cópia vencida do que a prancha aceita.')
+      expect(pt.voice.failedOld).toBe('Reprovado. Saiu cópia vencida demais: a anotação em vermelho mostra de onde.')
+    })
+
+    it('todos buscando a mesma coisa: aponta o cache que já existe, ou sugere um', () => {
+      expect(pt.explain(same, design('all'), lab)).toMatch(/ De tudo o que chegou no Banco \(377 pedidos\), 215 pediam o que outro já estava buscando\.$/)
+      expect(pt.explain({ ...late(DB, 90, 'read'), waste: same.waste }, design('all'), lab)).toBe(
+        'Os pedidos foram atendidos, mas a resposta passou dos 2,5 s que a prancha pede, e foi aqui que eles ficaram mais tempo. De tudo o que chegou no Banco (377 pedidos), 215 pediam o que outro já estava buscando.',
+      )
+      expect(pt.advise(same, design('all'), lab).fix).toBe('Pra evitar, só um pedido precisa ir ao banco: clique no cache pra escolher quem busca a cópia nova quando a antiga vence.')
+      const bare = design()
+      const without: Design = { nodes: bare.nodes.slice(0, CACHE), wires: bare.wires.slice(0, 2) }
+      expect(pt.advise(same, without, lab).fix).toBe('Pra evitar, um cache guarda o que o banco montou e entrega a mesma cópia pra todo mundo, em vez de montar de novo a cada pedido.')
+    })
+
+    it('quem espera no cache está esperando o banco: a dica fala dele, e da outra escolha', () => {
+      const waiting = cause('timeout', CACHE, 9)
+      expect(pt.explain(waiting, design('one'), lab)).toContain('Estavam parados no cache, esperando a cópia nova que um deles foi buscar no banco.')
+      expect(pt.explain(waiting, design('all'), lab)).not.toContain('parados no cache')
+      const [one, stale] = [pt.advise(waiting, design('one'), lab).fix, pt.advise(waiting, design('stale'), lab).fix]
+      expect(one).toBe('Pra evitar, a cópia nova precisa ficar pronta antes: com mais núcleos, o banco monta ela sem deixar na fila. Outra saída é clicar no cache e deixar os outros receberem a antiga enquanto isso.')
+      // Com os outros já recebendo a antiga, só espera quem chega antes da primeira cópia.
+      expect(stale).toBe('Pra evitar, a cópia nova precisa ficar pronta antes: com mais núcleos, o banco monta ela sem deixar na fila.')
+    })
+  })
+
   it('narra o começo de cada fase com o rótulo dela', () => {
     const phases = pt.levels['pane-as-seis'].phases
     expect(pt.event({ t: 10_000, tone: 'warn', code: 'phase', index: 1 }, design, { phases, requests: pt.requests })).toBe('Um servidor a menos.')
@@ -945,6 +1129,49 @@ describe('inglês', () => {
     )
     expect(en.advise(cause('db-down', 1, 2), alone, scope('never')).note).toBe("The Replica isn't among this sheet's parts.")
     expect(en.advise(cause('db-down', 1, 2), alone, scope('here')).note).toBe('')
+  })
+
+  it('on the sheet where the app tries again, says how long it waited, how many times, and what was repeated', () => {
+    const { alone } = hinted
+    const [words, lab] = [wordsOf(en, levelById('resultado')).requests, machines('here', 'read')]
+    const silent = (tries: number): Cause => ({ reason: 'no-answer', node: 2, count: 43, job: false, after: 3000, tries })
+    const waste: Cause = { ...silent(4), waste: { kind: 'again', count: 61, of: 90 } }
+    expect(en.cause(silent(1), alone, words)).toBe("43 requests got no answer within 3 s, and the app didn't try again. The longest wait was at the Database.")
+    expect(en.cause(silent(4), alone, words)).toBe('43 requests got no answer after 4 attempts. The longest wait was at the Database.')
+    expect(en.mark(silent(4))).toBe('43 got no answer')
+    expect(en.explain(waste, alone, lab)).toBe(
+      'The app waits 3 seconds on each attempt. Of everything that reached the Database (90 requests), 61 were repeated attempts: the app sends it again, and the one it gave up on is still in line.',
+    )
+    expect(en.advise(waste, alone, lab).fix).toBe('To avoid it, the app has to retry less: click the users to choose what it does when it gets no answer. More cores without that only serve more repeats.')
+    expect(en.advise({ ...waste, waste: { ...waste.waste!, short: true } }, alone, lab).fix).toMatch(/this part will need more cores: it couldn't keep up without the repeats either\.$/)
+    expect(en.advise(silent(1), alone, lab).fix).toContain("one attempt isn't enough")
+  })
+
+  it('on the sheet where the copy expires, talks about screens up to date and points to the cache', () => {
+    const [words, lab] = [wordsOf(en, levelById('placar')).requests, machines('here', 'read')]
+    const nodes = [piece('client'), piece('server', 'A'), piece('db'), { ...piece('cache'), refill: 'one' as const }]
+    const sheet: Design = { nodes, wires: [[0, 1], [1, 2], [1, 3]].map(([a, b]) => ({ id: `${a}>${b}`, from: nodes[a].id, to: nodes[b].id })) }
+    expect(en.requirement.label({ type: 'fresh', min: 0.8 }, words)).toBe('80% of screens up to date')
+    expect(en.requirement.summary({ type: 'fresh', value: 0.7737 })).toBe('77.3% up to date')
+    expect(en.cause(expired(3, 79), sheet, words)).toBe('The Cache served 79 screens from an expired copy.')
+    expect([en.mark(expired(3, 9)), en.mark(expired(3, 1))]).toEqual(['9 expired copies', '1 expired copy'])
+    expect(en.advise({ ...cause('memory', 2, 114), waste: { kind: 'same', count: 215, of: 377 } }, sheet, lab).fix).toBe(
+      'To avoid it, only one request needs to go to the database: click the cache to choose who fetches the new copy when the old one expires.',
+    )
+    expect(en.advise(cause('timeout', 3, 9), sheet, lab).fix).toContain('click the cache and let the others get the old one meanwhile')
+    expect(en.report.old('none')).toBe('But more replies came from an expired copy than the sheet allows.')
+    expect(en.voice.failedOld).toBe('Rejected. Too many answers came from an expired copy: the red note shows where.')
+  })
+
+  it('does not suggest a part that is already wired, nor one an advanced sheet does not have', () => {
+    const { alone, failover } = hinted
+    const reads = scope('here', 'read')
+    expect(en.advise(cause('overload', 2, 9), failover, reads).fix).not.toContain('replica')
+    expect(en.advise(cause('overload', 2, 9), alone, reads).fix).toContain('a replica')
+    expect(en.advise(cause('timeout', 2, 9), alone, { ...machines('never', 'read'), has: (item) => (item === 'resize' ? 'here' : 'never') })).toEqual({
+      fix: 'To avoid it, take load off the database: a bigger machine has more cores.',
+      note: '',
+    })
   })
 
   it('narra o começo de cada fase com o rótulo dela', () => {

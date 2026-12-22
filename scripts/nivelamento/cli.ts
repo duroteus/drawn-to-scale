@@ -27,9 +27,10 @@ const HELP = `Mede o nivelamento das pranchas do Drawn to Scale. Não muda nenhu
 ou "mudaram", que é o que vale quando não se diz nada.
 
 <montagem>: peças com o tamanho de cada uma, como "lb server(M+P) cache db(G)". No modo avançado, a
-máquina e o algoritmo: "lb(least) server(C4+C2+C2) cache(G1) db(C2)". "worker(2)" são dois workers. O que
-já vem na folha pode ser omitido, e com ~ fica sem fio: "server(C8+C2~+C2~)". A ordem é a que está escrita.
-Todas as ligações que as regras deixam são feitas.
+máquina e o algoritmo: "lb(least) server(C4+C2+C2) cache(G1) db(C2)". "worker(2)" são dois workers. As outras
+escolhas que uma prancha tiver (o "ver" diz quais) vão do mesmo jeito, e com dois-pontos depois da máquina:
+"client(wait) cache(G1:one)". O que já vem na folha pode ser omitido, e com ~ fica sem fio:
+"server(C8+C2~+C2~)". A ordem é a que está escrita. Todas as ligações que as regras deixam são feitas.
 
 Opções
   --jogo <pasta>              mede o jogo de outra pasta

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { levelById } from '../game/levels.ts'
 import { fingerprint } from '../game/score.ts'
-import { restore, setBalance, setMachine } from './design.ts'
+import { restore, setChoice, setMachine } from './design.ts'
 import { balanceOf } from './pieces.ts'
 import { simulate } from './simulate.ts'
 import type { Balance, Design, Level, MachineId, PieceNode, ScenarioEvent, SimRun, Stream } from './types.ts'
@@ -201,15 +201,15 @@ describe('o algoritmo no desenho', () => {
 
   it('só o balanceador tem algoritmo, e o rodízio simples não fica escrito', () => {
     const design = withLb(advanced)
-    const least = setBalance(design, 'lb-1', 'least')
+    const least = setChoice(design, 'lb-1', 'balance', 'least')
     expect(lbOf(least)?.balance).toBe('least')
-    expect(lbOf(setBalance(least, 'lb-1', 'round'))).not.toHaveProperty('balance')
-    expect(setBalance(design, 'client-1', 'least')).toBe(design)
-    expect(setBalance(design, 'lb-1', 'aleatorio' as Balance)).toBe(design)
+    expect(lbOf(setChoice(least, 'lb-1', 'balance', 'round'))).not.toHaveProperty('balance')
+    expect(setChoice(design, 'client-1', 'balance', 'least')).toBe(design)
+    expect(setChoice(design, 'lb-1', 'balance', 'aleatorio' as Balance)).toBe(design)
   })
 
   it('o desenho guardado mantém o algoritmo, e recusa um que não existe', () => {
-    const least = setBalance(withLb(advanced), 'lb-1', 'least')
+    const least = setChoice(withLb(advanced), 'lb-1', 'balance', 'least')
     expect(lbOf(restore(least, advanced))?.balance).toBe('least')
     const broken = { ...least, nodes: least.nodes.map((n) => (n.kind === 'lb' ? { ...n, balance: 'aleatorio' } : n)) }
     expect(restore(broken, advanced)).toEqual(advanced.preset)
@@ -223,8 +223,8 @@ describe('o algoritmo no desenho', () => {
 
   it('duas soluções que só mudam no algoritmo são soluções diferentes', () => {
     const design = withLb(advanced)
-    expect(fingerprint(setBalance(design, 'lb-1', 'least'))).not.toBe(fingerprint(design))
-    expect(fingerprint(setBalance(design, 'lb-1', 'weighted'))).not.toBe(fingerprint(setBalance(design, 'lb-1', 'least')))
+    expect(fingerprint(setChoice(design, 'lb-1', 'balance', 'least'))).not.toBe(fingerprint(design))
+    expect(fingerprint(setChoice(design, 'lb-1', 'balance', 'weighted'))).not.toBe(fingerprint(setChoice(design, 'lb-1', 'balance', 'least')))
   })
 
   it('máquina travada pela prancha não troca, nem no desenho guardado', () => {

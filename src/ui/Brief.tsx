@@ -36,7 +36,6 @@ export function Brief() {
         <section className="brief" aria-labelledby="packets-title">
           <h2 id="packets-title">{t.machines.packets.title}</h2>
           <PacketTable level={level} />
-          <p className="brief__note">{t.machines.packets.note}</p>
           <DatasheetButton />
         </section>
       )}

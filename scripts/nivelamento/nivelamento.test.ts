@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Cause, SimResult } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
 import { differences } from './changes.ts'
@@ -13,6 +13,9 @@ import { Sheet } from './sheet.ts'
  * Quem mede também precisa de prova. Aqui os defeitos são plantados de propósito, em cópias
  * das pranchas, e o programa tem que achar cada um. Nada disto fala das pranchas de verdade.
  */
+
+// Estes testes jogam partidas inteiras. Com o computador ocupado, alguns passam dos 5 s de costume.
+vi.setConfig({ testTimeout: 30_000 })
 
 const game = await loadGame()
 
@@ -49,6 +52,20 @@ describe('a montagem escrita', () => {
     expect(() => sheet.parse('server(C4+C4+C4+C4+C4) db')).toThrow('só deixa acrescentar')
     expect(() => sheet.parse('server(P) db')).toThrow('não tem "P"')
     expect(() => sheet.parse('server(C4) db worker')).toThrow('não tem worker')
+  })
+
+  it('escreve a escolha de cada peça junto da máquina dela, e só onde a prancha abre', () => {
+    const [results, score, other] = ['resultado', 'placar', 'embarque'].map((id) => new Sheet(game, sheetById(game, id)))
+    const users = (sheet: Sheet, text: string) => sheet.toDesign(sheet.parse(text)).nodes.find((n) => n.kind === 'client')!
+    expect(users(results, 'client(wait) server(C4) db').retry).toBe('wait')
+    // Quem não escreve fica com a primeira opção, que é a da folha.
+    expect(results.say(results.parse('server(C4) db(C2)'))).toBe('client(now) server(C4) db(C2)')
+    const cache = score.toDesign(score.parse('server(C4) cache(M2:stale) db')).nodes.find((n) => n.kind === 'cache')
+    expect(cache).toMatchObject({ machine: 'M2', refill: 'stale' })
+    expect(score.say(score.parse('server(C4) cache(stale) db(C2)'))).toBe('server(C4) cache(G1:stale) db(C2)')
+    expect(() => results.parse('client(sempre) server(C4) db')).toThrow('Aqui se escolhe entre now, never, wait')
+    expect(() => other.parse('client(wait) server(C4) db')).toThrow('client não tem "wait"')
+    expect(other.say(other.parse('server(C4) db(C2)'))).not.toContain('client')
   })
 })
 
@@ -133,6 +150,19 @@ describe('defeitos plantados', () => {
     const blind = (causes: Cause[]) => causes.map((c) => (c.reason === 'timeout' || c.reason === 'late' ? { ...c, spare: 0 } : c))
     const wrong = check(lying((run) => ({ ...run, verdict: { ...run.verdict, causes: blind(run.verdict.causes) } })))
     expect(wrong.count / wrong.of).toBeGreaterThan(0.25)
+  })
+
+  it('acha o laudo que põe a culpa na repetição quando ela não era o problema', () => {
+    const sheet = new Sheet(game, sheetById(game, 'resultado'))
+    const { failures } = difficulty(sheet, 'laudo', 10)
+    const check = (list: typeof failures) => reportCheck(sheet, list, 60).noWaste
+    const honest = check(failures)
+    expect(honest.of).toBeGreaterThan(5)
+    expect(honest.count / honest.of).toBeLessThan(0.2)
+    // Toda peça cheia vira repetição, até com o aplicativo esperando ou sem insistir.
+    const blame = (causes: Cause[]) => causes.map((c): Cause => (c.node > 0 ? { ...c, waste: { kind: 'again', count: 9, of: 10 } } : c))
+    const wrong = check(failures.map((t) => ({ ...t, result: { ...t.result, causes: blame(t.result.causes) } })))
+    expect(wrong.count / wrong.of).toBeGreaterThan(0.4)
   })
 })
 

@@ -283,6 +283,8 @@
 
 .need__label {
   font-weight: 540;
+  /* Sem isso, o "s" de "4 s" cai sozinho na linha de baixo. */
+  text-wrap: pretty;
 }
 
 .need__value {
@@ -1672,7 +1674,8 @@ button.cases__row:hover {
   --m-accent: var(--pencil);
 }
 
-.token.is-faulty .token__meta {
+.token.is-faulty .token__meta,
+.token.is-faulty .token__tag {
   color: var(--pencil);
   font-weight: 720;
 }
@@ -4098,8 +4101,8 @@ button.cases__row:hover {
   font-size: 12px;
 }
 
-/* O algoritmo do balanceador: três opções empilhadas, cada uma com o que faz. */
-.balances {
+/* As escolhas que não são de máquina, como o algoritmo do balanceador: opções empilhadas, cada uma com o que faz. */
+.choices {
   display: grid;
   gap: 2px;
   margin: 5px 0 6px;
@@ -4110,7 +4113,7 @@ button.cases__row:hover {
   box-shadow: var(--elev-button);
 }
 
-.balances button {
+.choices button {
   display: grid;
   gap: 1px;
   padding: 6px 9px 7px;
@@ -4121,46 +4124,46 @@ button.cases__row:hover {
   cursor: pointer;
 }
 
-.balances button:not(:disabled):not([aria-checked='true']):hover {
+.choices button:not(:disabled):not([aria-checked='true']):hover {
   background: var(--paper-deep);
 }
 
-.balances button[aria-checked='true'] {
+.choices button[aria-checked='true'] {
   background: var(--ink);
   color: #fff;
 }
 
-.balances button:disabled {
+.choices button:disabled {
   cursor: default;
 }
 
-.balances button:disabled:not([aria-checked='true']) {
+.choices button:disabled:not([aria-checked='true']) {
   opacity: 0.55;
 }
 
-.balances__name {
+.choices__name {
   font-size: 13.5px;
   font-weight: 760;
   line-height: 1.2;
 }
 
-.balances__does {
+.choices__does {
   font-size: 11.5px;
   line-height: 1.3;
 }
 
-/* Na ficha técnica: os três algoritmos, um por linha. */
-.datasheet__balance {
+/* As mesmas escolhas na ficha técnica: uma opção por linha. */
+.datasheet__choice {
   margin-top: 14px;
 }
 
-.datasheet__balance dl {
+.datasheet__choice dl {
   display: grid;
   gap: 4px;
   margin: 6px 0 0;
 }
 
-.datasheet__balance div {
+.datasheet__choice div {
   display: grid;
   grid-template-columns: minmax(0, 11em) minmax(0, 1fr);
   gap: 10px;
@@ -4169,11 +4172,11 @@ button.cases__row:hover {
   font-size: 13px;
 }
 
-.datasheet__balance dt {
+.datasheet__choice dt {
   font-weight: 720;
 }
 
-.datasheet__balance dd {
+.datasheet__choice dd {
   margin: 0;
 }
 
@@ -4235,10 +4238,11 @@ button.cases__row:hover {
   font-weight: 620;
 }
 
-.brief__note {
+.specs__note {
   margin: 6px 0 4px;
   color: var(--ink-2);
   font-size: 12.5px;
+  line-height: 1.4;
 }
 
 .datasheet {

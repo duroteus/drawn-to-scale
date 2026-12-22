@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
-import { overBudgetOnly, tooSlow } from '../engine/evaluate.ts'
+import { overBudgetOnly, tooOld, tooSlow } from '../engine/evaluate.ts'
 import { rateAt } from '../engine/simulate.ts'
 import type { Level, ReqKind, Verdict } from '../engine/types.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
@@ -9,7 +9,7 @@ import { SPEEDS, backToDrawing, designOf, game, levelOf, resultIsCurrent, runShe
 import { tutorial } from '../state/tutorial.ts'
 import { useStore } from '../state/store.ts'
 import { Parts } from './Parts.tsx'
-import { BotGlyph, Icon, RequestGlyph } from './Symbol.tsx'
+import { BotGlyph, Icon, OldGlyph, RepeatGlyph, RequestGlyph } from './Symbol.tsx'
 
 const ORDER: ReqKind[] = ['read', 'write', 'static', 'job']
 const CHART_H = 40
@@ -207,12 +207,14 @@ function Voice() {
   const level = useStore(game, levelOf)
   const t = useT()
 
-  /** Reprovado: onde olhar. Se foi só o custo ou a demora, não é pedido perdido que se procura. */
+  /** Reprovado: onde olhar. Se foi só o custo, a demora ou a cópia vencida, não é pedido perdido que se procura. */
   const failedVoice = (verdict: Verdict): string => {
     const over = overBudgetOnly(verdict)
     if (over) return t.voice.failedCost(t.format.money(over.cost), t.format.money(over.max))
     const slow = tooSlow(verdict)
-    return slow && slow !== 'failed' ? t.voice.failedTime : t.voice.failed
+    if (slow) return slow === 'failed' ? t.voice.failed : t.voice.failedTime
+    const old = tooOld(verdict)
+    return old && old !== 'failed' ? t.voice.failedOld : t.voice.failed
   }
 
   let text: string
@@ -285,6 +287,18 @@ function Legend() {
           <RequestGlyph kind="read" hollow />
           {t.bench.reply}
         </li>
+        {level.retry && (
+          <li>
+            <RepeatGlyph />
+            {t.bench.repeat}
+          </li>
+        )}
+        {level.expires !== undefined && (
+          <li>
+            <OldGlyph />
+            {t.bench.old}
+          </li>
+        )}
         <li>
           <span className="legend__err" aria-hidden="true">
             <Icon name="cross" size={13} />

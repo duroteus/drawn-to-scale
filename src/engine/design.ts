@@ -1,5 +1,5 @@
-import { BALANCES, CAN_CALL, DEFAULT_BALANCE, DEFAULT_MACHINE, MACHINES, SIZES, SPECS, balanceOf, canResize, machineOf, sizeOf, usesMachine } from './pieces.ts'
-import type { Balance, Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from './types.ts'
+import { CAN_CALL, CHOICES, CHOICE_IDS, DEFAULT_MACHINE, MACHINES, SIZES, SPECS, canResize, choiceIn, chosen, machineOf, sizeOf, usesMachine } from './pieces.ts'
+import type { ChoiceId, Choices, Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from './types.ts'
 
 /** Tamanho lógico da folha de desenho e das peças, em unidades do desenho. */
 export const SHEET = { w: 1100, h: 580, grid: 20 } as const
@@ -283,12 +283,13 @@ export function setMachine(design: Design, id: string, machine: MachineId): Desi
   return { nodes: design.nodes.map((n) => (n === node ? next : n)), wires: design.wires }
 }
 
-/** Modo avançado: troca o algoritmo do balanceador. O rodízio simples não fica escrito. */
-export function setBalance(design: Design, id: string, balance: Balance): Design {
+/** Modo avançado: troca uma escolha da peça, como o algoritmo do balanceador. A primeira opção não fica escrita. */
+export function setChoice<K extends ChoiceId>(design: Design, id: string, what: K, value: Choices[K]): Design {
   const node = design.nodes.find((n) => n.id === id)
-  if (!node || node.kind !== 'lb' || !BALANCES.includes(balance) || balanceOf(node) === balance) return design
-  const { balance: _old, ...rest } = node
-  const next: PieceNode = balance === DEFAULT_BALANCE ? rest : { ...rest, balance }
+  const { kind, options } = CHOICES[what]
+  if (!node || node.kind !== kind || !options.includes(value) || chosen(node, what) === value) return design
+  const next: PieceNode = { ...node, [what]: value }
+  if (value === options[0]) delete next[what]
   return { nodes: design.nodes.map((n) => (n === node ? next : n)), wires: design.wires }
 }
 
@@ -298,7 +299,7 @@ export function stepSize(size: Size, step: 1 | -1): Size | undefined {
 }
 
 /** O que um desenho guardado pode trazer em cada peça, incluindo o formato de antes dos idiomas. */
-type SavedNode = Partial<Omit<PieceNode, 'size' | 'machine' | 'balance'>> & { name?: unknown; size?: unknown; machine?: unknown; balance?: unknown }
+type SavedNode = Partial<Omit<PieceNode, 'size' | 'machine' | ChoiceId>> & Partial<Record<'name' | 'size' | 'machine' | ChoiceId, unknown>>
 
 /**
  * A máquina guardada de uma peça, se for válida pra ela nesta prancha. `null` quando não
@@ -311,13 +312,18 @@ function savedMachine(n: SavedNode, kind: PieceKind, level: Level): MachineId | 
 }
 
 /**
- * O algoritmo guardado de um balanceador, se for válido nesta prancha. `null` quando não
- * é: algoritmo que não existe, em peça que não é balanceador, ou em prancha do modo básico.
+ * As escolhas guardadas de uma peça que não são as de sempre. `null` quando alguma não vale:
+ * opção que não existe, em peça que não tem essa escolha, ou em prancha que não deixa escolher.
  */
-function savedBalance(n: SavedNode, kind: PieceKind, level: Level): Balance | null {
-  if (n.balance === undefined || n.balance === DEFAULT_BALANCE) return DEFAULT_BALANCE
-  if (!level.packets || kind !== 'lb' || !BALANCES.includes(n.balance as Balance)) return null
-  return n.balance as Balance
+function savedChoices(n: SavedNode, kind: PieceKind, level: Level): Partial<Choices> | null {
+  const out: Partial<Choices> = {}
+  for (const id of CHOICE_IDS) {
+    const options: readonly unknown[] = CHOICES[id].options
+    if (n[id] === undefined || n[id] === options[0]) continue
+    if (choiceIn(level, kind) !== id || !options.includes(n[id])) return null
+    Object.assign(out, { [id]: n[id] })
+  }
+  return out
 }
 
 /** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
@@ -355,18 +361,17 @@ export function restore(saved: unknown, level: Level): Design {
     const tag = tagOf(n)
     const size = savedSize(n, n.kind, level)
     const machine = savedMachine(n, n.kind, level)
-    const balance = savedBalance(n, n.kind, level)
-    if (tag === null || size === null || machine === null || balance === null) return preset
+    const choices = savedChoices(n, n.kind, level)
+    if (tag === null || size === null || machine === null || choices === null) return preset
     ids.add(n.id)
     const original = level.preset.nodes.find((p) => p.id === n.id)
     // Peça marcada como original tem que existir na prancha, e do mesmo tipo.
     if (n.fixed ? !original || original.kind !== n.kind : original) return preset
     // Máquina que a prancha não deixa trocar tem que ser a mesma que veio nela.
     if (original?.locked && machine !== machineOf(original).id) return preset
-    const node: PieceNode = { id: n.id, kind: n.kind, tag: original ? original.tag : tag, ...clampToSheet(n.x, n.y) }
+    const node: PieceNode = { id: n.id, kind: n.kind, tag: original ? original.tag : tag, ...clampToSheet(n.x, n.y), ...choices }
     if (size !== 1) node.size = size
     if (machine !== DEFAULT_MACHINE) node.machine = machine
-    if (balance !== DEFAULT_BALANCE) node.balance = balance
     if (original) node.fixed = true
     if (original?.locked) node.locked = true
     nodes.push(node)

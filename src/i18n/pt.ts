@@ -1,10 +1,10 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
+import { chosen, costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
-import { cap, count, createFormat, dataOf, namer, pairKey, requirementValue, sharesReads } from './shared.ts'
+import { cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -234,6 +234,7 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
     case 'fixed':
       return `${The(at(ev.node))} voltou pra versão boa.`
     case 'slow':
+      if (ev.factor) return `${The(at(ev.node))} ficou ${format.number(ev.factor)} vezes mais lento. Ainda responde, mas cada ${requests.read.one} demora.`
       return `${The(at(ev.node))} ficou lento: continua respondendo, mas leva ${seconds(RESILIENCE.stall)}.`
     case 'fast':
       return `${The(at(ev.node))} voltou a responder no tempo normal.`
@@ -245,6 +246,16 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} começou a cortar o excesso do robô.`
     case 'lured':
       return `${The(at(ev.node))} está mandando pedidos a mais ${toThe(at(ev.to))}: quem devolve erro na hora fica com poucos pedidos em andamento e parece o mais livre.`
+    case 'resend':
+      return 'Sem resposta, o aplicativo mandou de novo. O pedido antigo continua lá.'
+    case 'flood':
+      return `Dos últimos ${ev.of} pedidos que chegaram ${inThe(at(ev.node))}, ${ev.again} eram repetição.`
+    case 'refill': {
+      const expired = `Uma cópia venceu ${inThe(at(ev.node))}`
+      if (ev.how === 'all') return `${expired}, e ${ev.others + 1} pedidos foram ao banco buscar a mesma coisa.`
+      const [one, many] = ev.how === 'one' ? ['outro esperou', 'esperaram'] : ['outro recebeu a antiga', 'receberam a antiga']
+      return `${expired}. Um pedido foi buscar a nova, e ${ev.others === 1 ? one : `${ev.others} ${many}`}.`
+    }
     case 'detected': {
       const node = at(ev.node)
       if (ev.by.length === 1) {
@@ -317,6 +328,8 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} encheu e começou a recusar tarefas.`
     case 'timeout':
       return `Um usuário desistiu de esperar. A espera mais longa foi ${inThe(node)}.`
+    case 'no-answer':
+      return `O aplicativo desistiu de um pedido que ninguém respondeu a tempo. A espera mais longa foi ${inThe(node)}.`
     case 'worker-no-db':
       return `${N} terminou uma tarefa e não tem banco pra gravar o resultado.`
     case 'no-handler':
@@ -371,7 +384,14 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
     case 'queue-full':
       return `${N} recusou ${count(c.count, 'tarefa', 'tarefas')} porque estava cheia.`
     case 'timeout':
-      return `${count(c.count, 'usuário desistiu', 'usuários desistiram')} depois de ${seconds(TIMING.patience)}. A espera mais longa foi ${inThe(node)}.`
+      return `${count(c.count, 'usuário desistiu', 'usuários desistiram')} depois de ${seconds(c.after ?? TIMING.patience)}. A espera mais longa foi ${inThe(node)}.`
+    case 'no-answer': {
+      const { after = TIMING.patience, tries = 1 } = c
+      const tried = tries === 1 ? `em ${seconds(after)}, e o aplicativo não tentou de novo` : `depois de ${tries} tentativas`
+      return `${cap(pedidos)} ${one ? 'ficou' : 'ficaram'} sem resposta ${tried}. A espera mais longa foi ${inThe(node)}.`
+    }
+    case 'old':
+      return `${N} entregou ${count(c.count, requests.read.one, requests.read.many)} de uma cópia vencida.`
     case 'late': {
       const w = c.req.kinds?.length === 1 ? requests[c.req.kinds[0]] : { one: 'resposta', many: 'respostas' }
       return `${count(c.count, w.one, w.many)} ${one ? 'demorou' : 'demoraram'} mais de ${seconds(c.req.max)}. A espera mais longa foi ${inThe(node)}.`
@@ -425,6 +445,10 @@ function mark(c: Cause): string {
       return `cheia: recusou ${c.count}`
     case 'timeout':
       return `${c.count} desistiram aqui`
+    case 'no-answer':
+      return `${c.count} sem resposta`
+    case 'old':
+      return count(c.count, 'cópia vencida', 'cópias vencidas')
     case 'late':
       return `${c.count} ${c.count === 1 ? 'demorou' : 'demoraram'} aqui`
     case 'worker-no-db':
@@ -438,6 +462,19 @@ function mark(c: Cause): string {
 
 /** O vizinho que tinha folga enquanto esta peça tinha fila. Sem nenhum, não diz nada. */
 const beside = (c: Cause, design: Design) => (c.spare === undefined ? '' : ` Enquanto isso, ${the(design.nodes[c.spare])} tinha núcleo livre.`)
+
+/** De tudo o que chegou nesta peça, quanto era repetição. Quando é pouco, não diz nada. */
+function repeated(c: Cause, design: Design): string {
+  if (!c.waste) return ''
+  const { kind, count: n, of } = c.waste
+  const out = ` De tudo o que chegou ${inThe(design.nodes[c.node])} (${count(of, 'pedido', 'pedidos')}), `
+  if (kind === 'again') return `${out}${count(n, 'era tentativa repetida', 'eram tentativas repetidas')}: o aplicativo manda de novo, e a que ele largou continua na fila.`
+  return `${out}${count(n, 'pedia', 'pediam')} o que outro já estava buscando.`
+}
+
+/** Parado no cache, esperando alguém trazer do banco a cópia nova. Consultar o cache é quase de graça: a espera ali é sempre essa. */
+const awaitsCopy = (node: PieceNode) => node.kind === 'cache' && chosen(node, 'refill') !== 'all'
+const AWAITING = ' Estavam parados no cache, esperando a cópia nova que um deles foi buscar no banco.'
 
 /**
  * A dica de cada causa: por que isso acontece, em poucas frases. Os números vêm do motor, e
@@ -457,7 +494,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} atende ${spec.slots} ${what} de cada vez e deixa mais ${spec.queue} na espera. O que chega com tudo isso ocupado é recusado na hora.`
     }
     case 'memory':
-      return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.${beside(c, design)}`
+      return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.${beside(c, design)}${repeated(c, design)}`
     case 'fault':
       return `Uma versão com defeito foi publicada ${inThe(node)}: enquanto ela está lá, tudo que chega volta com erro na hora. A peça continua no ar e responde rápido, então os vizinhos não percebem nada e seguem mandando pedidos.`
     case 'limited':
@@ -498,9 +535,23 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'queue-full':
       return `A fila guarda até ${queue.cap} tarefas. Quando elas chegam mais rápido do que os workers puxam, a fila enche e recusa as que vierem.`
     case 'timeout':
-      return `Cada usuário espera ${secs(TIMING.patience)} pela resposta e desiste. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e foi aqui que passaram mais tempo.${beside(c, design)}`
+    case 'no-answer': {
+      const { after = TIMING.patience } = c
+      const wait = c.reason === 'timeout' ? `Cada usuário espera ${secs(after)} pela resposta e desiste.` : `O aplicativo espera cada tentativa por ${secs(after)}.`
+      // Quando o que chega é repetição, é ela que explica a espera. Sem isso: com mais de uma
+      // tentativa, alguma pode ter sido recusada. A última, não.
+      const waited =
+        c.after === undefined || c.tries === 1
+          ? ' Nenhuma peça recusou esses pedidos: eles ficaram na espera, e foi aqui que passaram mais tempo.'
+          : ' Ninguém recusou a última tentativa: ela ficou na espera. Somando todas, foi aqui que o pedido passou mais tempo.'
+      return `${wait}${c.waste ? '' : waited}${awaitsCopy(node) ? AWAITING : ''}${beside(c, design)}${repeated(c, design)}`
+    }
+    case 'old':
+      return 'Quando a cópia vence, um pedido vai buscar a nova, e até ela ficar pronta os outros recebem a antiga. Quanto mais o banco demora pra montar, mais gente recebe cópia vencida.'
     case 'late': {
       const out = `Os pedidos foram atendidos, mas a resposta passou dos ${seconds(c.req.max)} que a prancha pede, e foi aqui que eles ficaram mais tempo.`
+      if (awaitsCopy(node)) return `${out}${AWAITING}`
+      if (c.waste) return `${out}${beside(c, design)}${repeated(c, design)}`
       if (scope.machines && usesMachine(node.kind)) {
         const { vcpu } = machineOf(node)
         const busy = vcpu === 1 ? 'É um núcleo só, que cuida de um pedido por vez: com ele ocupado' : `São ${vcpu} núcleos, e cada um cuida de um pedido por vez: com todos ocupados`
@@ -545,22 +596,22 @@ function missing(items: Remedy[], scope: Scope): string {
 const SHARE_LOAD = 'Esta máquina já está comprada, e não dá pra trocar. Pra evitar, divida os pedidos dela com mais servidores atrás de um balanceador, ou com servidores maiores.'
 
 /** Um servidor sem vaga: ou ganha mais vagas, ou perde trabalho. O que tirar dele depende do que o ensaio manda. */
-function relieveServer(node: PieceNode, scope: Scope): { fix: string; needs: Remedy[] } {
+function relieveServer(node: PieceNode, design: Design, scope: Scope): { fix: string; needs: Remedy[] } {
   const needs: Remedy[] = node.locked ? ['lb'] : ['resize', 'lb']
   const less: string[] = []
-  if (scope.sends('read')) {
+  if (scope.sends('read') && worth('cache', node, design, scope)) {
     needs.push('cache')
     less.push('um cache responde as leituras repetidas sem ir ao banco')
   }
-  if (scope.sends('static')) {
+  if (scope.sends('static') && worth('cdn', node, design, scope)) {
     needs.push('cdn')
     less.push('uma CDN entrega os arquivos sem passar pelo servidor')
   }
-  if (scope.sends('job')) {
+  if (scope.sends('job') && worth('queue', node, design, scope)) {
     needs.push('queue', 'worker')
     less.push('uma fila com workers tira as tarefas pesadas de dentro dele')
   }
-  if (scope.flooded) {
+  if (scope.flooded && worth('limiter', node, design, scope)) {
     needs.push('limiter')
     less.push('um limitador corta o excesso de pedidos de um mesmo endereço antes de chegarem nele')
   }
@@ -569,12 +620,23 @@ function relieveServer(node: PieceNode, scope: Scope): { fix: string; needs: Rem
 }
 
 /** O que tira leitura do banco. Sem leitura no ensaio, nada disso serve. */
-function fewerReads(scope: Scope): { ways: string[]; needs: Remedy[] } {
+function fewerReads(node: PieceNode, design: Design, scope: Scope): { ways: string[]; needs: Remedy[] } {
   if (!scope.sends('read')) return { ways: [], needs: [] }
-  return {
-    ways: ['um cache responde as leituras repetidas sem chegar nele', 'uma réplica divide as leituras com o banco principal'],
-    needs: ['cache', 'replica'],
-  }
+  const ways: [PieceKind, string][] = [
+    ['cache', 'um cache responde as leituras repetidas sem chegar nele'],
+    ['replica', 'uma réplica divide as leituras com o banco principal'],
+  ]
+  const useful = ways.filter(([kind]) => worth(kind, node, design, scope))
+  return { ways: useful.map(([, way]) => way), needs: useful.map(([kind]) => kind) }
+}
+
+/** Muito do que chega é repetição: mandar menos vem antes de comprar máquina pra atender tudo aquilo. */
+function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNode, design: Design): string {
+  const more = short ? ' Mesmo assim esta peça vai precisar de mais núcleos: nem sem as repetições ela daria conta.' : ''
+  if (kind === 'again') return `Pra evitar, o aplicativo precisa insistir menos: clique nos usuários pra escolher o que ele faz quando fica sem resposta.${more || ' Mais núcleos sem isso só atendem mais repetição.'}`
+  return helped(design, node, 'cache')
+    ? `Pra evitar, só um pedido precisa ir ao banco: clique no cache pra escolher quem busca a cópia nova quando a antiga vence.${more}`
+    : `Pra evitar, um cache guarda o que o banco montou e entrega a mesma cópia pra todo mundo, em vez de montar de novo a cada pedido.${more}`
 }
 
 /**
@@ -585,6 +647,7 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
   const node = design.nodes[c.node]
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = 'Não dá pra zerar: a queda sempre leva o que estava dentro da peça.'
+  if (c.waste) return say(repeatLess(c.waste, node, design), c.waste.kind === 'same' ? ['cache'] : [])
   // Um servidor com fila e outro com folga: comprar mais uma máquina deixaria a divisão igual.
   if (c.spare !== undefined) {
     const split = 'Pra evitar, dá pra usar a folga que já existe antes de pôr mais máquina: o quanto cada servidor recebe depende de como o balanceador distribui os pedidos.'
@@ -595,15 +658,29 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       return say('Pra evitar, puxe um fio dos usuários até a peça que vai receber os pedidos.')
     case 'no-db':
       return say('Pra evitar, puxe um fio do servidor até um banco.', ['db'])
+    case 'old':
+      return say(
+        'Pra diminuir, a cópia nova precisa ficar pronta antes: com mais núcleos, o banco monta ela sem deixar na fila. Outra saída é clicar no cache e fazer os outros esperarem: nenhuma resposta sai vencida, mas a espera custa tempo e memória do servidor.',
+      )
     case 'overload':
     case 'timeout':
+    case 'no-answer':
     case 'late': {
+      if (awaitsCopy(node)) {
+        const sooner = 'Pra evitar, a cópia nova precisa ficar pronta antes: com mais núcleos, o banco monta ela sem deixar na fila.'
+        // Quem já recebe a antiga só espera a primeira cópia, quando ainda não há nenhuma pra entregar.
+        return say(chosen(node, 'refill') === 'stale' ? sooner : `${sooner} Outra saída é clicar no cache e deixar os outros receberem a antiga enquanto isso.`)
+      }
+      // Uma tentativa só, num banco que está devagar: o que falta não é máquina, é tentar outra vez.
+      if (c.reason === 'no-answer' && c.tries === 1 && node.kind === 'db') {
+        return say('Pra evitar, uma tentativa só não basta: quem chega com o banco lento fica sem resposta. Clique nos usuários pra escolher o que o aplicativo faz nessa hora.')
+      }
       if (node.kind === 'server') {
-        const { fix, needs } = relieveServer(node, scope)
+        const { fix, needs } = relieveServer(node, design, scope)
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
-        const { ways, needs } = fewerReads(scope)
+        const { ways, needs } = fewerReads(node, design, scope)
         return say(`Pra evitar, dá pra aliviar o banco: ${format.list([`uma máquina maior tem mais ${scope.machines ? 'núcleos' : 'vagas'}`, ...ways])}.`, ['resize', ...needs])
       }
       if (node.kind === 'partner') {
@@ -621,7 +698,7 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         if (node.locked) return say(SHARE_LOAD, ['lb'])
         return say(`Pra evitar, o servidor precisa de ${more}, de mais núcleos, pra que os pedidos saiam antes de encher, ou de mais servidores dividindo os pedidos com ele, atrás de um balanceador.`, ['lb'])
       }
-      const { ways, needs } = fewerReads(scope)
+      const { ways, needs } = fewerReads(node, design, scope)
       return say(`Pra evitar, ${the({ kind: node.kind, tag: '' }).toLowerCase()} precisa de ${more} ou de menos espera lá dentro: ${format.list(['mais núcleos atendem mais rápido', ...ways])}.`, needs)
     }
     case 'fault':
@@ -1198,6 +1275,46 @@ const levels: Record<LevelId, LevelText> = {
       body: 'O menos conexões mede ocupação, não saúde. Um servidor que devolve erro na hora nunca acumula pedidos, parece o mais livre e atrai bem mais que a parte dele: o balanceador vira um funil pro defeito. O rodízio não olha nada, e aqui isso protege: ele dá a cada servidor a mesma fatia, então o estrago fica do tamanho de um servidor. Quanto mais servidores, menor a fatia. Num sistema de verdade, o que resolve de vez é o balanceador julgar a saúde pelas respostas, e não só pelo servidor estar no ar.',
     },
   },
+  resultado: {
+    title: 'Saiu o resultado',
+    ask: 'Deixar todo mundo ver a nota, mesmo quando o banco fica lento.',
+    story: [
+      'É dia de resultado do concurso. Na hora marcada, todo mundo abre o aplicativo e consulta a nota.',
+      'No ano passado o banco ficou lento por uns segundos. O aplicativo não recebia resposta em 3 s, achava que tinha falhado e tentava de novo, até 4 vezes. O banco voltou ao normal, mas o sistema não.',
+      'Clique nos usuários pra escolher o que o aplicativo faz quando fica sem resposta. É dinheiro público: aqui o custo pesa mais que o tempo.',
+    ],
+    scenario: 'O movimento sobe até 10 páginas e 5 consultas por segundo. As páginas chegam em lotes de 5. Aos 8 s o banco fica 10 vezes mais lento, por 6 s.',
+    phases: ['Antes da hora', 'Saiu a nota', 'Banco lento', 'Banco de volta'],
+    hints: [
+      'Abrir uma página ocupa um núcleo do servidor por 0,3 s, e uma consulta por 0,2 s. Com 10 páginas e 5 consultas por segundo, são 4 núcleos só no movimento normal. Quando o banco volta, as consultas repetidas entram nessa conta.',
+      'Uma tentativa largada não sai da fila do banco, e a nova vai pro fim da mesma fila. Quem insiste na hora mantém a fila cheia de pedidos que ninguém espera mais.',
+      'Com pausas que dobram (3 s, depois 6 s), uma das tentativas chega depois que o banco voltou. Mas ele precisa de núcleo de sobra pra esvaziar o que juntou: no movimento normal as consultas já ocupam 1,25 núcleo dele, e com 2 sobra pouco.',
+    ],
+    lesson: {
+      title: 'Insistir também é carga',
+      body: 'Cada tentativa a mais é um pedido a mais, e ela chega justo quando o sistema menos aguenta. O banco melhora e encontra uma fila de pedidos que ninguém espera mais: é a tempestade de retentativas (retry storm). Não insistir evita a tempestade, mas deixa na mão quem chegou na hora ruim. O meio do caminho é insistir com pausas que dobram (exponential backoff): o banco ganha tempo pra esvaziar a fila, e uma das tentativas seguintes encontra ele de volta. Num sistema de verdade ainda se sorteia um pouco cada pausa (jitter), pra não voltar todo mundo no mesmo segundo.',
+    },
+  },
+  placar: {
+    title: 'Placar da final',
+    ask: 'Mostrar o placar pra todo mundo sem derrubar o banco a cada cópia que vence.',
+    story: [
+      'Um jornal de esportes cobre a final ao vivo. O público inteiro abre as mesmas três telas (placar, lance a lance e estatísticas), e muita gente comenta.',
+      'Montar uma tela dá trabalho: o banco lê 12 MB pra entregar 1. Com um cache dá pra montar uma vez e servir pra todo mundo. Mas o jogo muda, e cada cópia só vale por 7 s.',
+      'Quando a cópia vence, quem vai buscar a nova? Clique no cache pra escolher. A redação aceita mostrar placar vencido de vez em quando, mas pra no máximo 1 em cada 5 pessoas.',
+    ],
+    scenario: 'O movimento sobe até 15 telas e 4 comentários por segundo. São sempre as mesmas 3 telas, e cada cópia no cache vale por 7 s.',
+    phases: ['Antes do jogo', 'Bola rolando'],
+    hints: [
+      'Montar uma tela ocupa um núcleo do banco por 1,5 s, e chegam 5 pedidos por segundo da mesma tela. Se todo mundo que não acha a cópia for ao banco, são 7 ou 8 montando a mesma coisa ao mesmo tempo.',
+      'Se um busca e os outros esperam, quem espera ocupa 200 MB de memória do servidor. São 15 pedidos por segundo, parados por uns 2 s: uns 6 GB.',
+      'Se os outros recebem a antiga, ninguém espera. Mas enquanto o banco monta a nova, todo mundo recebe placar vencido. Cada comentário prende um núcleo do banco por uns 0,4 s: com poucos núcleos, a tela nova fica na fila atrás deles.',
+    ],
+    lesson: {
+      title: 'A cópia vence pra todo mundo junto',
+      body: 'Enquanto a cópia vale, o cache segura o movimento. No instante em que ela vence, os pedidos passam direto por ele e caem todos no banco, pra montar a mesma coisa: é o estouro do cache (cache stampede). Deixar um só buscar resolve o banco, e aí a conta muda de lugar. Se os outros esperam, você paga em memória e em tempo de resposta. Se recebem a cópia antiga, ninguém espera, e você paga em placar atrasado. Nenhuma das duas é a certa sempre: depende do que o cliente aceita melhor, esperar ou ver uma coisa um pouco velha.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1229,6 +1346,18 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       static: { one: 'busca', many: 'buscas', female: true },
       job: { one: 'compra', many: 'compras', female: true },
+    },
+  },
+  resultado: {
+    requests: {
+      static: { one: 'página', many: 'páginas', female: true },
+      read: { one: 'consulta', many: 'consultas', female: true },
+    },
+  },
+  placar: {
+    requests: {
+      read: { one: 'tela', many: 'telas', female: true },
+      write: { one: 'comentário', many: 'comentários' },
     },
   },
 }
@@ -1391,6 +1520,8 @@ export const pt: Messages = {
           const w = req.kinds?.length === 1 ? requests[req.kinds[0]] : null
           return w ? `95% ${ofThePlural(w)} ${agree(w, 'respondid')} em até ${seconds(req.max)}` : `95% das respostas em até ${seconds(req.max)}`
         }
+        case 'fresh':
+          return `${rate(req.min)} ${ofThePlural(requests.read)} em dia`
         case 'jobs':
           return req.min >= 1
             ? `${cap(agree(requests.job, 'tod'))} ${thePlural(requests.job)} ${agree(requests.job, 'pront')} até o fim`
@@ -1400,9 +1531,9 @@ export const pt: Messages = {
       }
     },
     // O custo sobe a cada peça que entra na folha: sem dizer o que é a conta, parece um número solto.
-    note: (req) => (req.type === 'budget' ? 'soma do custo das peças na folha' : null),
+    note: (req) => (req.type === 'budget' ? 'soma do custo das peças na folha' : req.type === 'fresh' ? 'o resto pode ser cópia vencida do cache' : null),
     value: (type, value) => requirementValue(format, type, value),
-    summary: ({ type, value }) => (type === 'success' ? `${rate(value)} atendidos` : requirementValue(format, type, value)),
+    summary: ({ type, value }) => (type === 'success' ? `${rate(value)} atendidos` : type === 'fresh' ? `${rate(value)} em dia` : requirementValue(format, type, value)),
   },
 
   event,
@@ -1460,6 +1591,8 @@ export const pt: Messages = {
     fault: 'defeito',
     slow: 'lentidão',
     bot: 'robô',
+    repeat: 'tentativa repetida',
+    old: 'cópia vencida',
     legend: 'Legenda dos pedidos',
     request: 'pedido indo',
     reply: 'resposta',
@@ -1471,6 +1604,7 @@ export const pt: Messages = {
     failed: REJECTED,
     failedCost: (cost, max) => `Reprovado. O site aguentou, mas o projeto custa ${cost} e o orçamento é de ${max}.`,
     failedTime: 'Reprovado. As anotações em vermelho mostram onde os pedidos ficaram esperando.',
+    failedOld: 'Reprovado. Saiu cópia vencida demais: a anotação em vermelho mostra de onde.',
     started: 'O ensaio começou.',
     watched: (piece, passed) => `Com problema ${inThe(piece)}, o projeto ${passed ? '' : 'não '}aguentou.`,
     untouched: 'Monte o sistema e teste se ele aguenta a carga.',
@@ -1549,6 +1683,10 @@ export const pt: Messages = {
     refused: 'Recusou',
     lost: 'Perdeu fora do ar',
     answered: 'Respondeu sem buscar adiante',
+    resent: 'Mandados de novo',
+    again: 'Eram tentativas repetidas',
+    same: 'Pediam o que outro já buscava',
+    old: 'Entregou de cópia vencida',
     longestLine: 'Maior fila de espera',
     fixed: 'Já fazia parte do projeto: dá pra mover e religar, não pra tirar.',
     remove: 'Remover peça',
@@ -1573,8 +1711,15 @@ export const pt: Messages = {
         tolerated: 'Isso a prancha tolera. O que ela não aceita é a demora das respostas.',
         failed: 'E parte das respostas demorou mais do que a prancha pede.',
       })[loss],
+    old: (loss) =>
+      ({
+        none: 'Mas saiu mais cópia vencida do que a prancha aceita.',
+        tolerated: 'Isso a prancha tolera. O que ela não aceita é tanta cópia vencida.',
+        failed: 'E saiu mais cópia vencida do que a prancha aceita.',
+      })[loss],
     tolerated: 'Está dentro do que a prancha tolera: o projeto passou.',
     toleratedCase: 'Está dentro do que a prancha tolera: neste ensaio o projeto aguentou.',
+    sameWay: 'A saída é a mesma de cima.',
     cases: (fault) => (fault ? 'O defeito vai pra um servidor de cada vez, e vale o pior caso.' : 'O ensaio derruba um servidor de cada vez, e vale o pior caso.'),
     pick: 'Escolha um pra assistir.',
     caseResult: (passed) => (passed ? 'aguentou' : 'não aguentou'),
@@ -1604,6 +1749,7 @@ export const pt: Messages = {
     primary: 'principal',
     empty: 'vazio',
     hits: (percent) => `acerta ${percent}%`,
+    held: (n) => `${n} esperando`,
     queued: (n) => `${n} na fila`,
     customers: 'clientes',
     outside: 'de fora',
@@ -1702,8 +1848,9 @@ export const pt: Messages = {
     },
     packets: {
       title: 'Os pacotes',
-      columns: { kind: 'Pedido', size: 'Tamanho', memory: 'Memória' },
+      columns: { kind: 'Pedido', size: 'Tamanho', memory: 'Memória', scan: 'Banco lê' },
       note: 'O tamanho é o que gasta núcleo. A memória é o que o pacote ocupa enquanto está dentro de uma máquina.',
+      scan: 'Pra montar a resposta, o banco lê mais do que ela pesa. É essa leitura que gasta o núcleo dele.',
     },
     locked: 'Esta máquina já está comprada: não dá pra trocar.',
   },
@@ -1719,6 +1866,42 @@ export const pt: Messages = {
     },
     note: 'Trocar não custa nada. Todo balanceador novo começa em rodízio.',
     sheet: 'O balanceador',
+  },
+
+  retry: {
+    pick: 'Quando o aplicativo fica sem resposta',
+    names: { now: 'Tenta na hora', never: 'Não tenta de novo', wait: 'Espera cada vez mais' },
+    short: { now: 'tenta na hora', never: 'não insiste', wait: 'espera e tenta' },
+    does: {
+      now: 'Ficou sem resposta, ou deu erro: manda de novo no mesmo instante.',
+      never: 'Mostra o erro na tela, e a pessoa fica sem resposta.',
+      wait: 'Faz uma pausa antes de mandar de novo. Cada pausa é o dobro da anterior.',
+    },
+    note: 'Trocar não custa nada. O aplicativo começa tentando na hora.',
+    sheet: 'O aplicativo dos usuários',
+    facts: ({ retry }) =>
+      retry
+        ? [
+            `O aplicativo espera ${seconds(retry.answer * 1000)} pela resposta`,
+            `São até ${retry.tries} tentativas ao todo`,
+            `A primeira pausa, se tiver, é de ${seconds(retry.pause * 1000)}`,
+            `A pessoa desiste depois de ${seconds(retry.patience * 1000)}`,
+          ]
+        : [],
+  },
+
+  refill: {
+    pick: 'Quando a cópia vence',
+    names: { all: 'Todos buscam', one: 'Um busca, os outros esperam', stale: 'Um busca, os outros recebem a antiga' },
+    short: { all: 'todos buscam', one: 'um busca', stale: 'usa a antiga' },
+    does: {
+      all: 'Quem chega e não acha cópia em dia vai ao banco, mesmo que outro já tenha ido.',
+      one: 'Só o primeiro vai ao banco. Os outros ficam parados no cache até a cópia nova chegar.',
+      stale: 'Só o primeiro vai ao banco. Enquanto isso, os outros recebem a cópia vencida.',
+    },
+    note: 'Trocar não custa nada. Todo cache novo começa com todos buscando.',
+    sheet: 'O cache',
+    facts: ({ expires }) => (expires ? [`Cada cópia vale por ${seconds(expires * 1000)}`] : []),
   },
 
   score: {

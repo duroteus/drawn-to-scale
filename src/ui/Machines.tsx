@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { BALANCES, MACHINES, MACHINE_IDS, SPEED, balanceOf, machineCost, machineOf } from '../engine/pieces.ts'
+import { CHOICES, CHOICE_IDS, MACHINES, MACHINE_IDS, SPEED, chosen, machineCost, machineOf } from '../engine/pieces.ts'
 import type { Machine } from '../engine/pieces.ts'
-import type { PieceNode, ReqKind } from '../engine/types.ts'
+import type { ChoiceId, Choices, PieceNode, ReqKind } from '../engine/types.ts'
 import type { GameLevel } from '../game/levels.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
-import { chooseBalance, chooseMachine, game, levelOf } from '../state/game.ts'
+import type { ChoiceText, ChoiceTexts } from '../i18n/types.ts'
+import { choose, chooseMachine, game, levelOf } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { datasheetOpen } from '../state/ui.ts'
 import { Icon, RequestGlyph } from './Symbol.tsx'
@@ -83,26 +84,58 @@ export function MachinePicker({ node, editing }: { node: PieceNode; editing: boo
 }
 
 /**
- * Como o balanceador distribui os pedidos, no modo avançado: os três algoritmos, cada um
- * com o que faz em uma frase. No ensaio só mostra qual está valendo.
+ * Uma escolha da peça que não é de máquina, no modo avançado: como o balanceador distribui, o
+ * que o aplicativo faz sem resposta, quem busca a cópia nova do cache. As opções vêm empilhadas,
+ * cada uma com o que faz em uma frase. No ensaio só mostra qual está valendo.
  */
-export function BalancePicker({ node, editing }: { node: PieceNode; editing: boolean }) {
-  const t = useT()
-  const current = balanceOf(node)
-  const title = `balance-${node.id}`
+export function ChoicePicker<K extends ChoiceId>({ node, what, editing }: { node: PieceNode; what: K; editing: boolean }) {
+  const texts: ChoiceTexts = useT()
+  const text: ChoiceText<Choices[K]> = texts[what]
+  const options: readonly Choices[K][] = CHOICES[what].options
+  const current = chosen(node, what)
+  const title = `${what}-${node.id}`
   return (
     <div className="detail__size">
-      <h3 id={title}>{t.balance.pick}</h3>
-      <div className="balances" role="radiogroup" aria-labelledby={title}>
-        {BALANCES.map((id) => (
-          <button key={id} type="button" role="radio" className="pressable" aria-checked={id === current} disabled={!editing} onClick={() => chooseBalance(node.id, id)}>
-            <span className="balances__name">{t.balance.names[id]}</span>
-            <span className="balances__does">{t.balance.does[id]}</span>
+      <h3 id={title}>{text.pick}</h3>
+      <div className="choices" role="radiogroup" aria-labelledby={title}>
+        {options.map((option) => (
+          <button key={option} type="button" role="radio" className="pressable" aria-checked={option === current} disabled={!editing} onClick={() => choose(node.id, what, option)}>
+            <span className="choices__name">{text.names[option]}</span>
+            <span className="choices__does">{text.does[option]}</span>
           </button>
         ))}
       </div>
-      <p className="detail__meta">{t.balance.note}</p>
+      <p className="detail__meta">{text.note}</p>
     </div>
+  )
+}
+
+/** A mesma escolha na ficha técnica: o que a prancha fixa, e o que cada opção faz. */
+function ChoiceSection<K extends ChoiceId>({ what, level }: { what: K; level: GameLevel }) {
+  const texts: ChoiceTexts = useT()
+  const text: ChoiceText<Choices[K]> = texts[what]
+  const options: readonly Choices[K][] = CHOICES[what].options
+  const facts = text.facts?.(level) ?? []
+  const title = `datasheet-${what}`
+  return (
+    <section className="datasheet__choice" aria-labelledby={title}>
+      <h3 id={title}>{text.sheet}</h3>
+      {facts.length > 0 && (
+        <ul className="datasheet__rules">
+          {facts.map((fact) => (
+            <li key={fact}>{fact}</li>
+          ))}
+        </ul>
+      )}
+      <dl>
+        {options.map((option) => (
+          <div key={option}>
+            <dt>{text.names[option]}</dt>
+            <dd>{text.does[option]}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
@@ -116,39 +149,55 @@ export function DatasheetButton() {
   )
 }
 
-/** O peso de cada tipo de pedido da prancha: o tamanho (que gasta núcleo) e a memória que ocupa. */
+/**
+ * O peso de cada tipo de pedido da prancha: o tamanho (que gasta núcleo) e a memória que ocupa.
+ * Onde montar a resposta faz o banco ler mais do que ela pesa, uma coluna a mais diz quanto.
+ */
 export function PacketTable({ level }: { level: GameLevel }) {
   const t = useT()
   const packets = level.packets
   if (!packets) return null
   const words = wordsOf(t, level).requests
-  const { columns } = t.machines.packets
+  const { columns, note, scan } = t.machines.packets
+  const scans = KINDS.some((kind) => packets[kind]?.scan)
   return (
-    <table className="specs specs--packets">
-      <thead>
-        <tr>
-          <th scope="col">{columns.kind}</th>
-          <th scope="col" className="num">
-            {columns.size}
-          </th>
-          <th scope="col" className="num">
-            {columns.memory}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {KINDS.filter((kind) => packets[kind]).map((kind) => (
-          <tr key={kind}>
-            <th scope="row">
-              <RequestGlyph kind={kind} />
-              {cap(words[kind].one)}
+    <>
+      <table className="specs specs--packets">
+        <thead>
+          <tr>
+            <th scope="col">{columns.kind}</th>
+            <th scope="col" className="num">
+              {columns.size}
             </th>
-            <td className="num">{t.machines.mb(packets[kind]!.mb)}</td>
-            <td className="num">{t.machines.mb(packets[kind]!.mem)}</td>
+            <th scope="col" className="num">
+              {columns.memory}
+            </th>
+            {scans && (
+              <th scope="col" className="num">
+                {columns.scan}
+              </th>
+            )}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {KINDS.filter((kind) => packets[kind]).map((kind) => (
+            <tr key={kind}>
+              <th scope="row">
+                <RequestGlyph kind={kind} />
+                {cap(words[kind].one)}
+              </th>
+              <td className="num">{t.machines.mb(packets[kind]!.mb)}</td>
+              <td className="num">{t.machines.mb(packets[kind]!.mem)}</td>
+              {scans && <td className="num">{packets[kind]!.scan ? t.machines.mb(packets[kind]!.scan!) : '—'}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="specs__note">
+        {note}
+        {scans && ` ${scan}`}
+      </p>
+    </>
   )
 }
 
@@ -256,23 +305,14 @@ export function Datasheet() {
               <section aria-labelledby="datasheet-packets">
                 <h3 id="datasheet-packets">{t.machines.packets.title}</h3>
                 <PacketTable level={level} />
-                <p className="datasheet__note">{t.machines.packets.note}</p>
               </section>
             )}
           </div>
         </div>
 
-        <section className="datasheet__balance" aria-labelledby="datasheet-balance">
-          <h3 id="datasheet-balance">{t.balance.sheet}</h3>
-          <dl>
-            {BALANCES.map((id) => (
-              <div key={id}>
-                <dt>{t.balance.names[id]}</dt>
-                <dd>{t.balance.does[id]}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
+        {CHOICE_IDS.filter((id) => CHOICES[id].open(level)).map((id) => (
+          <ChoiceSection key={id} what={id} level={level} />
+        ))}
       </div>
     </dialog>
   )

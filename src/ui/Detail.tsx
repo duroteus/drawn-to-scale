@@ -1,15 +1,16 @@
+import type { ReactNode } from 'react'
 import { addedCount } from '../engine/design.ts'
-import { DEFAULT_MACHINE, SIZES, SPECS, canResize, costAt, machineCost, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
+import { DEFAULT_MACHINE, SIZES, SPECS, canResize, choiceIn, costAt, machineCost, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { PieceSpec } from '../engine/pieces.ts'
 import type { Level, PieceKind, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import { PIECE_STATES } from '../i18n/shared.ts'
-import type { PieceStateId } from '../i18n/types.ts'
+import type { ChoiceTexts, PieceStateId } from '../i18n/types.ts'
 import { designOf, game, levelOf, removeSelected, resize, shownRun } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { Icon } from './Symbol.tsx'
 import { Model } from './art.tsx'
-import { BalancePicker, MachinePicker } from './Machines.tsx'
+import { ChoicePicker, MachinePicker } from './Machines.tsx'
 
 /**
  * Uma chave elétrica, pra cada estado do disjuntor: fechada, a alavanca encosta nos dois
@@ -31,15 +32,23 @@ function Switch({ state }: { state: PieceStateId }) {
 
 /**
  * O que a peça faz e o que vale saber dela, com os números do tamanho em que ela está.
- * No modo avançado, a peça que roda numa máquina mostra os números da máquina (`on`).
+ * No modo avançado, a peça que roda numa máquina mostra os números da máquina (`node`), e a que
+ * tem uma escolha a fazer diz também o que a prancha fixa (quanto o aplicativo espera, quanto
+ * vale uma cópia). Nos usuários isso toma o lugar do que se diz deles nas outras pranchas.
+ * `children` entra entre o que a peça faz e os números.
  */
-function About({ kind, spec, on }: { kind: PieceKind; spec: PieceSpec; on?: { node: Pick<PieceNode, 'machine'>; packets: NonNullable<Level['packets']> } }) {
+function About({ kind, spec, level, node, children }: { kind: PieceKind; spec: PieceSpec; level: Level; node: Pick<PieceNode, 'machine'>; children?: ReactNode }) {
   const t = useT()
   const info = t.pieces[kind]
-  const facts = on ? t.machines.facts(kind, machineOf(on.node), on.packets) : info.facts(spec)
+  const choice = choiceIn(level, kind)
+  const texts: ChoiceTexts = t
+  const fixed = (choice && texts[choice].facts?.(level)) ?? []
+  const usual = level.packets && usesMachine(kind) ? t.machines.facts(kind, machineOf(node), level.packets) : info.facts(spec)
+  const facts = kind === 'client' && fixed.length ? fixed : [...usual, ...fixed]
   return (
     <>
       <p>{info.does}</p>
+      {children}
       {facts.length > 0 && (
         <ul className="detail__facts">
           {facts.map((fact) => (
@@ -114,7 +123,7 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
         <Model kind={kind} size={52} />
         {t.pieces[kind].name}
       </h2>
-      <About kind={kind} spec={SPECS[kind]} on={onMachine ? { node: {}, packets: level.packets! } : undefined} />
+      <About kind={kind} spec={SPECS[kind]} level={level} node={{}} />
       <p className="detail__meta">
         {onMachine
           ? t.machines.stock(t.format.money(machineCost(kind, DEFAULT_MACHINE)), left)
@@ -132,15 +141,19 @@ export function PieceDetail({ id }: { id: string }) {
   const design = useStore(game, designOf)
   const editing = useStore(game, (s) => s.mode === 'edit')
   const result = useStore(game, (s) => (s.mode === 'play' && s.revealed ? shownRun(s) : null))
-  const resizable = useStore(game, (s) => levelOf(s).resize === true)
-  const packets = useStore(game, (s) => levelOf(s).packets)
+  const level = useStore(game, levelOf)
   const t = useT()
   const index = design.nodes.findIndex((n) => n.id === id)
   const node = design.nodes[index]
   if (!node) return null
 
   const stats = result ? result.stats[index] : null
-  const onMachine = packets !== undefined && usesMachine(node.kind)
+  const onMachine = level.packets !== undefined && usesMachine(node.kind)
+  const choice = choiceIn(level, node.kind)
+  const picker = choice && <ChoicePicker node={node} what={choice} editing={editing} />
+  // Nos usuários e no cache, a escolha é a decisão da prancha: vem antes dos números, pra não ficar
+  // escondida embaixo deles numa tela baixa.
+  const decides = choice === 'retry' || choice === 'refill'
   const looked = stats ? stats.hits + stats.misses : 0
 
   return (
@@ -149,10 +162,12 @@ export function PieceDetail({ id }: { id: string }) {
         <Model kind={node.kind} size={52} />
         {t.pieceName(node)}
       </h2>
-      <About kind={node.kind} spec={specOf(node, packets)} on={onMachine ? { node, packets: packets! } : undefined} />
-      {resizable && canResize(node.kind) && <SizePicker node={node} editing={editing} />}
+      <About kind={node.kind} spec={specOf(node, level.packets)} level={level} node={node}>
+        {decides && picker}
+      </About>
+      {level.resize && canResize(node.kind) && <SizePicker node={node} editing={editing} />}
       {onMachine && <MachinePicker node={node} editing={editing} />}
-      {packets !== undefined && node.kind === 'lb' && <BalancePicker node={node} editing={editing} />}
+      {!decides && picker}
 
       {stats && (
         <dl className="detail__stats">
@@ -160,6 +175,18 @@ export function PieceDetail({ id }: { id: string }) {
             <dt>{node.kind === 'client' ? t.detail.made : t.detail.received}</dt>
             <dd className="num">{stats.received}</dd>
           </div>
+          {!!stats.again && (
+            <div>
+              <dt>{node.kind === 'client' ? t.detail.resent : t.detail.again}</dt>
+              <dd className="num">{stats.again}</dd>
+            </div>
+          )}
+          {!!stats.same && (
+            <div>
+              <dt>{t.detail.same}</dt>
+              <dd className="num">{stats.same}</dd>
+            </div>
+          )}
           {stats.rejected > 0 && (
             <div className="is-bad">
               <dt>{t.detail.refused}</dt>
@@ -176,6 +203,12 @@ export function PieceDetail({ id }: { id: string }) {
             <div>
               <dt>{t.detail.answered}</dt>
               <dd className="num">{Math.round((stats.hits / looked) * 100)}%</dd>
+            </div>
+          )}
+          {!!stats.old && (
+            <div>
+              <dt>{t.detail.old}</dt>
+              <dd className="num">{stats.old}</dd>
             </div>
           )}
           {stats.peakQueue > 0 && (

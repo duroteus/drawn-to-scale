@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { LossBeside } from '../../src/engine/evaluate.ts'
 import type { Machine, PieceSpec, SPEED } from '../../src/engine/pieces.ts'
-import type { Balance, Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent } from '../../src/engine/types.ts'
+import type { Cause, ChoiceId, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
 import type { Medal } from '../../src/game/medals.ts'
 import type { Scope } from '../../src/game/scope.ts'
@@ -29,11 +29,20 @@ interface CaseText {
   estimates: Record<string, { question: string; unit: string; how: string; explain: string }>
 }
 
+/** Os textos de uma escolha que não é de máquina, como o algoritmo do balanceador. */
+interface ChoiceText {
+  pick: string
+  names: Record<string, string>
+  does: Record<string, string>
+  note: string
+  facts?(level: GameLevel): string[]
+}
+
 /**
  * O pedaço dos textos do jogo que este programa lê. O contrato inteiro (`Messages`) puxa os
  * tipos da interface, que só existem no navegador.
  */
-export interface Texts {
+export interface Texts extends Record<ChoiceId, ChoiceText> {
   pieces: Record<PieceKind, { name: string; does: string; facts(spec: PieceSpec): string[] }>
   pieceName(piece: Pick<PieceNode, 'kind' | 'tag'>): string
   requests: Vocab
@@ -45,7 +54,6 @@ export interface Texts {
     facts(kind: PieceKind, machine: Machine, packets: NonNullable<Level['packets']>): string[]
     sheet: { rules: string[]; managed: string; speed: Record<keyof typeof SPEED, string> }
   }
-  balance: { names: Record<Balance, string>; does: Record<Balance, string>; note: string }
   event(event: SimEvent, design: Design, words: { phases: string[]; requests: Vocab }): string
   idle(pieces: Pick<PieceNode, 'kind' | 'tag'>[]): string
   cause(cause: Cause, design: Design, requests: Vocab): string
@@ -61,6 +69,8 @@ export interface Texts {
     toleratedCase?: string
     /** Só existe nas versões do jogo em que o laudo diz onde o tempo foi gasto. */
     slow?(loss: LossBeside): string
+    /** Só existe nas versões do jogo em que a cópia do cache pode vencer. */
+    old?(loss: LossBeside): string
   }
   medals: { name: Record<Medal, string>; goal(success: string | null, cost: string): string; note(medal: Medal, goal: string): string }
   score: { brief(time: number, cost: number, timeLimit: string, costLimit: string): string }
@@ -90,7 +100,10 @@ export async function loadGame(root: string = HOME): Promise<Game> {
   if (!existsSync(join(src, 'game/levels.ts'))) throw new Error(`Não achei o jogo em ${root}: falta src/game/levels.ts.`)
   const load = (name: string) => import(pathToFileURL(join(src, `${name}.ts`)).href)
   const [pt, en, ...modules] = await Promise.all(['i18n/pt', 'i18n/en', ...MODULES].map(load))
-  return Object.assign({}, ...modules, { root: resolve(root), pt: pt.pt, en: en.en })
+  const game = Object.assign({}, ...modules, { root: resolve(root), pt: pt.pt, en: en.en })
+  // Nas versões sem `CHOICES`, a única escolha que não era de máquina era o algoritmo do balanceador.
+  game.CHOICES ??= { balance: { kind: 'lb', options: game.BALANCES, open: (level: GameLevel) => level.packets !== undefined } }
+  return game
 }
 
 export function sheetById(game: Game, id: string): GameLevel {

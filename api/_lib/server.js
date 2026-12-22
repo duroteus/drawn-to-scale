@@ -1762,6 +1762,186 @@ var ADVANCED = [
 			...p("lb", 1, 260, 300),
 			balance: "least"
 		}], [])
+	},
+	{
+		kind: "advanced",
+		id: "resultado",
+		number: 6,
+		seed: 820,
+		duration: 24,
+		drain: 10,
+		traffic: { [USERS$1]: [{
+			kind: "static",
+			rate: [
+				[0, 4],
+				[4, 4],
+				[6, 10],
+				[24, 10]
+			],
+			burst: 5
+		}, {
+			kind: "read",
+			rate: [
+				[0, 2],
+				[4, 2],
+				[6, 5],
+				[24, 5]
+			]
+		}] },
+		events: [{
+			at: 8,
+			type: "slow",
+			target: {
+				kind: "db",
+				pick: "first"
+			},
+			recoverAfter: 6,
+			factor: 10
+		}],
+		phases: [
+			{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			},
+			{
+				from: 4,
+				to: 8,
+				tone: "peak"
+			},
+			{
+				from: 8,
+				to: 14,
+				tone: "chaos"
+			},
+			{
+				from: 14,
+				to: 24,
+				tone: "peak"
+			}
+		],
+		requirements: [
+			{
+				type: "success",
+				min: .95
+			},
+			{
+				type: "p95",
+				max: 2500,
+				kinds: ["static"]
+			},
+			{
+				type: "budget",
+				max: 800
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 4,
+			db: 1
+		},
+		packets: {
+			static: {
+				mb: 3,
+				mem: 50
+			},
+			read: {
+				mb: 2,
+				mem: 50
+			}
+		},
+		retry: {
+			answer: 3,
+			tries: 4,
+			pause: 3,
+			patience: 20
+		},
+		weights: {
+			time: .3,
+			cost: .7
+		},
+		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		kind: "advanced",
+		id: "placar",
+		number: 7,
+		seed: 704,
+		duration: 28,
+		drain: 8,
+		traffic: { [USERS$1]: [{
+			kind: "read",
+			rate: [
+				[0, 5],
+				[6, 5],
+				[8, 15],
+				[28, 15]
+			],
+			keys: {
+				count: 3,
+				skew: 0
+			}
+		}, {
+			kind: "write",
+			rate: [
+				[0, 1],
+				[6, 1],
+				[8, 4],
+				[28, 4]
+			]
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 6,
+			tone: "calm"
+		}, {
+			from: 6,
+			to: 28,
+			tone: "peak"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .97
+			},
+			{
+				type: "fresh",
+				min: .8
+			},
+			{
+				type: "p95",
+				max: 4e3,
+				kinds: ["read"]
+			},
+			{
+				type: "budget",
+				max: 600
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 4,
+			cache: 1,
+			db: 1
+		},
+		packets: {
+			read: {
+				mb: 1,
+				mem: 200,
+				scan: 12
+			},
+			write: {
+				mb: 1.5,
+				mem: 100
+			}
+		},
+		expires: 7,
+		weights: {
+			time: .45,
+			cost: .55
+		},
+		preset: design([p("client", 1, 40, 300)], [])
 	}
 ];
 /** Toda folha que se joga: as pranchas, as etapas de entrevista e as pranchas avançadas. */
@@ -2048,17 +2228,51 @@ function machineOf(node) {
 function machineCost(kind, id) {
 	return MACHINES[id].cost * (MANAGED[kind] ?? 1);
 }
-/** Os algoritmos do balanceador, na ordem em que aparecem pro jogador. */
-var BALANCES = [
-	"round",
-	"weighted",
-	"least"
-];
-/** O de todo balanceador novo: o rodízio simples. */
-var DEFAULT_BALANCE = "round";
-function balanceOf(node) {
-	return node.balance ?? "round";
+/** Na ordem do caminho de um pedido: os usuários, o balanceador, o cache. */
+var CHOICES = {
+	retry: {
+		kind: "client",
+		options: [
+			"now",
+			"never",
+			"wait"
+		],
+		open: (level) => level.retry !== void 0
+	},
+	balance: {
+		kind: "lb",
+		options: [
+			"round",
+			"weighted",
+			"least"
+		],
+		open: (level) => level.packets !== void 0
+	},
+	refill: {
+		kind: "cache",
+		options: [
+			"all",
+			"one",
+			"stale"
+		],
+		open: (level) => level.expires !== void 0
+	}
+};
+var CHOICE_IDS = Object.keys(CHOICES);
+/** A escolha que uma peça deste tipo tem nesta prancha, se tiver alguma. */
+function choiceIn(level, kind) {
+	return CHOICE_IDS.find((id) => CHOICES[id].kind === kind && CHOICES[id].open(level));
 }
+/** O que está escolhido numa peça. */
+function chosen(node, id) {
+	return node[id] ?? CHOICES[id].options[0];
+}
+var balanceOf = (node) => chosen(node, "balance");
+/**
+* O aplicativo insiste na hora, sem pausa? É só aí que a repetição é um problema a contar pro
+* jogador: com pausa ela vem em ondas que um banco com sobra esvazia, e é o que salva os pedidos.
+*/
+var insistsNow = (design) => design.nodes.some((n) => n.kind === "client" && chosen(n, "retry") === "now");
 /** Memória de uma máquina, em MB. */
 function memoryOf(m) {
 	return m.gb * 1e3;
@@ -2066,6 +2280,12 @@ function memoryOf(m) {
 /** Quantos ms uma vCPU leva pra dar conta de `mb` numa função. */
 function cpuMs(mb, speed) {
 	return mb / speed * 1e3;
+}
+/** Quantos ms de núcleo um pedido ocupa num servidor ou num banco, pelo peso dele na prancha. */
+function workMs(at, asked, packets) {
+	const { mb = 0, scan = mb } = packets[asked] ?? {};
+	if (at === "server") return cpuMs(mb, SPEED.handle);
+	return asked === "read" ? cpuMs(scan, SPEED.read) : cpuMs(mb, SPEED.write);
 }
 /**
 * Os números de uma peça: no tamanho dela (modo básico) ou na máquina dela (prancha do
@@ -2272,15 +2492,16 @@ function setMachine(design, id, machine) {
 		wires: design.wires
 	};
 }
-/** Modo avançado: troca o algoritmo do balanceador. O rodízio simples não fica escrito. */
-function setBalance(design, id, balance) {
+/** Modo avançado: troca uma escolha da peça, como o algoritmo do balanceador. A primeira opção não fica escrita. */
+function setChoice(design, id, what, value) {
 	const node = design.nodes.find((n) => n.id === id);
-	if (!node || node.kind !== "lb" || !BALANCES.includes(balance) || balanceOf(node) === balance) return design;
-	const { balance: _old, ...rest } = node;
-	const next = balance === "round" ? rest : {
-		...rest,
-		balance
+	const { kind, options } = CHOICES[what];
+	if (!node || node.kind !== kind || !options.includes(value) || chosen(node, what) === value) return design;
+	const next = {
+		...node,
+		[what]: value
 	};
+	if (value === options[0]) delete next[what];
 	return {
 		nodes: design.nodes.map((n) => n === node ? next : n),
 		wires: design.wires
@@ -2296,13 +2517,18 @@ function savedMachine(n, kind, level) {
 	return n.machine;
 }
 /**
-* O algoritmo guardado de um balanceador, se for válido nesta prancha. `null` quando não
-* é: algoritmo que não existe, em peça que não é balanceador, ou em prancha do modo básico.
+* As escolhas guardadas de uma peça que não são as de sempre. `null` quando alguma não vale:
+* opção que não existe, em peça que não tem essa escolha, ou em prancha que não deixa escolher.
 */
-function savedBalance(n, kind, level) {
-	if (n.balance === void 0 || n.balance === "round") return DEFAULT_BALANCE;
-	if (!level.packets || kind !== "lb" || !BALANCES.includes(n.balance)) return null;
-	return n.balance;
+function savedChoices(n, kind, level) {
+	const out = {};
+	for (const id of CHOICE_IDS) {
+		const options = CHOICES[id].options;
+		if (n[id] === void 0 || n[id] === options[0]) continue;
+		if (choiceIn(level, kind) !== id || !options.includes(n[id])) return null;
+		Object.assign(out, { [id]: n[id] });
+	}
+	return out;
 }
 /** O tamanho guardado de uma peça, se for válido pra ela nesta prancha. `null` quando não é. */
 function savedSize(n, kind, level) {
@@ -2336,8 +2562,8 @@ function restore(saved, level) {
 		const tag = tagOf(n);
 		const size = savedSize(n, n.kind, level);
 		const machine = savedMachine(n, n.kind, level);
-		const balance = savedBalance(n, n.kind, level);
-		if (tag === null || size === null || machine === null || balance === null) return preset;
+		const choices = savedChoices(n, n.kind, level);
+		if (tag === null || size === null || machine === null || choices === null) return preset;
 		ids.add(n.id);
 		const original = level.preset.nodes.find((p) => p.id === n.id);
 		if (n.fixed ? !original || original.kind !== n.kind : original) return preset;
@@ -2346,11 +2572,11 @@ function restore(saved, level) {
 			id: n.id,
 			kind: n.kind,
 			tag: original ? original.tag : tag,
-			...clampToSheet(n.x, n.y)
+			...clampToSheet(n.x, n.y),
+			...choices
 		};
 		if (size !== 1) node.size = size;
 		if (machine !== "G1") node.machine = machine;
-		if (balance !== "round") node.balance = balance;
 		if (original) node.fixed = true;
 		if (original?.locked) node.locked = true;
 		nodes.push(node);
@@ -2409,6 +2635,11 @@ function zipfSampler(count, skew) {
 // src/engine/simulate.ts
 var OK = { ok: true };
 var noop = () => {};
+/** O diário avisa que as repetições tomaram conta do banco quando elas são `again` dos últimos `of` pedidos. */
+var FLOOD = {
+	again: 10,
+	of: 20
+};
 /** Agenda de eventos: fila de prioridade por tempo; empates saem na ordem em que entraram. */
 var Agenda = class {
 	now = 0;
@@ -2519,7 +2750,9 @@ function emptyStats() {
 function simulate(design, level) {
 	const ag = new Agenda();
 	const trafficEnd = level.duration * 1e3;
-	const end = trafficEnd + Math.max(level.drain * 1e3, TIMING.patience + 500);
+	/** Quanto o usuário espera. O aplicativo que tenta de novo segura ele por mais tempo. */
+	const patience = level.retry ? level.retry.patience * 1e3 : TIMING.patience;
+	const end = trafficEnd + Math.max(level.drain * 1e3, patience + 500);
 	const n = design.nodes.length;
 	/**
 	* Modo avançado: a prancha traz o peso dos pacotes, e as máquinas contam CPU e memória
@@ -2547,6 +2780,7 @@ function simulate(design, level) {
 		faulty: false,
 		lured: 0,
 		slow: false,
+		drag: 1,
 		trip: 0,
 		fails: 0,
 		openUntil: 0,
@@ -2561,6 +2795,8 @@ function simulate(design, level) {
 		rr: 0,
 		rrRead: 0,
 		store: /* @__PURE__ */ new Map(),
+		fetching: /* @__PURE__ */ new Map(),
+		lately: [],
 		msgs: [],
 		jobs: /* @__PURE__ */ new Set(),
 		linked: false,
@@ -2594,8 +2830,13 @@ function simulate(design, level) {
 		noted.add(key);
 		emit(tone, body);
 	}
-	/** A marca que os trechos de viagem de um pedido de robô levam, pra animação desenhar diferente. */
-	const robot = (req) => req.bot ? { bot: true } : {};
+	/** As marcas que os trechos de viagem de um pedido levam, pra animação desenhar diferente: robô, repetição, cópia velha. */
+	const marks = (req) => ({
+		...req.bot ? { bot: true } : {},
+		...req.again ? { again: true } : {},
+		...req.until !== void 0 ? { until: req.until } : {},
+		...req.old ? { old: true } : {}
+	});
 	function call(from, o, msg, req, cb) {
 		const d = hopMs(from.kind, o.to.kind);
 		hops.push({
@@ -2606,7 +2847,7 @@ function simulate(design, level) {
 			req: req.id,
 			kind: req.kind,
 			shape: msg === "req" ? "req" : "sub",
-			...robot(req)
+			...marks(req)
 		});
 		leave(req);
 		const ctx = {
@@ -2626,11 +2867,12 @@ function simulate(design, level) {
 	const stays = /* @__PURE__ */ new Map();
 	function leave(req) {
 		const stay = stays.get(req.id);
-		if (!stay || stay.at === null) return;
+		if (!stay || stay.at === null || req.gone) return;
 		stay.spent.set(stay.at, (stay.spent.get(stay.at) ?? 0) + ag.now - stay.since);
 		stay.at = null;
 	}
 	function enter(req, node) {
+		if (req.gone) return;
 		leave(req);
 		const stay = stays.get(req.id);
 		if (stay) Object.assign(stay, {
@@ -2652,7 +2894,7 @@ function simulate(design, level) {
 		leave(req);
 		let at = req.where;
 		let most = 0;
-		for (const [node, ms] of stays.get(req.id)?.spent ?? []) if (ms > most) [at, most] = [node, ms];
+		for (const [node, ms] of stays.get(req.id)?.spent ?? []) if (ms > most && rts[node].kind !== "client") [at, most] = [node, ms];
 		return at;
 	}
 	function reply(ctx, r) {
@@ -2668,7 +2910,7 @@ function simulate(design, level) {
 			req: ctx.req.id,
 			kind: ctx.req.kind,
 			shape,
-			...robot(ctx.req)
+			...marks(ctx.req)
 		});
 		leave(ctx.req);
 		ag.after(d, () => {
@@ -2687,7 +2929,7 @@ function simulate(design, level) {
 			req: req.id,
 			kind: req.kind,
 			shape: "aux",
-			...robot(req)
+			...marks(req)
 		});
 		ag.after(d, onArrive);
 	}
@@ -2721,6 +2963,7 @@ function simulate(design, level) {
 			return refuse(ctx, "down", "lost");
 		}
 		node.stats.received++;
+		if (ctx.req.again) node.stats.again = (node.stats.again ?? 0) + 1;
 		if (node.faulty) {
 			node.stats.rejected++;
 			fx.push({
@@ -2841,7 +3084,7 @@ function simulate(design, level) {
 	}
 	function serverRun(node, ctx) {
 		const req = ctx.req;
-		ag.after(packets ? cpuMs(mbOf(req), SPEED.handle) : node.spec.work, () => {
+		ag.after(packets ? workMs(node.kind, req.kind, packets) : node.spec.work, () => {
 			if (ctx.dead) return;
 			if (req.kind === "static") {
 				if (packets) finish(node, ctx, OK);
@@ -2880,8 +3123,14 @@ function simulate(design, level) {
 		const cache = pick(node, "cache");
 		const fromDb = (fill) => {
 			const src = pickRead(node);
-			if (!src) return done(noData(node));
+			if (!src) {
+				if (fill) surrender(fill.to, req.key);
+				return done(noData(node));
+			}
+			if (level.expires) twin(src.to, req.key);
 			call(node, src, "read", req, (r) => {
+				if (level.expires) searches.set(req.key, searches.get(req.key) - 1);
+				if (fill && (ctx.dead || !r.ok)) surrender(fill.to, req.key);
 				if (ctx.dead) return;
 				if (r.ok && fill && fill.to.up) send(node, fill, req, () => put(fill.to, req.key));
 				done(r);
@@ -2889,10 +3138,19 @@ function simulate(design, level) {
 		};
 		if (!cache) return fromDb(void 0);
 		call(node, cache, "get", req, (r) => {
+			if (r.ok && !r.hit && ctx.dead) surrender(cache.to, req.key);
 			if (ctx.dead) return;
 			if (r.ok && r.hit) return done(r);
 			fromDb(r.ok ? cache : void 0);
 		});
+	}
+	/** Quantas buscas de cada item estão em andamento no banco, nas pranchas em que a cópia vence. */
+	const searches = /* @__PURE__ */ new Map();
+	/** Mais uma busca deste item. Se já havia outra em andamento, o banco vai fazer o mesmo trabalho duas vezes. */
+	function twin(db, key) {
+		const others = searches.get(key) ?? 0;
+		if (others) db.stats.same = (db.stats.same ?? 0) + 1;
+		searches.set(key, others + 1);
 	}
 	function writeData(node, req, done) {
 		const primary = pickPrimary(node);
@@ -3042,9 +3300,10 @@ function simulate(design, level) {
 			if (write) return refuse(ctx, "replica-readonly");
 			if (!node.linked) return refuse(ctx, "replica-empty");
 		}
+		if (level.retry && insistsNow(design)) flooded(node, ctx);
 		admit(node, ctx, () => {
-			const own = packets ? cpuMs(mbOf(ctx.req), write ? SPEED.write : SPEED.read) : write ? node.spec.writeMs : node.spec.readMs;
-			ag.after(own, () => {
+			const own = packets ? workMs(node.kind, ctx.req.kind, packets) : write ? node.spec.writeMs : node.spec.readMs;
+			ag.after(own * node.drag, () => {
 				if (ctx.dead) return;
 				if (write) {
 					for (const o of node.out) if (o.to.kind === "replica" && o.to.up) send(node, o, ctx.req, noop);
@@ -3053,17 +3312,58 @@ function simulate(design, level) {
 			});
 		});
 	}
+	/** Avisa, uma vez, quando as repetições tomam conta do banco. */
+	function flooded(node, ctx) {
+		const { lately } = node;
+		lately.push(ctx.req.again === true);
+		if (lately.length > FLOOD.of) lately.shift();
+		const again = lately.filter(Boolean).length;
+		if (lately.length === FLOOD.of && again >= FLOOD.again) once(`flood:${node.i}`, "bad", {
+			code: "flood",
+			node: node.i,
+			again,
+			of: FLOOD.of
+		});
+	}
+	/** Até quando vale uma cópia guardada agora. Só a do cache vence, e só se a prancha diz. */
+	const lifeOf = (node) => level.expires && node.kind === "cache" ? ag.now + level.expires * 1e3 : 1e400;
 	function put(node, key) {
 		if (!node.up) return;
 		node.store.delete(key);
-		node.store.set(key, true);
+		node.store.set(key, lifeOf(node));
 		if (node.store.size > node.spec.cap) node.store.delete(node.store.keys().next().value);
+		renewed(node, key);
+		const waiting = node.fetching.get(key);
+		node.fetching.delete(key);
+		for (const ctx of waiting ?? []) {
+			node.stats.hits++;
+			finish(node, ctx, {
+				ok: true,
+				hit: true
+			});
+		}
+	}
+	/** Quem ia buscar a cópia nova caiu, ou não trouxe nada: o próximo da espera vai no lugar dele. */
+	function surrender(node, key) {
+		const waiting = node.fetching.get(key);
+		if (!waiting) return;
+		const next = waiting.shift();
+		if (!next) {
+			node.fetching.delete(key);
+			return;
+		}
+		node.stats.misses++;
+		finish(node, next, {
+			ok: true,
+			hit: false
+		});
 	}
 	function lookup(node, key) {
-		const hit = node.store.has(key);
+		const until = node.store.get(key);
+		const hit = until !== void 0 && until > ag.now;
 		if (hit) {
 			node.store.delete(key);
-			node.store.set(key, true);
+			node.store.set(key, until);
 			node.stats.hits++;
 		} else node.stats.misses++;
 		const total = node.stats.hits + node.stats.misses;
@@ -3076,10 +3376,53 @@ function simulate(design, level) {
 	function cacheRun(node, ctx) {
 		ag.after(packets ? cpuMs(mbOf(ctx.req), SPEED.lookup) : node.spec.work, () => {
 			if (ctx.dead) return;
-			finish(node, ctx, {
+			const { req } = ctx;
+			const until = node.store.get(req.key);
+			if (!level.expires || until !== void 0 && until > ag.now) return finish(node, ctx, {
 				ok: true,
-				hit: lookup(node, ctx.req.key)
+				hit: lookup(node, req.key)
 			});
+			const how = chosen(node.node, "refill");
+			const waiting = node.fetching.get(req.key);
+			if (how === "all" || !waiting) {
+				if (how !== "all") node.fetching.set(req.key, []);
+				if (until !== void 0) wanted(node, req.key);
+				return finish(node, ctx, {
+					ok: true,
+					hit: lookup(node, req.key)
+				});
+			}
+			if (until !== void 0) wanted(node, req.key);
+			if (how === "stale" && until !== void 0) {
+				req.old = true;
+				node.stats.hits++;
+				node.stats.old = (node.stats.old ?? 0) + 1;
+				return finish(node, ctx, {
+					ok: true,
+					hit: true
+				});
+			}
+			waiting.push(ctx);
+			node.stats.peakQueue = Math.max(node.stats.peakQueue, waiting.length);
+			yieldCpu(node, ctx);
+		});
+	}
+	/** Quantos pedidos vieram atrás de cada cópia vencida, até a nova ficar pronta. */
+	const crowd = /* @__PURE__ */ new Map();
+	function wanted(node, key) {
+		const id = `${node.i}:${key}`;
+		crowd.set(id, (crowd.get(id) ?? 0) + 1);
+	}
+	/** Chegou a cópia nova. Narra a primeira vez em que tinha mais de um atrás da mesma coisa. */
+	function renewed(node, key) {
+		const id = `${node.i}:${key}`;
+		const count = crowd.get(id) ?? 0;
+		crowd.delete(id);
+		if (count > 1) once(`refill:${node.i}`, "info", {
+			code: "refill",
+			node: node.i,
+			how: chosen(node.node, "refill"),
+			others: count - 1
 		});
 	}
 	function cdnRecv(node, ctx) {
@@ -3282,6 +3625,7 @@ function simulate(design, level) {
 		node.busy = 0;
 		node.mem = 0;
 		node.store.clear();
+		node.fetching.clear();
 		node.stats.lost += dropped.length;
 		for (const ctx of dropped) {
 			ctx.dead = true;
@@ -3364,10 +3708,11 @@ function simulate(design, level) {
 			node: node.i
 		});
 	}
-	/** O serviço de fora trava: continua respondendo certo, mas demora. */
-	function stall(node) {
+	/** O serviço de fora trava, ou o banco fica `factor` vezes mais lento: continua respondendo certo, mas demora. */
+	function stall(node, factor) {
 		if (node.slow) return;
 		node.slow = true;
+		node.drag = factor ?? 1;
 		fx.push({
 			t: ag.now,
 			node: node.i,
@@ -3375,12 +3720,14 @@ function simulate(design, level) {
 		});
 		emit("bad", {
 			code: "slow",
-			node: node.i
+			node: node.i,
+			...factor ? { factor } : {}
 		});
 	}
 	function unstall(node) {
 		if (!node.slow) return;
 		node.slow = false;
+		node.drag = 1;
 		fx.push({
 			t: ag.now,
 			node: node.i,
@@ -3428,27 +3775,84 @@ function simulate(design, level) {
 		client.stats.received++;
 		const entry = client.out[0];
 		if (!entry) return settle(req, fail(client, "no-entry"));
-		ag.after(TIMING.patience, () => {
-			if (req.t1 >= 0) return;
-			fx.push({
-				t: ag.now,
-				node: client.i,
-				type: "timeout"
-			});
-			const at = heldAt(req);
-			once(`fail:timeout:${at}`, "bad", {
-				code: "fail",
-				reason: "timeout",
-				node: at
-			});
-			settle(req, {
-				ok: false,
-				reason: "timeout",
-				at
-			});
+		ag.after(patience, () => {
+			if (req.t1 < 0) quit(client, req, "timeout");
 		});
+		if (level.retry) return attempt(client, entry, req, level.retry, 1);
 		call(client, entry, "req", req, (r) => {
 			if (req.t1 < 0) settle(req, r);
+		});
+	}
+	/** O erro que a última tentativa de um pedido trouxe, enquanto o aplicativo faz a pausa antes da próxima. */
+	const refused = /* @__PURE__ */ new Map();
+	/** Acabou sem resposta: o usuário cansou (`timeout`), ou o aplicativo não vai mais tentar (`no-answer`). */
+	function quit(client, req, reason) {
+		fx.push({
+			t: ag.now,
+			node: client.i,
+			type: "timeout"
+		});
+		const error = refused.get(req.id);
+		if (error) return settle(req, error);
+		const at = heldAt(req);
+		once(`fail:${reason}:${at}`, "bad", {
+			code: "fail",
+			reason,
+			node: at
+		});
+		settle(req, {
+			ok: false,
+			reason,
+			at
+		});
+	}
+	/**
+	* A tentativa número `n` de um pedido. O aplicativo espera `rules.answer` pela resposta. Sem
+	* ela, ou com erro, faz o que o jogador escolheu: mostra o erro, manda de novo na hora, ou
+	* manda de novo depois de uma pausa que dobra a cada vez.
+	*/
+	function attempt(client, entry, req, rules, n) {
+		const how = chosen(client.node, "retry");
+		const last = how === "never" || n >= rules.tries;
+		const mine = {
+			...req,
+			until: ag.now + rules.answer * 1e3,
+			...n > 1 ? { again: true } : {}
+		};
+		req.tries = n;
+		const erred = refused.delete(req.id);
+		if (n > 1) {
+			client.stats.again = (client.stats.again ?? 0) + 1;
+			if (!erred) once(`resend:${client.i}`, "warn", {
+				code: "resend",
+				node: client.i
+			});
+		}
+		let over = false;
+		const close = () => {
+			if (over || req.t1 >= 0) return false;
+			over = true;
+			req.where = mine.where;
+			if (mine.old) req.old = true;
+			return true;
+		};
+		const again = () => {
+			ag.after(how === "wait" ? rules.pause * 1e3 * 2 ** (n - 1) : 0, () => {
+				if (req.t1 < 0) attempt(client, entry, req, rules, n + 1);
+			});
+		};
+		ag.after(rules.answer * 1e3, () => {
+			if (!close()) return;
+			leave(mine);
+			mine.gone = true;
+			if (last) quit(client, req, "no-answer");
+			else again();
+		});
+		call(client, entry, "req", mine, (r) => {
+			if (!close()) return;
+			if (r.ok || last) return settle(req, r);
+			refused.set(req.id, r);
+			again();
 		});
 	}
 	const count = Math.floor(end / TIMING.sample) + 1;
@@ -3462,11 +3866,13 @@ function simulate(design, level) {
 		aux: new Float32Array(count * n),
 		mem: new Uint16Array(count * n)
 	};
+	/** Quem espera no cache pela cópia que outro foi buscar. */
+	const held = (r) => [...r.fetching.values()].reduce((sum, waiting) => sum + waiting.length, 0);
 	function sample(f) {
 		for (const r of rts) {
 			const k = f * n + r.i;
 			frames.busy[k] = r.busy;
-			frames.queue[k] = r.kind === "queue" ? r.msgs.length : r.waiting.length;
+			frames.queue[k] = r.kind === "queue" ? r.msgs.length : r.waiting.length + held(r);
 			frames.up[k] = r.up ? r.faulty ? 2 : r.slow ? 3 : 1 : 0;
 			frames.mem[k] = Math.min(65535, Math.round(r.mem));
 			const looked = r.stats.hits + r.stats.misses;
@@ -3490,7 +3896,7 @@ function simulate(design, level) {
 			return;
 		}
 		if (ev.type === "slow") {
-			stall(target);
+			stall(target, ev.factor);
 			if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1e3, () => unstall(target));
 			return;
 		}
@@ -3590,20 +3996,21 @@ function check(req, run, cost) {
 			series
 		};
 	}
-	const pool = run.reqs.filter((r) => matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1);
-	if (req.type === "success") {
+	if (req.type === "success" || req.type === "fresh") {
+		const fresh = req.type === "fresh";
+		const pool = run.reqs.filter((r) => fresh ? r.ok && matches(r, ["read"]) : matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1);
+		const good = (r) => fresh ? !r.old : r.ok;
 		let i = 0;
 		let ok = 0;
 		for (let f = 0; f < frames.count; f++) {
 			const t = f * frames.dt;
 			while (i < pool.length && pool[i].t1 <= t) {
-				if (pool[i].ok) ok++;
+				if (good(pool[i])) ok++;
 				i++;
 			}
 			series[f] = i ? ok / i : NaN;
 		}
-		const total = pool.length;
-		const value = total ? pool.filter((r) => r.ok).length / total : 1;
+		const value = pool.length ? pool.filter(good).length / pool.length : fresh ? NaN : 1;
 		return {
 			req,
 			value,
@@ -3611,6 +4018,7 @@ function check(req, run, cost) {
 			series
 		};
 	}
+	const pool = run.reqs.filter((r) => matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1);
 	const sorted = [];
 	let i = 0;
 	for (let f = 0; f < frames.count; f++) {
@@ -3633,13 +4041,18 @@ function check(req, run, cost) {
 function isLate(r, req) {
 	return r.ok && matches(r, req.kinds) && r.t1 - r.t0 > req.max;
 }
+/** Os pedidos foram atendidos, mas reprovaram o projeto: chegaram tarde, ou saíram de uma cópia vencida. */
+var SERVED = ["late", "old"];
 /** Os motivos em que faltou lugar pra atender: são os que uma divisão melhor também resolveria. */
 var CROWDED = [
 	"late",
 	"timeout",
+	"no-answer",
 	"memory",
 	"overload"
 ];
+/** Que fatia do que chega numa peça cheia precisa ser repetição pra valer a pena dizer. */
+var WASTE = .25;
 /**
 * De quanto do tempo de fila um vizinho precisa ter tido núcleo livre pra valer a pena dizer.
 * Medido nas pranchas avançadas: daí pra cima, dividir os pedidos de outro jeito corta a
@@ -3680,8 +4093,27 @@ function spareBeside(run, design, level, node) {
 	return most.free && most.free >= queued * SPARE ? most.i : void 0;
 }
 /**
-* O que aconteceu com os pedidos, do que mais importa pro que menos importa. Quem demorou só
-* entra quando o tempo reprova: com ele em dia, a demora coube no que a prancha tolera.
+* Quanto do que chegou nesta peça era repetição, se era bastante: o aplicativo mandando de novo
+* na hora, ou vários pedidos buscando a mesma coisa no banco.
+*/
+function wasteAt(run, design, { packets }, node) {
+	const { received, again = 0, same = 0 } = run.stats[node];
+	const [kind, count] = insistsNow(design) && again >= same ? ["again", again] : ["same", same];
+	if (!packets || !count || count < received * WASTE) return void 0;
+	const piece = design.nodes[node];
+	let work = kind === "same" ? -count * workMs(piece.kind, "read", packets) : 0;
+	for (const hop of run.hops) if (hop.dir === 1 && hop.shape !== "aux" && !hop.again && design.wires[hop.wire].to === piece.id) work += workMs(piece.kind, hop.kind, packets);
+	const short = work > specOf(piece, packets).slots * run.trafficEnd;
+	return {
+		kind,
+		count,
+		of: received,
+		...short ? { short } : {}
+	};
+}
+/**
+* O que aconteceu com os pedidos, do que mais importa pro que menos importa. Quem demorou, e quem
+* recebeu cópia vencida, só entra quando reprova: fora isso, coube no que a prancha tolera.
 */
 function causes(run, design, level, checks) {
 	const map = /* @__PURE__ */ new Map();
@@ -3692,6 +4124,7 @@ function causes(run, design, level, checks) {
 		else map.set(key, cause);
 	};
 	const limits = checks.flatMap(({ req, pass }) => req.type === "p95" && !pass ? [req] : []);
+	const dated = checks.some(({ req, pass }) => req.type === "fresh" && !pass);
 	for (const r of run.reqs) {
 		if (r.bot) continue;
 		if (!r.ok && r.reason) add({
@@ -3714,14 +4147,28 @@ function causes(run, design, level, checks) {
 			job: false,
 			req
 		});
+		if (dated && r.ok && r.old) add({
+			reason: "old",
+			node: r.where,
+			count: 1,
+			job: false
+		});
 	}
 	const all = [...map.values()].sort((a, b) => b.count - a.count);
 	for (const c of all) {
-		const spare = CROWDED.includes(c.reason) ? spareBeside(run, design, level, c.node) : void 0;
+		if (level.retry && (c.reason === "timeout" || c.reason === "no-answer")) {
+			const insists = design.nodes.some((n) => n.kind === "client" && chosen(n, "retry") !== "never");
+			c.after = (c.reason === "timeout" ? level.retry.patience : level.retry.answer) * 1e3;
+			if (c.reason === "no-answer") c.tries = insists ? level.retry.tries : 1;
+		}
+		if (!CROWDED.includes(c.reason)) continue;
+		const spare = spareBeside(run, design, level, c.node);
 		if (spare !== void 0) c.spare = spare;
+		const waste = wasteAt(run, design, level, c.node);
+		if (waste) c.waste = waste;
 	}
-	const late = all.filter((c) => c.reason === "late");
-	const lost = all.filter((c) => c.reason !== "late");
+	const late = all.filter((c) => SERVED.includes(c.reason));
+	const lost = all.filter((c) => !SERVED.includes(c.reason));
 	if (!lossFails(checks)) return [...late, ...lost];
 	return [
 		...lost.slice(0, 1),
@@ -4012,9 +4459,15 @@ function levelVersion(level) {
 		...senior
 	}));
 }
-/** As peças (com tamanho, máquina ou algoritmo) e as ligações, em ordem estável. Mover peça não muda a solução. */
+/** As peças (com tamanho, máquina e escolhas) e as ligações, em ordem estável. Mover peça não muda a solução. */
 function fingerprint(design) {
-	const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ""}${n.balance ? `:${n.balance}` : ""}`).sort();
+	const nodes = design.nodes.map((n) => [
+		n.id,
+		n.kind,
+		sizeOf(n),
+		n.machine,
+		...CHOICE_IDS.map((id) => n[id])
+	].filter(Boolean).join(":")).sort();
 	const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort();
 	return `${nodes.join(",")}|${wires.join(",")}`;
 }
@@ -4128,9 +4581,13 @@ var Draft = class {
 	}
 	/** Modo avançado: escolhe o algoritmo do balanceador. */
 	balance(id, balance) {
-		if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não tem escolha de algoritmo`);
-		const next = setBalance(this.design, id, balance);
-		if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pro algoritmo ${balance}`);
+		return this.choose(id, "balance", balance);
+	}
+	/** Modo avançado: troca uma escolha da peça que não é de máquina. */
+	choose(id, what, value) {
+		if (!CHOICES[what].open(this.level)) throw new Error(`prancha ${this.level.id}: não tem a escolha ${what}`);
+		const next = setChoice(this.design, id, what, value);
+		if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pra ${value}`);
 		this.design = next;
 		return this;
 	}
@@ -4293,6 +4750,22 @@ var SOLUTIONS = {
 			d.machine(s, "G2").wire(lb, s).wire(s, db);
 		}
 		d.wire(USERS, lb);
+	},
+	resultado: (d) => {
+		const lb = d.add("lb", 260, 300);
+		const db = d.add("db", 920, 300);
+		d.choose(USERS, "retry", "wait").machine(db, "C4").wire(USERS, lb);
+		for (const y of [180, 420]) {
+			const s = d.add("server", 480, y);
+			d.machine(s, "C4").wire(lb, s).wire(s, db);
+		}
+	},
+	placar: (d) => {
+		const server = d.add("server", 480, 300);
+		const db = d.add("db", 920, 300);
+		const cache = d.add("cache", 700, 60);
+		d.machine(server, "G4").machine(db, "C2").choose(cache, "refill", "one");
+		d.wire(USERS, server).wire(server, db).wire(server, cache);
 	},
 	"encurtador-1": (d) => shortener(d, 1),
 	"encurtador-2": (d) => shortener(d, 2),

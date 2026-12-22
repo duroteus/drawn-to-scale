@@ -1,5 +1,6 @@
-import { addPiece, addWire, canAdd, removeWire, resizePiece, setBalance, setMachine } from '../engine/design.ts'
-import type { Balance, Design, Level, MachineId, PieceKind, Size } from '../engine/types.ts'
+import { addPiece, addWire, canAdd, removeWire, resizePiece, setChoice, setMachine } from '../engine/design.ts'
+import { CHOICES } from '../engine/pieces.ts'
+import type { Balance, ChoiceId, Choices, Design, Level, MachineId, PieceKind, Size } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 
 /**
@@ -49,9 +50,14 @@ export class Draft {
 
   /** Modo avançado: escolhe o algoritmo do balanceador. */
   balance(id: string, balance: Balance): this {
-    if (!this.level.packets) throw new Error(`prancha ${this.level.id}: não tem escolha de algoritmo`)
-    const next = setBalance(this.design, id, balance)
-    if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pro algoritmo ${balance}`)
+    return this.choose(id, 'balance', balance)
+  }
+
+  /** Modo avançado: troca uma escolha da peça que não é de máquina. */
+  choose<K extends ChoiceId>(id: string, what: K, value: Choices[K]): this {
+    if (!CHOICES[what].open(this.level)) throw new Error(`prancha ${this.level.id}: não tem a escolha ${what}`)
+    const next = setChoice(this.design, id, what, value)
+    if (next === this.design) throw new Error(`prancha ${this.level.id}: ${id} não muda pra ${value}`)
     this.design = next
     return this
   }
@@ -223,6 +229,30 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
       d.machine(s, 'G2').wire(lb, s).wire(s, db)
     }
     d.wire(USERS, lb)
+  },
+  resultado: (d) => {
+    // O aplicativo espera cada vez mais entre uma tentativa e outra, e um banco de 4 núcleos
+    // tem sobra pra esvaziar o atraso quando volta ao normal. As páginas e as consultas
+    // ocupam 4 núcleos de servidor: com 8, o lote de 5 páginas quase não espera. Dá pra
+    // fazer melhor: 6 núcleos bastam, e custam menos.
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    d.choose(USERS, 'retry', 'wait').machine(db, 'C4').wire(USERS, lb)
+    for (const y of [180, 420]) {
+      const s = d.add('server', 480, y)
+      d.machine(s, 'C4').wire(lb, s).wire(s, db)
+    }
+  },
+  placar: (d) => {
+    // Só um pedido busca a cópia nova, e os outros esperam no cache: um banco de 2 núcleos
+    // monta as 3 telas e grava os comentários. Quem espera ocupa memória do servidor, uns
+    // 6 GB, e por isso ele tem 8. Dá pra fazer melhor: uma máquina da família de memória
+    // tem os mesmos 8 GB com menos núcleos, e custa menos.
+    const server = d.add('server', 480, 300)
+    const db = d.add('db', 920, 300)
+    const cache = d.add('cache', 700, 60)
+    d.machine(server, 'G4').machine(db, 'C2').choose(cache, 'refill', 'one')
+    d.wire(USERS, server).wire(server, db).wire(server, cache)
   },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),

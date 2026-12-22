@@ -1,10 +1,10 @@
 import { mulberry32 } from '../../src/engine/rng.ts'
-import type { Balance, Cause, Design, MachineId, PieceKind, Requirement, Size } from '../../src/engine/types.ts'
+import type { Cause, Design, MachineId, PieceKind, Requirement, Size } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
-import { adviceFor, difficulty, firstBuild } from './players.ts'
+import { adviceFor, difficulty, firstBuild, weakPiece } from './players.ts'
 import type { Difficulty } from './players.ts'
 import { SHOWN, Sheet, debt, failed } from './sheet.ts'
-import type { Build, Result, Tried } from './sheet.ts'
+import type { Build, Option, Result, Tried } from './sheet.ts'
 
 /**
  * As provas. Nenhuma sabe o que cada prancha quer ensinar nem o que se espera achar nela:
@@ -110,7 +110,7 @@ export function drawBuilds(sheet: Sheet, wanted: number): Build[] {
       const n = floor + Math.floor(rng() * (sheet.level.inventory[kind]! - floor + 1))
       for (let i = 0; i < n; i++) build = [...build, sheet.piece(kind)]
     }
-    build = build.map((p) => ({ ...p, power: p.locked || !sheet.hasPower(p.kind) ? p.power : pick(sheet.powers()), balance: p.balance && pick<Balance>(sheet.game.BALANCES) }))
+    build = build.map((p) => ({ ...p, power: p.locked || !sheet.hasPower(p.kind) ? p.power : pick(sheet.powers()), option: p.option && pick(sheet.choiceOf(p.kind)!.options) }))
     if (sheet.costOf(build) <= sheet.budget) out.push(build)
   }
   return out
@@ -127,7 +127,7 @@ export interface Without {
 
 /** O melhor resultado abrindo mão de cada coisa. É o que diz se a prancha pede mesmo o que ensina. */
 function whatIsNeeded(sheet: Sheet, tests: number): Without[] {
-  const { level, start, game } = sheet
+  const { level, start } = sheet
   const rules: { label: string; allow: (build: Build) => boolean }[] = []
   const added = (build: Build, kind: PieceKind) => build.filter((p) => p.kind === kind && !p.fixed).length
   for (const kind of Object.keys(level.inventory) as PieceKind[]) {
@@ -137,14 +137,17 @@ function whatIsNeeded(sheet: Sheet, tests: number): Without[] {
     rules.push({ label: given ? `sem pôr mais ${kind}` : `sem ${kind}`, allow: (build) => added(build, kind) === 0 })
   }
   rules.push({ label: 'com um servidor só', allow: (build) => build.filter((p) => p.kind === 'server' && !p.loose).length <= 1 })
-  if (sheet.advanced && (start.some((p) => p.kind === 'lb') || level.inventory.lb)) {
-    for (const balance of game.BALANCES) rules.push({ label: `lb só em ${balance}`, allow: (build) => build.every((p) => !p.balance || p.balance === balance) })
+  for (const { kind, options } of usableChoices(sheet)) {
+    for (const option of options) rules.push({ label: `${kind} só em ${option}`, allow: (build) => build.every((p) => p.kind !== kind || p.option === option) })
   }
   return rules.map(({ label, allow }) => {
     if (tests) climb(sheet, { tests, allow })
     return { label, best: sheet.byWorth(sheet.passing().filter((t) => allow(t.build)))[0] ?? null }
   })
 }
+
+/** As escolhas que não são de máquina, nas peças que esta prancha tem. */
+const usableChoices = (sheet: Sheet) => sheet.choices.filter(({ kind }) => sheet.start.some((p) => p.kind === kind) || sheet.level.inventory[kind])
 
 // ───────────── quem cai ─────────────
 
@@ -168,7 +171,7 @@ export function whoFalls(sheet: Sheet, endings: Tried[], limit: number): Victims
   const event = sheet.level.events[0]
   if (!event) return null
   const base = { at: event.at, type: event.type, checked: 0, lucky: 0, endings: { checked: 0, lucky: 0 }, bestLucky: null, bestFirm: null }
-  if (!('pick' in event.target)) return { ...base, rule: 'named', kind: null }
+  if (!('pick' in event.target) || sheet.single(event.target.kind)) return { ...base, rule: 'named', kind: null }
   const { pick: rule, kind } = event.target
   const out: Victims = { ...base, rule, kind }
   if (rule === 'each') return out
@@ -193,14 +196,14 @@ export function whoFalls(sheet: Sheet, endings: Tried[], limit: number): Victims
 
 // ───────────── como as partidas terminam ─────────────
 
-/** De 0 a 1: em quantas partidas aprovadas de quem segue o laudo cada peça e cada algoritmo aparece. */
-function whatTheyUse(sheet: Sheet, endings: Tried[]): { kinds: [PieceKind, number][]; balances: [Balance, number][] } {
+/** De 0 a 1: em quantas partidas aprovadas de quem segue o laudo cada peça e cada opção aparece. */
+function whatTheyUse(sheet: Sheet, endings: Tried[]): { kinds: [PieceKind, number][]; choices: { kind: PieceKind; options: [Option, number][] }[] } {
   const share = (test: (build: Build) => boolean) => (endings.length ? endings.filter((t) => test(t.build)).length / endings.length : 0)
   const kinds = [...new Set([...sheet.start.filter((p) => p.kind === 'lb').map((p) => p.kind), ...(Object.keys(sheet.level.inventory) as PieceKind[])])]
   const starts = (kind: PieceKind) => sheet.start.filter((p) => p.kind === kind).length
   return {
     kinds: kinds.map((kind) => [kind, share((build) => build.filter((p) => p.kind === kind).length > (kind === 'lb' ? 0 : starts(kind)))]),
-    balances: sheet.advanced ? sheet.game.BALANCES.map((balance) => [balance, share((build) => build.some((p) => p.balance === balance))]) : [],
+    choices: usableChoices(sheet).map(({ kind, options }) => ({ kind, options: options.map((option) => [option, share((build) => build.some((p) => p.kind === kind && p.option === option))]) })),
   }
 }
 
@@ -259,8 +262,11 @@ function luck(sheet: Sheet, draws: number, sample: number): Luck {
 
 // ───────────── o laudo ─────────────
 
-/** As causas que dizem que faltou força numa peça. São as que dá pra conferir dando força a ela. */
-const WEAK: Cause['reason'][] = ['timeout', 'overload', 'memory', 'late']
+/** As causas que falam de espera ou de peça cheia. */
+const WEAK: Cause['reason'][] = ['timeout', 'no-answer', 'overload', 'memory', 'late']
+
+/** As que dizem que faltou força numa peça: são as que dá pra conferir dando força a ela. A cópia vencida é culpa de um banco que demora a montar a nova. */
+const BLAMES: Cause['reason'][] = [...WEAK, 'old']
 
 export interface Accusation {
   kind: PieceKind
@@ -280,6 +286,8 @@ export interface ReportCheck {
   deadEnds: Tally
   /** O laudo diz que um servidor vizinho tinha núcleo livre, e dividir os pedidos de outro jeito não diminui nada. */
   noRoom: Tally
+  /** O laudo diz que boa parte do que chega na peça é repetição, e o que ele manda fazer pra repetir menos não diminui nada. */
+  noWaste: Tally
   /** Reprovou no tempo de resposta, e nenhuma causa mostrada fala de espera ou de peça cheia. */
   silent: Tally
   /** O mesmo, contando só as que reprovaram no tempo e em mais nada. */
@@ -298,10 +306,11 @@ function stronger(sheet: Sheet, design: Design, which: (id: string, kind: PieceK
 
 export function reportCheck(sheet: Sheet, failing: Tried[], limit: number): ReportCheck {
   const { game } = sheet
+  const balances = sheet.choices.find((c) => c.id === 'balance')?.options ?? []
   // Muito acima do orçamento ninguém está mais olhando o laudo: está cortando custo.
   const sample = sampled(failing.filter(({ result }) => result.cost <= sheet.budget * 1.3), limit)
   const accusations = new Map<PieceKind, Accusation>()
-  const out: ReportCheck = { sample: sample.length, accusations: [], deadEnds: tally(), noRoom: tally(), silent: tally(), silentAlone: tally() }
+  const out: ReportCheck = { sample: sample.length, accusations: [], deadEnds: tally(), noRoom: tally(), noWaste: tally(), silent: tally(), silentAlone: tally() }
   for (const { build, result } of sample) {
     const design = sheet.toDesign(build)
     const run = game.runTest(design, sheet.level)
@@ -313,16 +322,17 @@ export function reportCheck(sheet: Sheet, failing: Tried[], limit: number): Repo
     const shown = result.causes.slice(0, SHOWN)
 
     for (const cause of shown) {
-      const node = design.nodes[cause.node]
-      if (cause.job || !WEAK.includes(cause.reason) || !sheet.hasPower(node.kind)) continue
+      const node = design.nodes[weakPiece(sheet, design, cause)]
+      if (cause.job || !BLAMES.includes(cause.reason) || !sheet.hasPower(node.kind)) continue
       const entry = accusations.get(node.kind) ?? { kind: node.kind, accused: 0, innocent: 0, culprits: {}, example: null }
       accusations.set(node.kind, entry)
       entry.accused++
-      const bad = cause.reason === 'late' ? late : lost
+      const bad = cause.reason === 'late' || cause.reason === 'old' ? (r: Result) => counted(r, cause.reason) : lost
       if (cause.spare !== undefined) {
-        const splits = game.BALANCES.map((balance) => ({ ...design, nodes: design.nodes.map((n) => (n.balance ? { ...n, balance } : n)) }))
+        const splits = balances.map((balance) => ({ ...design, nodes: design.nodes.map((n) => (n.kind === 'lb' ? { ...n, balance } : n)) }) as Design)
         note(out.noRoom, !splits.some((next) => bad(again(next)) < bad(base)), build)
       }
+      if (cause.waste) note(out.noWaste, !adviceFor(sheet, build, cause).flat().some((next) => bad(again(sheet.toDesign(next))) < bad(base)), build)
       if (bad(again(stronger(sheet, design, (id) => id === node.id))) < bad(base)) continue
       entry.innocent++
       entry.example ??= { build, cause }
@@ -350,8 +360,8 @@ export function reportCheck(sheet: Sheet, failing: Tried[], limit: number): Repo
 
 /** Quantos pedidos se perderam. */
 const lost = (r: Result): number => r.total - r.ok
-/** Quantas respostas passaram do tempo, num ensaio em que o tempo reprova. */
-const late = (r: Result): number => r.causes.reduce((sum, c) => sum + (c.reason === 'late' ? c.count : 0), 0)
+/** Quantas respostas passaram do tempo, ou saíram de cópia vencida, num ensaio em que isso reprova. */
+const counted = (r: Result, reason: Cause['reason']): number => r.causes.reduce((sum, c) => sum + (c.reason === reason ? c.count : 0), 0)
 
 const failedOnly = (result: Result, type: Requirement['type']): boolean => failed(result, type) && result.checks.filter((c) => !c.pass).length === 1
 

@@ -1,4 +1,4 @@
-import { RESILIENCE, SPEED, TIMING, balanceOf, cpuMs, hopMs, machineOf, memoryOf, sizeOf, specOf, usesMachine } from './pieces.ts'
+import { RESILIENCE, SPEED, TIMING, balanceOf, chosen, cpuMs, hopMs, insistsNow, machineOf, memoryOf, sizeOf, specOf, usesMachine, workMs } from './pieces.ts'
 import type { PieceSpec } from './pieces.ts'
 import { mulberry32, zipfSampler } from './rng.ts'
 import type {
@@ -15,6 +15,7 @@ import type {
   PieceNode,
   ReqKind,
   ReqRec,
+  RetryRules,
   SimEvent,
   SimEventBody,
   SimRun,
@@ -36,6 +37,8 @@ import type {
  *   algoritmo que o jogador escolheu (`Balance`).
  * - O servidor fica com a vaga presa enquanto espera o banco: banco lento trava servidor.
  * - Quando uma peça cai, os vizinhos levam `TIMING.detect` pra perceber.
+ * - Ninguém cancela nada: quando o usuário (ou o aplicativo dele) desiste, o pedido que já
+ *   entrou continua ocupando as peças até o fim, e a resposta volta pra ninguém.
  */
 
 type Reply = { ok: true; hit?: boolean } | { ok: false; reason: FailReason; at: number }
@@ -44,6 +47,9 @@ type Msg = 'req' | 'get' | 'read' | 'write' | 'enqueue' | 'pay'
 const OK: Reply = { ok: true }
 const noop = () => {}
 
+/** O diário avisa que as repetições tomaram conta do banco quando elas são `again` dos últimos `of` pedidos. */
+const FLOOD = { again: 10, of: 20 } as const
+
 interface Out {
   to: Rt
   wire: number
@@ -51,9 +57,22 @@ interface Out {
   open: number
 }
 
+/**
+ * O pedido como as peças veem. Quando o aplicativo tenta de novo, cada tentativa é uma cópia
+ * do pedido, com o mesmo número: pra quem atende, é outro pedido.
+ */
+interface Asked extends ReqRec {
+  /** Não é a primeira tentativa. */
+  again?: true
+  /** Até quando o aplicativo espera esta tentativa. */
+  until?: number
+  /** O aplicativo já largou esta tentativa: o tempo que ela ainda gastar não é espera de ninguém. */
+  gone?: true
+}
+
 /** Uma chamada em andamento: quem pediu espera `cb`. */
 interface Ctx {
-  req: ReqRec
+  req: Asked
   msg: Msg
   from: Rt
   to: Rt
@@ -89,8 +108,10 @@ interface Rt {
   faulty: boolean
   /** Balanceador no menos conexões: quantos pedidos já mandou pra um servidor com defeito. */
   lured: number
-  /** Serviço de fora: está lento (responde certo, mas demora). */
+  /** Serviço de fora, ou banco: está lento (responde certo, mas demora). */
   slow: boolean
+  /** Banco lento: quantas vezes mais cada consulta demora. */
+  drag: number
   /** Disjuntor: 0 fechado (deixa passar), 1 aberto (recusa na hora), 2 testando com um pedido. */
   trip: 0 | 1 | 2
   /** Disjuntor: falhas seguidas, e até quando fica aberto. */
@@ -108,8 +129,12 @@ interface Rt {
   active: Set<Ctx>
   rr: number
   rrRead: number
-  /** Cache e CDN: itens guardados, do mais antigo pro mais recente. */
-  store: Map<number, true>
+  /** Cache e CDN: itens guardados, do mais antigo pro mais recente, e quando cada cópia vence. */
+  store: Map<number, number>
+  /** Cache que manda um só buscar: o que já foi alguém buscar, e quem está esperando chegar. */
+  fetching: Map<number, Ctx[]>
+  /** Banco: quantos dos últimos pedidos que chegaram eram outra tentativa. */
+  lately: boolean[]
   /** Fila: mensagens esperando. */
   msgs: JobMsg[]
   /** Worker: tarefas em processamento. */
@@ -238,7 +263,9 @@ function emptyStats(): NodeStats {
 export function simulate(design: Design, level: Level): SimRun {
   const ag = new Agenda()
   const trafficEnd = level.duration * 1000
-  const end = trafficEnd + Math.max(level.drain * 1000, TIMING.patience + 500)
+  /** Quanto o usuário espera. O aplicativo que tenta de novo segura ele por mais tempo. */
+  const patience = level.retry ? level.retry.patience * 1000 : TIMING.patience
+  const end = trafficEnd + Math.max(level.drain * 1000, patience + 500)
   const n = design.nodes.length
 
   /**
@@ -269,6 +296,7 @@ export function simulate(design: Design, level: Level): SimRun {
     faulty: false,
     lured: 0,
     slow: false,
+    drag: 1,
     trip: 0,
     fails: 0,
     openUntil: 0,
@@ -284,6 +312,8 @@ export function simulate(design: Design, level: Level): SimRun {
     rr: 0,
     rrRead: 0,
     store: new Map(),
+    fetching: new Map(),
+    lately: [],
     msgs: [],
     jobs: new Set(),
     linked: false,
@@ -316,12 +346,17 @@ export function simulate(design: Design, level: Level): SimRun {
 
   // ───────────── transporte ─────────────
 
-  /** A marca que os trechos de viagem de um pedido de robô levam, pra animação desenhar diferente. */
-  const robot = (req: ReqRec): { bot?: true } => (req.bot ? { bot: true } : {})
+  /** As marcas que os trechos de viagem de um pedido levam, pra animação desenhar diferente: robô, repetição, cópia velha. */
+  const marks = (req: Asked): Pick<Hop, 'bot' | 'again' | 'until' | 'old'> => ({
+    ...(req.bot ? { bot: true } : {}),
+    ...(req.again ? { again: true } : {}),
+    ...(req.until !== undefined ? { until: req.until } : {}),
+    ...(req.old ? { old: true } : {}),
+  })
 
-  function call(from: Rt, o: Out, msg: Msg, req: ReqRec, cb: (r: Reply) => void): void {
+  function call(from: Rt, o: Out, msg: Msg, req: Asked, cb: (r: Reply) => void): void {
     const d = hopMs(from.kind, o.to.kind)
-    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub', ...robot(req) })
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub', ...marks(req) })
     leave(req)
     const ctx: Ctx = { req, msg, from, to: o.to, wire: o.wire, cb, dead: false, replied: false, cpu: false, mem: 0 }
     ag.after(d, () => receive(ctx))
@@ -331,14 +366,15 @@ export function simulate(design: Design, level: Level): SimRun {
   // peça espera a resposta de outra, quem está segurando o pedido é a outra.
   const stays = new Map<number, { at: number | null; since: number; spent: Map<number, number> }>()
 
-  function leave(req: ReqRec): void {
+  function leave(req: Asked): void {
     const stay = stays.get(req.id)
-    if (!stay || stay.at === null) return
+    if (!stay || stay.at === null || req.gone) return
     stay.spent.set(stay.at, (stay.spent.get(stay.at) ?? 0) + ag.now - stay.since)
     stay.at = null
   }
 
-  function enter(req: ReqRec, node: Rt): void {
+  function enter(req: Asked, node: Rt): void {
+    if (req.gone) return
     leave(req)
     const stay = stays.get(req.id)
     if (stay) Object.assign(stay, { at: node.i, since: ag.now })
@@ -355,7 +391,8 @@ export function simulate(design: Design, level: Level): SimRun {
     let at = req.where
     let most = 0
     for (const [node, ms] of stays.get(req.id)?.spent ?? []) {
-      if (ms > most) [at, most] = [node, ms]
+      // A pausa entre duas tentativas fica nos usuários, mas o motivo dela é de outra peça.
+      if (ms > most && rts[node].kind !== 'client') [at, most] = [node, ms]
     }
     return at
   }
@@ -365,7 +402,7 @@ export function simulate(design: Design, level: Level): SimRun {
     ctx.replied = true
     const d = hopMs(ctx.from.kind, ctx.to.kind)
     const shape = !r.ok ? 'err' : ctx.msg === 'get' && !r.hit ? 'miss' : 'ok'
-    hops.push({ wire: ctx.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: ctx.req.id, kind: ctx.req.kind, shape, ...robot(ctx.req) })
+    hops.push({ wire: ctx.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: ctx.req.id, kind: ctx.req.kind, shape, ...marks(ctx.req) })
     leave(ctx.req)
     ag.after(d, () => {
       enter(ctx.req, ctx.from)
@@ -374,9 +411,9 @@ export function simulate(design: Design, level: Level): SimRun {
   }
 
   /** Aviso de mão única: não espera resposta (gravar no cache, replicar pro banco reserva). */
-  function send(from: Rt, o: Out, req: ReqRec, onArrive: () => void): void {
+  function send(from: Rt, o: Out, req: Asked, onArrive: () => void): void {
     const d = hopMs(from.kind, o.to.kind)
-    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: 'aux', ...robot(req) })
+    hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: 'aux', ...marks(req) })
     ag.after(d, onArrive)
   }
 
@@ -400,6 +437,7 @@ export function simulate(design: Design, level: Level): SimRun {
       return refuse(ctx, 'down', 'lost')
     }
     node.stats.received++
+    if (ctx.req.again) node.stats.again = (node.stats.again ?? 0) + 1
     if (node.faulty) {
       // Versão com defeito: devolve erro na hora, sem nem tentar atender.
       node.stats.rejected++
@@ -539,7 +577,7 @@ export function simulate(design: Design, level: Level): SimRun {
 
   function serverRun(node: Rt, ctx: Ctx): void {
     const req = ctx.req
-    ag.after(packets ? cpuMs(mbOf(req), SPEED.handle) : node.spec.work, () => {
+    ag.after(packets ? workMs(node.kind, req.kind, packets) : node.spec.work, () => {
       if (ctx.dead) return
       if (req.kind === 'static') {
         // No modo avançado, entregar o arquivo é o próprio trabalho de tratar o pedido.
@@ -586,8 +624,15 @@ export function simulate(design: Design, level: Level): SimRun {
     const cache = pick(node, 'cache')
     const fromDb = (fill: Out | undefined): void => {
       const src = pickRead(node)
-      if (!src) return done(noData(node))
+      if (!src) {
+        if (fill) surrender(fill.to, req.key)
+        return done(noData(node))
+      }
+      if (level.expires) twin(src.to, req.key)
       call(node, src, 'read', req, (r) => {
+        if (level.expires) searches.set(req.key, searches.get(req.key)! - 1)
+        // Quem foi buscar caiu no caminho, ou voltou de mãos vazias: outro tem que ir no lugar dele.
+        if (fill && (ctx.dead || !r.ok)) surrender(fill.to, req.key)
         if (ctx.dead) return
         if (r.ok && fill && fill.to.up) send(node, fill, req, () => put(fill.to, req.key))
         done(r)
@@ -595,13 +640,24 @@ export function simulate(design: Design, level: Level): SimRun {
     }
     if (!cache) return fromDb(undefined)
     call(node, cache, 'get', req, (r) => {
+      if (r.ok && !r.hit && ctx.dead) surrender(cache.to, req.key)
       if (ctx.dead) return
       if (r.ok && r.hit) return done(r)
       fromDb(r.ok ? cache : undefined)
     })
   }
 
-  function writeData(node: Rt, req: ReqRec, done: (r: Reply) => void): void {
+  /** Quantas buscas de cada item estão em andamento no banco, nas pranchas em que a cópia vence. */
+  const searches = new Map<number, number>()
+
+  /** Mais uma busca deste item. Se já havia outra em andamento, o banco vai fazer o mesmo trabalho duas vezes. */
+  function twin(db: Rt, key: number): void {
+    const others = searches.get(key) ?? 0
+    if (others) db.stats.same = (db.stats.same ?? 0) + 1
+    searches.set(key, others + 1)
+  }
+
+  function writeData(node: Rt, req: Asked, done: (r: Reply) => void): void {
     const primary = pickPrimary(node)
     if (!primary) return done(noData(node))
     call(node, primary, 'write', req, done)
@@ -717,9 +773,10 @@ export function simulate(design: Design, level: Level): SimRun {
       if (write) return refuse(ctx, 'replica-readonly')
       if (!node.linked) return refuse(ctx, 'replica-empty')
     }
+    if (level.retry && insistsNow(design)) flooded(node, ctx)
     admit(node, ctx, () => {
-      const own = packets ? cpuMs(mbOf(ctx.req), write ? SPEED.write : SPEED.read) : write ? node.spec.writeMs : node.spec.readMs
-      ag.after(own, () => {
+      const own = packets ? workMs(node.kind, ctx.req.kind, packets) : write ? node.spec.writeMs : node.spec.readMs
+      ag.after(own * node.drag, () => {
         if (ctx.dead) return
         if (write) {
           for (const o of node.out) if (o.to.kind === 'replica' && o.to.up) send(node, o, ctx.req, noop)
@@ -729,20 +786,53 @@ export function simulate(design: Design, level: Level): SimRun {
     })
   }
 
+  /** Avisa, uma vez, quando as repetições tomam conta do banco. */
+  function flooded(node: Rt, ctx: Ctx): void {
+    const { lately } = node
+    lately.push(ctx.req.again === true)
+    if (lately.length > FLOOD.of) lately.shift()
+    const again = lately.filter(Boolean).length
+    if (lately.length === FLOOD.of && again >= FLOOD.again) once(`flood:${node.i}`, 'bad', { code: 'flood', node: node.i, again, of: FLOOD.of })
+  }
+
   // ───────────── cache e CDN ─────────────
+
+  /** Até quando vale uma cópia guardada agora. Só a do cache vence, e só se a prancha diz. */
+  const lifeOf = (node: Rt): number => (level.expires && node.kind === 'cache' ? ag.now + level.expires * 1000 : Infinity)
 
   function put(node: Rt, key: number): void {
     if (!node.up) return
     node.store.delete(key)
-    node.store.set(key, true)
+    node.store.set(key, lifeOf(node))
     if (node.store.size > node.spec.cap) node.store.delete(node.store.keys().next().value!)
+    renewed(node, key)
+    const waiting = node.fetching.get(key)
+    node.fetching.delete(key)
+    for (const ctx of waiting ?? []) {
+      node.stats.hits++
+      finish(node, ctx, { ok: true, hit: true })
+    }
+  }
+
+  /** Quem ia buscar a cópia nova caiu, ou não trouxe nada: o próximo da espera vai no lugar dele. */
+  function surrender(node: Rt, key: number): void {
+    const waiting = node.fetching.get(key)
+    if (!waiting) return
+    const next = waiting.shift()
+    if (!next) {
+      node.fetching.delete(key)
+      return
+    }
+    node.stats.misses++
+    finish(node, next, { ok: true, hit: false })
   }
 
   function lookup(node: Rt, key: number): boolean {
-    const hit = node.store.has(key)
+    const until = node.store.get(key)
+    const hit = until !== undefined && until > ag.now
     if (hit) {
       node.store.delete(key)
-      node.store.set(key, true)
+      node.store.set(key, until)
       node.stats.hits++
     } else {
       node.stats.misses++
@@ -755,8 +845,44 @@ export function simulate(design: Design, level: Level): SimRun {
   function cacheRun(node: Rt, ctx: Ctx): void {
     ag.after(packets ? cpuMs(mbOf(ctx.req), SPEED.lookup) : node.spec.work, () => {
       if (ctx.dead) return
-      finish(node, ctx, { ok: true, hit: lookup(node, ctx.req.key) })
+      const { req } = ctx
+      const until = node.store.get(req.key)
+      if (!level.expires || (until !== undefined && until > ag.now)) return finish(node, ctx, { ok: true, hit: lookup(node, req.key) })
+      const how = chosen(node.node, 'refill')
+      const waiting = node.fetching.get(req.key)
+      // O primeiro a não achar cópia em dia vai buscar. Se cada um busca a sua, todos são o primeiro.
+      if (how === 'all' || !waiting) {
+        if (how !== 'all') node.fetching.set(req.key, [])
+        if (until !== undefined) wanted(node, req.key)
+        return finish(node, ctx, { ok: true, hit: lookup(node, req.key) })
+      }
+      if (until !== undefined) wanted(node, req.key)
+      if (how === 'stale' && until !== undefined) {
+        req.old = true
+        node.stats.hits++
+        node.stats.old = (node.stats.old ?? 0) + 1
+        return finish(node, ctx, { ok: true, hit: true })
+      }
+      waiting.push(ctx)
+      node.stats.peakQueue = Math.max(node.stats.peakQueue, waiting.length)
+      yieldCpu(node, ctx)
     })
+  }
+
+  /** Quantos pedidos vieram atrás de cada cópia vencida, até a nova ficar pronta. */
+  const crowd = new Map<string, number>()
+
+  function wanted(node: Rt, key: number): void {
+    const id = `${node.i}:${key}`
+    crowd.set(id, (crowd.get(id) ?? 0) + 1)
+  }
+
+  /** Chegou a cópia nova. Narra a primeira vez em que tinha mais de um atrás da mesma coisa. */
+  function renewed(node: Rt, key: number): void {
+    const id = `${node.i}:${key}`
+    const count = crowd.get(id) ?? 0
+    crowd.delete(id)
+    if (count > 1) once(`refill:${node.i}`, 'info', { code: 'refill', node: node.i, how: chosen(node.node, 'refill'), others: count - 1 })
   }
 
   function cdnRecv(node: Rt, ctx: Ctx): void {
@@ -944,6 +1070,7 @@ export function simulate(design: Design, level: Level): SimRun {
     node.busy = 0
     node.mem = 0
     node.store.clear()
+    node.fetching.clear()
     node.stats.lost += dropped.length
     for (const ctx of dropped) {
       ctx.dead = true
@@ -998,17 +1125,19 @@ export function simulate(design: Design, level: Level): SimRun {
     emit('good', { code: 'fixed', node: node.i })
   }
 
-  /** O serviço de fora trava: continua respondendo certo, mas demora. */
-  function stall(node: Rt): void {
+  /** O serviço de fora trava, ou o banco fica `factor` vezes mais lento: continua respondendo certo, mas demora. */
+  function stall(node: Rt, factor: number | undefined): void {
     if (node.slow) return
     node.slow = true
+    node.drag = factor ?? 1
     fx.push({ t: ag.now, node: node.i, type: 'fault' })
-    emit('bad', { code: 'slow', node: node.i })
+    emit('bad', { code: 'slow', node: node.i, ...(factor ? { factor } : {}) })
   }
 
   function unstall(node: Rt): void {
     if (!node.slow) return
     node.slow = false
+    node.drag = 1
     fx.push({ t: ag.now, node: node.i, type: 'recover' })
     emit('good', { code: 'fast', node: node.i })
   }
@@ -1044,15 +1173,70 @@ export function simulate(design: Design, level: Level): SimRun {
     client.stats.received++
     const entry = client.out[0]
     if (!entry) return settle(req, fail(client, 'no-entry'))
-    ag.after(TIMING.patience, () => {
-      if (req.t1 >= 0) return
-      fx.push({ t: ag.now, node: client.i, type: 'timeout' })
-      const at = heldAt(req)
-      once(`fail:timeout:${at}`, 'bad', { code: 'fail', reason: 'timeout', node: at })
-      settle(req, { ok: false, reason: 'timeout', at })
+    ag.after(patience, () => {
+      if (req.t1 < 0) quit(client, req, 'timeout')
     })
+    if (level.retry) return attempt(client, entry, req, level.retry, 1)
     call(client, entry, 'req', req, (r) => {
       if (req.t1 < 0) settle(req, r)
+    })
+  }
+
+  /** O erro que a última tentativa de um pedido trouxe, enquanto o aplicativo faz a pausa antes da próxima. */
+  const refused = new Map<number, Reply>()
+
+  /** Acabou sem resposta: o usuário cansou (`timeout`), ou o aplicativo não vai mais tentar (`no-answer`). */
+  function quit(client: Rt, req: ReqRec, reason: 'timeout' | 'no-answer'): void {
+    fx.push({ t: ag.now, node: client.i, type: 'timeout' })
+    // Cansou no meio de uma pausa: o que deixou ele sem resposta foi a recusa, e não a espera.
+    const error = refused.get(req.id)
+    if (error) return settle(req, error)
+    const at = heldAt(req)
+    once(`fail:${reason}:${at}`, 'bad', { code: 'fail', reason, node: at })
+    settle(req, { ok: false, reason, at })
+  }
+
+  /**
+   * A tentativa número `n` de um pedido. O aplicativo espera `rules.answer` pela resposta. Sem
+   * ela, ou com erro, faz o que o jogador escolheu: mostra o erro, manda de novo na hora, ou
+   * manda de novo depois de uma pausa que dobra a cada vez.
+   */
+  function attempt(client: Rt, entry: Out, req: ReqRec, rules: RetryRules, n: number): void {
+    const how = chosen(client.node, 'retry')
+    const last = how === 'never' || n >= rules.tries
+    const mine: Asked = { ...req, until: ag.now + rules.answer * 1000, ...(n > 1 ? { again: true } : {}) }
+    req.tries = n
+    const erred = refused.delete(req.id)
+    if (n > 1) {
+      client.stats.again = (client.stats.again ?? 0) + 1
+      // Quem voltou com erro não deixou nada pra trás. A narração fala de quem ficou sem resposta.
+      if (!erred) once(`resend:${client.i}`, 'warn', { code: 'resend', node: client.i })
+    }
+    let over = false
+    const close = (): boolean => {
+      if (over || req.t1 >= 0) return false
+      over = true
+      req.where = mine.where
+      if (mine.old) req.old = true
+      return true
+    }
+    const again = (): void => {
+      ag.after(how === 'wait' ? rules.pause * 1000 * 2 ** (n - 1) : 0, () => {
+        if (req.t1 < 0) attempt(client, entry, req, rules, n + 1)
+      })
+    }
+    ag.after(rules.answer * 1000, () => {
+      if (!close()) return
+      leave(mine)
+      mine.gone = true
+      if (last) quit(client, req, 'no-answer')
+      else again()
+    })
+    call(client, entry, 'req', mine, (r) => {
+      if (!close()) return
+      if (r.ok || last) return settle(req, r)
+      refused.set(req.id, r)
+      again()
     })
   }
 
@@ -1070,11 +1254,14 @@ export function simulate(design: Design, level: Level): SimRun {
     mem: new Uint16Array(count * n),
   }
 
+  /** Quem espera no cache pela cópia que outro foi buscar. */
+  const held = (r: Rt): number => [...r.fetching.values()].reduce((sum, waiting) => sum + waiting.length, 0)
+
   function sample(f: number): void {
     for (const r of rts) {
       const k = f * n + r.i
       frames.busy[k] = r.busy
-      frames.queue[k] = r.kind === 'queue' ? r.msgs.length : r.waiting.length
+      frames.queue[k] = r.kind === 'queue' ? r.msgs.length : r.waiting.length + held(r)
       frames.up[k] = r.up ? (r.faulty ? 2 : r.slow ? 3 : 1) : 0
       frames.mem[k] = Math.min(65535, Math.round(r.mem))
       const looked = r.stats.hits + r.stats.misses
@@ -1099,7 +1286,7 @@ export function simulate(design: Design, level: Level): SimRun {
         return
       }
       if (ev.type === 'slow') {
-        stall(target)
+        stall(target, ev.factor)
         if (ev.recoverAfter != null) ag.after(ev.recoverAfter * 1000, () => unstall(target))
         return
       }

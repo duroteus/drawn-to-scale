@@ -1,6 +1,6 @@
 import { restore } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
-import { CLASSIC_KINDS, MACHINES, RESILIENCE, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pieces.ts'
+import { CHOICE_IDS, CLASSIC_KINDS, MACHINES, RESILIENCE, SIZE_COSTS, SPECS, SPEED, TIMING, sizeOf } from '../engine/pieces.ts'
 import type { Design, SimRun } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import type { GameLevel } from './levels.ts'
@@ -79,9 +79,9 @@ export interface Score {
   points: number | null
 }
 
-/** As peças (com tamanho, máquina ou algoritmo) e as ligações, em ordem estável. Mover peça não muda a solução. */
+/** As peças (com tamanho, máquina e escolhas) e as ligações, em ordem estável. Mover peça não muda a solução. */
 export function fingerprint(design: Design): string {
-  const nodes = design.nodes.map((n) => `${n.id}:${n.kind}:${sizeOf(n)}${n.machine ? `:${n.machine}` : ''}${n.balance ? `:${n.balance}` : ''}`).sort()
+  const nodes = design.nodes.map((n) => [n.id, n.kind, sizeOf(n), n.machine, ...CHOICE_IDS.map((id) => n[id])].filter(Boolean).join(':')).sort()
   const wires = design.wires.map((w) => `${w.from}>${w.to}`).sort()
   return `${nodes.join(',')}|${wires.join(',')}`
 }

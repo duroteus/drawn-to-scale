@@ -1,4 +1,4 @@
-import { balanceOf, specOf } from './pieces.ts'
+import { balanceOf, chosen, insistsNow, specOf, workMs } from './pieces.ts'
 import { simulate } from './simulate.ts'
 import type { Cause, Check, CrashCase, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
 
@@ -23,8 +23,7 @@ export function overBudgetOnly(verdict: Verdict): { cost: number; max: number } 
 /** Um valor medido cumpre o requisito? (Sem medição, não cumpre.) */
 export function meets(req: Requirement, value: number): boolean {
   if (Number.isNaN(value)) return false
-  if (req.type === 'success' || req.type === 'jobs') return value >= req.min
-  return value <= req.max
+  return 'min' in req ? value >= req.min : value <= req.max
 }
 
 /** O pedido entra na conta de um requisito? Os do robô nunca entram: ele não é cliente. */
@@ -79,23 +78,26 @@ function check(req: Requirement, run: SimRun, cost: number): Check {
     return { req, value, pass: value >= req.min, series }
   }
 
-  const pool = run.reqs.filter((r) => matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1)
-
-  if (req.type === 'success') {
+  if (req.type === 'success' || req.type === 'fresh') {
+    // Das respostas, só a consulta pode sair de uma cópia. A que não veio já pesa nos pedidos atendidos.
+    const fresh = req.type === 'fresh'
+    const pool = run.reqs.filter((r) => (fresh ? r.ok && matches(r, ['read']) : matches(r, req.kinds))).sort((a, b) => a.t1 - b.t1)
+    const good = (r: ReqRec): boolean => (fresh ? !r.old : r.ok)
     let i = 0
     let ok = 0
     for (let f = 0; f < frames.count; f++) {
       const t = f * frames.dt
       while (i < pool.length && pool[i].t1 <= t) {
-        if (pool[i].ok) ok++
+        if (good(pool[i])) ok++
         i++
       }
       series[f] = i ? ok / i : NaN
     }
-    const total = pool.length
-    const value = total ? pool.filter((r) => r.ok).length / total : 1
+    const value = pool.length ? pool.filter(good).length / pool.length : fresh ? NaN : 1
     return { req, value, pass: value >= req.min, series }
   }
+
+  const pool = run.reqs.filter((r) => matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1)
 
   // p95 do tempo de resposta, só dos pedidos atendidos.
   const sorted: number[] = []
@@ -117,8 +119,14 @@ function isLate(r: ReqRec, req: TimeLimit): boolean {
   return r.ok && matches(r, req.kinds) && r.t1 - r.t0 > req.max
 }
 
+/** Os pedidos foram atendidos, mas reprovaram o projeto: chegaram tarde, ou saíram de uma cópia vencida. */
+const SERVED: Cause['reason'][] = ['late', 'old']
+
 /** Os motivos em que faltou lugar pra atender: são os que uma divisão melhor também resolveria. */
-const CROWDED: Cause['reason'][] = ['late', 'timeout', 'memory', 'overload']
+const CROWDED: Cause['reason'][] = ['late', 'timeout', 'no-answer', 'memory', 'overload']
+
+/** Que fatia do que chega numa peça cheia precisa ser repetição pra valer a pena dizer. */
+const WASTE = 0.25
 
 /**
  * De quanto do tempo de fila um vizinho precisa ter tido núcleo livre pra valer a pena dizer.
@@ -155,8 +163,26 @@ function spareBeside(run: SimRun, design: Design, level: Level, node: number): n
 }
 
 /**
- * O que aconteceu com os pedidos, do que mais importa pro que menos importa. Quem demorou só
- * entra quando o tempo reprova: com ele em dia, a demora coube no que a prancha tolera.
+ * Quanto do que chegou nesta peça era repetição, se era bastante: o aplicativo mandando de novo
+ * na hora, ou vários pedidos buscando a mesma coisa no banco.
+ */
+function wasteAt(run: SimRun, design: Design, { packets }: Level, node: number): Cause['waste'] {
+  const { received, again = 0, same = 0 } = run.stats[node]
+  const [kind, count] = insistsNow(design) && again >= same ? (['again', again] as const) : (['same', same] as const)
+  if (!packets || !count || count < received * WASTE) return undefined
+  // Sem a repetição, o que chega caberia nos núcleos dela durante o ensaio? Se nem assim, falta máquina também.
+  const piece = design.nodes[node]
+  let work = kind === 'same' ? -count * workMs(piece.kind, 'read', packets) : 0
+  for (const hop of run.hops) {
+    if (hop.dir === 1 && hop.shape !== 'aux' && !hop.again && design.wires[hop.wire].to === piece.id) work += workMs(piece.kind, hop.kind, packets)
+  }
+  const short = work > specOf(piece, packets).slots * run.trafficEnd
+  return { kind, count, of: received, ...(short ? { short } : {}) }
+}
+
+/**
+ * O que aconteceu com os pedidos, do que mais importa pro que menos importa. Quem demorou, e quem
+ * recebeu cópia vencida, só entra quando reprova: fora isso, coube no que a prancha tolera.
  */
 function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cause[] {
   const map = new Map<string, Cause>()
@@ -167,6 +193,7 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
     else map.set(key, cause)
   }
   const limits = checks.flatMap(({ req, pass }) => (req.type === 'p95' && !pass ? [req] : []))
+  const dated = checks.some(({ req, pass }) => req.type === 'fresh' && !pass)
   for (const r of run.reqs) {
     // Pedido de robô que deu erro não é perda: é o que se quer.
     if (r.bot) continue
@@ -174,14 +201,25 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
     else if (r.ok && r.jobFail) add({ reason: r.jobFail, node: r.jobAt ?? r.where, count: 1, job: true })
     const req = limits.find((limit) => isLate(r, limit))
     if (req) add({ reason: 'late', node: r.held, count: 1, job: false, req })
+    // A última peça em que o pedido chegou foi o cache que respondeu com a cópia vencida.
+    if (dated && r.ok && r.old) add({ reason: 'old', node: r.where, count: 1, job: false })
   }
   const all = [...map.values()].sort((a, b) => b.count - a.count)
   for (const c of all) {
-    const spare = CROWDED.includes(c.reason) ? spareBeside(run, design, level, c.node) : undefined
+    if (level.retry && (c.reason === 'timeout' || c.reason === 'no-answer')) {
+      // Sem nova tentativa, quem desiste é o aplicativo, na primeira. Com elas, ele insiste até a última.
+      const insists = design.nodes.some((n) => n.kind === 'client' && chosen(n, 'retry') !== 'never')
+      c.after = (c.reason === 'timeout' ? level.retry.patience : level.retry.answer) * 1000
+      if (c.reason === 'no-answer') c.tries = insists ? level.retry.tries : 1
+    }
+    if (!CROWDED.includes(c.reason)) continue
+    const spare = spareBeside(run, design, level, c.node)
     if (spare !== undefined) c.spare = spare
+    const waste = wasteAt(run, design, level, c.node)
+    if (waste) c.waste = waste
   }
-  const late = all.filter((c) => c.reason === 'late')
-  const lost = all.filter((c) => c.reason !== 'late')
+  const late = all.filter((c) => SERVED.includes(c.reason))
+  const lost = all.filter((c) => !SERVED.includes(c.reason))
   // Só o tempo reprovou: a demora vem na frente, e a perda, que coube, depois. Se a perda também
   // reprova, ela continua na frente, e a demora ganha uma linha logo em seguida: costuma ser a
   // mesma peça que não dá conta.
@@ -191,15 +229,20 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
 
 const lossFails = (checks: Check[]): boolean => checks.some((c) => !c.pass && (c.req.type === 'success' || c.req.type === 'jobs'))
 
-/** O que se perdeu num ensaio reprovado pela demora: nada, o que a prancha tolera, ou o bastante pra reprovar também. */
+/** O que se perdeu num ensaio reprovado por outra coisa: nada, o que a prancha tolera, ou o bastante pra reprovar também. */
 export type LossBeside = 'none' | 'tolerated' | 'failed'
 
-/** O projeto foi reprovado pela demora das respostas? Se foi, diz também o que houve com as perdas. */
-export function tooSlow(verdict: Verdict): LossBeside | null {
-  if (!verdict.causes.some((c) => c.reason === 'late')) return null
+function rejectedBy(verdict: Verdict, reason: 'late' | 'old'): LossBeside | null {
+  if (!verdict.causes.some((c) => c.reason === reason)) return null
   if (lossFails(verdict.checks)) return 'failed'
-  return verdict.causes.every((c) => c.reason === 'late') ? 'none' : 'tolerated'
+  return verdict.causes.every((c) => SERVED.includes(c.reason)) ? 'none' : 'tolerated'
 }
+
+/** O projeto foi reprovado pela demora das respostas? Se foi, diz também o que houve com as perdas. */
+export const tooSlow = (verdict: Verdict): LossBeside | null => rejectedBy(verdict, 'late')
+
+/** E por entregar cópia vencida demais? */
+export const tooOld = (verdict: Verdict): LossBeside | null => rejectedBy(verdict, 'old')
 
 export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
   const cost = costOf(design, level)

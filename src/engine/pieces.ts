@@ -1,4 +1,4 @@
-import type { Balance, Level, MachineId, PieceKind, PieceNode, Size } from './types.ts'
+import type { Balance, ChoiceId, Choices, Design, Level, MachineId, PieceKind, PieceNode, ReqKind, Size } from './types.ts'
 
 /**
  * Números de cada peça. O mundo do jogo é em escala de brinquedo: poucos pedidos
@@ -212,17 +212,46 @@ export function machineCost(kind: PieceKind, id: MachineId): number {
   return MACHINES[id].cost * (MANAGED[kind] ?? 1)
 }
 
-// ───────────── modo avançado: algoritmo do balanceador ─────────────
+// ───────────── modo avançado: as escolhas que não são de máquina ─────────────
 
-/** Os algoritmos do balanceador, na ordem em que aparecem pro jogador. */
-export const BALANCES: readonly Balance[] = ['round', 'weighted', 'least']
-
-/** O de todo balanceador novo: o rodízio simples. */
-export const DEFAULT_BALANCE: Balance = 'round'
-
-export function balanceOf(node: Pick<PieceNode, 'balance'>): Balance {
-  return node.balance ?? DEFAULT_BALANCE
+interface Choice<T> {
+  /** Em que peça a escolha fica. */
+  kind: PieceKind
+  /** As opções, na ordem em que aparecem pro jogador. A primeira é a de toda peça nova, e não fica escrita no desenho. */
+  options: readonly T[]
+  /** A prancha deixa escolher? */
+  open(level: ChoiceRules): boolean
 }
+
+/** O que uma prancha tem que dizer pra se saber quais escolhas ela deixa fazer. */
+export type ChoiceRules = Pick<Level, 'packets' | 'retry' | 'expires'>
+
+/** Na ordem do caminho de um pedido: os usuários, o balanceador, o cache. */
+export const CHOICES: { readonly [K in ChoiceId]: Choice<Choices[K]> } = {
+  retry: { kind: 'client', options: ['now', 'never', 'wait'], open: (level) => level.retry !== undefined },
+  balance: { kind: 'lb', options: ['round', 'weighted', 'least'], open: (level) => level.packets !== undefined },
+  refill: { kind: 'cache', options: ['all', 'one', 'stale'], open: (level) => level.expires !== undefined },
+}
+
+export const CHOICE_IDS = Object.keys(CHOICES) as ChoiceId[]
+
+/** A escolha que uma peça deste tipo tem nesta prancha, se tiver alguma. */
+export function choiceIn(level: ChoiceRules, kind: PieceKind): ChoiceId | undefined {
+  return CHOICE_IDS.find((id) => CHOICES[id].kind === kind && CHOICES[id].open(level))
+}
+
+/** O que está escolhido numa peça. */
+export function chosen<K extends ChoiceId>(node: Partial<Choices>, id: K): Choices[K] {
+  return node[id] ?? CHOICES[id].options[0]
+}
+
+export const balanceOf = (node: Pick<PieceNode, 'balance'>): Balance => chosen(node, 'balance')
+
+/**
+ * O aplicativo insiste na hora, sem pausa? É só aí que a repetição é um problema a contar pro
+ * jogador: com pausa ela vem em ondas que um banco com sobra esvazia, e é o que salva os pedidos.
+ */
+export const insistsNow = (design: Design): boolean => design.nodes.some((n) => n.kind === 'client' && chosen(n, 'retry') === 'now')
 
 /** Memória de uma máquina, em MB. */
 export function memoryOf(m: Machine): number {
@@ -232,6 +261,13 @@ export function memoryOf(m: Machine): number {
 /** Quantos ms uma vCPU leva pra dar conta de `mb` numa função. */
 export function cpuMs(mb: number, speed: number): number {
   return (mb / speed) * 1000
+}
+
+/** Quantos ms de núcleo um pedido ocupa num servidor ou num banco, pelo peso dele na prancha. */
+export function workMs(at: PieceKind, asked: ReqKind, packets: NonNullable<Level['packets']>): number {
+  const { mb = 0, scan = mb } = packets[asked] ?? {}
+  if (at === 'server') return cpuMs(mb, SPEED.handle)
+  return asked === 'read' ? cpuMs(scan, SPEED.read) : cpuMs(mb, SPEED.write)
 }
 
 /**

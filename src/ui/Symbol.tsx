@@ -40,6 +40,26 @@ export function BotGlyph() {
   )
 }
 
+/** A tentativa repetida, na legenda: a forma do pedido com o anel que a animação desenha em volta. */
+export function RepeatGlyph() {
+  return (
+    <svg className="glyph" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.9" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <circle cx="8" cy="8" r="3.9" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** A resposta que saiu de uma cópia vencida, na legenda: um reloginho. */
+export function OldGlyph() {
+  return (
+    <svg className="glyph" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="7" cy="7" r="5.2" />
+      <path d="M7 3.9V7l2.4 1.3" strokeWidth="1.3" />
+    </svg>
+  )
+}
+
 /** Ícones dos controles. Desenhados aqui pra ter o mesmo traço dos símbolos das peças. */
 const ICONS = {
   play: <path d="M7 4.5v15l12-7.5z" fill="currentColor" />,

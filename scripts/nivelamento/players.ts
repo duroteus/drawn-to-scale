@@ -1,7 +1,7 @@
 import { mulberry32 } from '../../src/engine/rng.ts'
-import type { Cause, PieceKind } from '../../src/engine/types.ts'
+import type { Cause, Design, PieceKind } from '../../src/engine/types.ts'
 import { SHOWN, debt, failed } from './sheet.ts'
-import type { Build, Part, Sheet, Tried } from './sheet.ts'
+import type { Build, Option, Part, Sheet, Tried } from './sheet.ts'
 
 /**
  * Dois jogadores automáticos, uma mudança por ensaio.
@@ -68,12 +68,20 @@ const moreServers = (d: Desk) => {
   return d.build.filter((p) => p.kind === 'server').length > 1 ? add(d, 'lb') : add(d, 'lb', 'server')
 }
 
+/** Muda a escolha que não é de máquina numa peça deste tipo: pra qualquer outra opção, ou pra que o texto diz. */
+const choose = (kind: PieceKind, to?: Option) => (d: Desk) =>
+  d.sheet.moves(d.build).filter((next) => next.length === d.build.length && next.some((p, i) => p.kind === kind && p.option !== d.build[i].option && (!to || p.option === to)))
+
+/** O laudo diz que falta força no banco, mesmo quando a causa é de outra peça: ela só está esperando por ele. */
+const SLOW_DB = /com mais núcleos, o banco/
+
 /**
  * As saídas que os textos do conselho sugerem, pelas palavras que eles usam. Se um texto
  * mudar e nenhuma palavra daqui aparecer nele, o teste deste programa acusa.
  */
 const WAYS: [says: RegExp, way: (d: Desk) => Build[]][] = [
-  [/máquina maior|mais núcleos/, (d) => upgrade(d, cores(d.sheet))],
+  [/máquina maior|mais núcleos(?!, o banco)/, (d) => upgrade(d, cores(d.sheet))],
+  [SLOW_DB, (d) => upgrade(d, cores(d.sheet), d.build.findIndex((p) => p.kind === 'db'))],
   [/servidores maiores/, (d) => d.build.flatMap((p, i) => (p.kind === 'server' && i !== d.accused ? upgrade(d, cores(d.sheet), i) : []))],
   [/mais memória/, (d) => upgrade(d, (p) => (typeof p.power === 'string' ? d.sheet.game.MACHINES[p.power].gb : 0))],
   [/mais servidores|mais de um servidor/, moreServers],
@@ -85,9 +93,19 @@ const WAYS: [says: RegExp, way: (d: Desk) => Build[]][] = [
   [/mais workers|um worker na fila/, (d) => add(d, 'worker')],
   [/um limitador/, once('limiter')],
   [/um disjuntor/i, once('breaker')],
-  [/algoritmo|como o balanceador distribui/, (d) => d.sheet.moves(d.build).filter((next) => next.length === d.build.length && next.some((p, i) => p.balance !== d.build[i].balance))],
+  [/algoritmo|como o balanceador distribui/, choose('lb')],
+  [/clique nos usuários/i, choose('client')],
+  [/clique no cache/, choose('cache')],
+  [/clicar no cache e fazer os outros esperarem/, choose('cache', 'one')],
+  [/clicar no cache e deixar os outros receberem a antiga/, choose('cache', 'stale')],
   [/até (?:um|o) banco|no banco principal|o banco principal até/, once('db')],
 ]
+
+/** A peça em que o laudo diz que falta força. Quase sempre é a da causa. */
+export function weakPiece({ game, level }: Sheet, design: Design, cause: Cause): number {
+  const { fix } = game.pt.advise(cause, design, game.scopeOf(level, design))
+  return SLOW_DB.test(fix) ? design.nodes.findIndex((n) => n.kind === 'db') : cause.node
+}
 
 /** Este programa entende o que o conselho manda fazer? */
 export const understands = (fix: string): boolean => WAYS.some(([says]) => says.test(fix))

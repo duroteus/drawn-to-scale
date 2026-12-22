@@ -253,9 +253,7 @@ function Marks({ marks, tested, passed }: { marks: Mark[]; tested: Design; passe
       </div>
       {hot && (
         <HintCard id={id} anchor={() => (layer.current ? (areas(layer.current).get(hot.node.id) ?? null) : null)} order={AROUND} onClose={() => setOpen(null)}>
-          {hot.causes.map((cause, j) => (
-            <CauseTip key={j} cause={cause} design={tested} titled />
-          ))}
+          <CauseTip causes={hot.causes} design={tested} titled />
           {passed && <em>{t.report.tolerated}</em>}
         </HintCard>
       )}

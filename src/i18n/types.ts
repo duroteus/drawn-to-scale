@@ -1,7 +1,7 @@
 import type { WireRefusal } from '../engine/design.ts'
 import type { LossBeside } from '../engine/evaluate.ts'
-import type { Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
-import type { Balance, Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
+import type { ChoiceRules, Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
+import type { Cause, ChoiceId, Choices, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Medal } from '../game/medals.ts'
 import type { Scope } from '../game/scope.ts'
@@ -152,7 +152,26 @@ export interface Format {
   list(items: string[]): string
 }
 
-export interface Messages {
+/** Modo avançado: os textos de uma escolha que não é de máquina (`CHOICES`), como o algoritmo do balanceador. */
+export interface ChoiceText<T extends string> {
+  /** O título do seletor, no painel da peça. */
+  pick: string
+  names: Record<T, string>
+  /** O nome curto, que cabe embaixo da peça na folha. */
+  short: Record<T, string>
+  /** O que cada opção faz, em uma ou duas frases. */
+  does: Record<T, string>
+  note: string
+  /** O título da seção na ficha técnica. */
+  sheet: string
+  /** O que a prancha fixa e não dá pra escolher: quanto o aplicativo espera, quanto vale uma cópia. */
+  facts?(level: ChoiceRules): string[]
+}
+
+/** Uma escolha nova no motor sem texto aqui não compila. */
+export type ChoiceTexts = { [K in ChoiceId]: ChoiceText<Choices[K]> }
+
+export interface Messages extends ChoiceTexts {
   locale: Locale
   /** Código do idioma pro atributo `lang` da página. */
   tag: string
@@ -234,6 +253,10 @@ export interface Messages {
     slow: string
     /** Na legenda: o pedido que vem de um robô. */
     bot: string
+    /** Na legenda: outra tentativa de um pedido que já tinha ido. */
+    repeat: string
+    /** Na legenda: a resposta que saiu de uma cópia vencida do cache. */
+    old: string
     legend: string
     request: string
     reply: string
@@ -248,6 +271,8 @@ export interface Messages {
     failedCost(cost: string, max: string): string
     /** Reprovou pela demora, e não pelo que se perdeu. */
     failedTime: string
+    /** Reprovou por entregar cópia vencida demais, e não pelo que se perdeu. */
+    failedOld: string
     started: string
     /** Acabou de assistir a um dos ensaios da lista do laudo. */
     watched(piece: PieceRef, passed: boolean): string
@@ -340,6 +365,14 @@ export interface Messages {
     refused: string
     lost: string
     answered: string
+    /** Nos usuários: quantas vezes o aplicativo mandou um pedido de novo. */
+    resent: string
+    /** Nas outras peças: dos recebidos, quantos eram outra tentativa. */
+    again: string
+    /** No banco: dos recebidos, quantos buscavam o que outro já estava buscando. */
+    same: string
+    /** No cache: quantas respostas saíram de uma cópia vencida. */
+    old: string
     longestLine: string
     fixed: string
     remove: string
@@ -366,10 +399,14 @@ export interface Messages {
     unfinished: string
     /** Depois de contar o que se perdeu: as respostas também demoraram mais do que a prancha pede. */
     slow(loss: LossBeside): string
+    /** A mesma coisa, quando saiu mais cópia vencida do cache do que a prancha aceita. */
+    old(loss: LossBeside): string
     /** Depois das perdas, quando o projeto passou mesmo assim: elas cabem no que a prancha pede. */
     tolerated: string
     /** A mesma coisa, numa prancha com um ensaio pra cada servidor: fala só do ensaio na tela. */
     toleratedCase: string
+    /** Duas causas da mesma peça na mesma dica, com o mesmo conselho: ele aparece só na primeira. */
+    sameWay: string
     /** Em cima da lista de ensaios. `fault`: em vez de cair, a peça sobe com defeito. */
     cases(fault: boolean): string
     /** Depois de `cases`, quando dá pra abrir cada ensaio. */
@@ -412,6 +449,8 @@ export interface Messages {
     primary: string
     empty: string
     hits(percent: number): string
+    /** No cache cuja cópia venceu: os pedidos parados até chegar a nova, que um deles foi buscar. */
+    held(n: number): string
     queued(n: number): string
     /** O que aparece no lugar do custo na peça dos usuários. */
     customers: string
@@ -492,25 +531,13 @@ export interface Messages {
     }
     packets: {
       title: string
-      columns: { kind: string; size: string; memory: string }
+      columns: { kind: string; size: string; memory: string; scan: string }
       note: string
+      /** Só onde o banco lê mais do que a resposta pesa: o que a coluna a mais quer dizer. */
+      scan: string
     }
     /** Na peça que veio na prancha com a máquina comprada: por que não dá pra trocar. */
     locked: string
-  }
-
-  /** Modo avançado: como o balanceador distribui os pedidos. */
-  balance: {
-    /** O título do seletor, no painel do balanceador. */
-    pick: string
-    names: Record<Balance, string>
-    /** O nome curto, que cabe embaixo da peça na folha. */
-    short: Record<Balance, string>
-    /** O que cada um faz, em uma frase. */
-    does: Record<Balance, string>
-    note: string
-    /** O título da seção na ficha técnica. */
-    sheet: string
   }
 
   /** Modo avançado: a nota de uma solução aprovada, com as duas partes que a formam. */

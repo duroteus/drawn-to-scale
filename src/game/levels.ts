@@ -50,7 +50,7 @@ export const STAGE_IDS = [
  * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
  * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
  */
-export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy'] as const
+export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar'] as const
 
 export type AdvancedId = (typeof ADVANCED_IDS)[number]
 
@@ -995,6 +995,95 @@ export const ADVANCED: AdvancedLevel[] = [
     },
     weights: { time: 0.5, cost: 0.5 },
     preset: design([p('client', 1, 40, 300), { ...p('lb', 1, 260, 300), balance: 'least' }], []),
+  },
+  {
+    // Saiu o resultado: a tempestade de retentativas. O banco fica 10 vezes mais lento por
+    // 6 s, cada consulta passa dos 3 s que o aplicativo espera, e ele manda de novo. A
+    // tentativa largada continua na fila do banco: quem insiste na hora enche a fila de
+    // pedidos que ninguém espera mais, e o banco volta ao normal sem conseguir esvaziar.
+    // Não insistir perde menos, mas perde quem chegou na hora ruim. Com pausas que dobram,
+    // as tentativas saem aos 0, 6 e 15 s, e uma delas pega o banco de volta.
+    // Só trocar a escolha não basta: em dia normal as consultas ocupam 1,25 núcleo do
+    // banco, e um de 2 quase não tem sobra pra esvaziar o atraso. O de 4 tem. Não há cache
+    // nem réplica de propósito: tirariam as consultas do banco, e a prancha seria outra.
+    kind: 'advanced',
+    id: 'resultado',
+    number: 6,
+    seed: 820,
+    duration: 24,
+    drain: 10,
+    traffic: {
+      [USERS]: [
+        // Abrir a página é só do servidor. Ver a nota passa pelo banco.
+        { kind: 'static', rate: [[0, 4], [4, 4], [6, 10], [24, 10]], burst: 5 },
+        { kind: 'read', rate: [[0, 2], [4, 2], [6, 5], [24, 5]] },
+      ],
+    },
+    events: [{ at: 8, type: 'slow', target: { kind: 'db', pick: 'first' }, recoverAfter: 6, factor: 10 }],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 8, tone: 'peak' },
+      { from: 8, to: 14, tone: 'chaos' },
+      { from: 14, to: 24, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.95 },
+      // As consultas demoram em qualquer desenho, porque o banco está lento. O que dá pra
+      // melhorar é a página, que chega em lotes de 5 e só depende dos servidores.
+      { type: 'p95', max: 2500, kinds: ['static'] },
+      { type: 'budget', max: 800 },
+    ],
+    inventory: { lb: 1, server: 4, db: 1 },
+    packets: {
+      static: { mb: 3, mem: 50 },
+      read: { mb: 2, mem: 50 },
+    },
+    retry: { answer: 3, tries: 4, pause: 3, patience: 20 },
+    weights: { time: 0.3, cost: 0.7 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Placar da final: o estouro do cache. São só 3 telas, e o jogo inteiro olha pra elas.
+    // Montar uma custa caro: o banco lê 12 MB e ocupa um núcleo por 1,5 s. Quando a cópia
+    // vence, chegam 5 pedidos por segundo da mesma tela, e se todos forem ao banco são 7
+    // ou 8 montando a mesma coisa. Com um só buscando, o banco aguenta, e o que muda é
+    // quem paga: se os outros esperam, eles ocupam a memória do servidor (15 por segundo,
+    // uns 2 s, 200 MB cada: 6 GB) e o tempo sobe. Se recebem a cópia vencida, só esperam
+    // no começo, quando ainda não existe nenhuma: 4 GB de servidor bastam, 2 não. Em troca
+    // o placar atrasa: pra 80% das telas saírem em dia, o banco precisa montar rápido mesmo
+    // com os comentários chegando, e aí são 4 núcleos. Cada escolha pede uma compra
+    // diferente, e as notas ficam parecidas.
+    kind: 'advanced',
+    id: 'placar',
+    number: 7,
+    seed: 704,
+    duration: 28,
+    drain: 8,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 5], [6, 5], [8, 15], [28, 15]], keys: { count: 3, skew: 0 } },
+        { kind: 'write', rate: [[0, 1], [6, 1], [8, 4], [28, 4]] },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 28, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.97 },
+      { type: 'fresh', min: 0.8 },
+      { type: 'p95', max: 4000, kinds: ['read'] },
+      { type: 'budget', max: 600 },
+    ],
+    inventory: { lb: 1, server: 4, cache: 1, db: 1 },
+    packets: {
+      read: { mb: 1, mem: 200, scan: 12 },
+      write: { mb: 1.5, mem: 100 },
+    },
+    expires: 7,
+    weights: { time: 0.45, cost: 0.55 },
+    preset: design([p('client', 1, 40, 300)], []),
   },
 ]
 

@@ -11,6 +11,9 @@ import type { Pt, Track } from './geometry.ts'
  *   forma = tipo (círculo consulta, quadrado compra, triângulo foto, losango nota)
  *   cheio = pedido indo · vazado = resposta voltando · X vermelho = erro
  *   menor = chamada interna (servidor falando com banco, cache ou fila)
+ *   anel em volta = outra tentativa de um pedido que já tinha ido
+ *   reloginho = resposta que saiu de uma cópia vencida
+ *   apagado = o usuário, ou o aplicativo dele, já desistiu de esperar por este
  */
 
 export interface Palette {
@@ -112,6 +115,30 @@ function antenna(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
   ctx.fill()
 }
 
+/** O anel em volta de uma tentativa repetida, com um respiro de papel entre ele e a forma. */
+function ring(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, halo: string): void {
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.strokeStyle = halo
+  ctx.lineWidth = 3.4
+  ctx.stroke()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.3
+  ctx.stroke()
+}
+
+/** Os ponteiros dentro da resposta que saiu de uma cópia vencida: ela vira um reloginho. */
+function hands(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.beginPath()
+  ctx.moveTo(x, y - r * 0.62)
+  ctx.lineTo(x, y)
+  ctx.lineTo(x + r * 0.5, y + r * 0.26)
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.3
+  ctx.lineCap = 'round'
+  ctx.stroke()
+}
+
 function packet(ctx: CanvasRenderingContext2D, h: Hop, p: Pt, pal: Palette): void {
   // Pedido de robô: a mesma forma, na cor da tinta e com uma anteninha.
   const color = h.bot ? pal.ink : pal.kinds[h.kind]
@@ -120,6 +147,7 @@ function packet(ctx: CanvasRenderingContext2D, h: Hop, p: Pt, pal: Palette): voi
     return
   }
   if (h.bot && (h.shape === 'req' || h.shape === 'ok')) antenna(ctx, p.x, p.y, h.shape === 'req' ? 5.6 : 4.9, color)
+  if (h.again && h.shape !== 'miss' && h.shape !== 'aux') ring(ctx, p.x, p.y, h.shape === 'req' ? 9 : 7.6, color, pal.paper)
   ctx.lineJoin = 'round'
   if (h.shape === 'req' || h.shape === 'sub') {
     outline(ctx, h.kind, p.x, p.y, h.shape === 'req' ? 5.6 : 4)
@@ -135,6 +163,7 @@ function packet(ctx: CanvasRenderingContext2D, h: Hop, p: Pt, pal: Palette): voi
     ctx.strokeStyle = color
     ctx.lineWidth = 2.1
     ctx.stroke()
+    if (h.old) hands(ctx, p.x, p.y, 4.9, color)
   } else if (h.shape === 'miss') {
     // O cache não tinha: volta uma resposta vazia, pequena e sem cor.
     outline(ctx, h.kind, p.x, p.y, 3.3)
@@ -215,9 +244,10 @@ export function paintFrame(
     const behind = (col * PACK_GAP) / track.total
     const lane = LANE + ((slot - col) / PACK_COLS) * PACK_GAP
     pointOn(track, h.dir === 1 ? f - behind : 1 - f + behind, h.dir, lane, scratch)
-    // O usuário já desistiu deste pedido: ele segue viagem, mas ninguém espera mais por ele.
+    // O usuário já desistiu deste pedido, ou o aplicativo já largou esta tentativa: ela segue
+    // viagem, mas ninguém espera mais por ela.
     const req = reqs[h.req]
-    const abandoned = req !== undefined && req.reason === 'timeout' && t > req.t1
+    const abandoned = (h.until !== undefined && t > h.until) || (req !== undefined && (req.reason === 'timeout' || req.reason === 'no-answer') && t > req.t1)
     ctx.globalAlpha = abandoned ? 0.25 : 1
     packet(ctx, h, scratch, pal)
   }

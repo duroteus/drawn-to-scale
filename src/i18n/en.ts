@@ -1,10 +1,10 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
+import { chosen, costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
-import { cap, count, createFormat, dataOf, namer, pairKey, requirementValue, sharesReads } from './shared.ts'
+import { cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -215,6 +215,7 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
     case 'fixed':
       return `${The(at(ev.node))} is back on the good release.`
     case 'slow':
+      if (ev.factor) return `${The(at(ev.node))} got ${format.number(ev.factor)} times slower. It still answers, but each ${requests.read.one} takes long.`
       return `${The(at(ev.node))} got slow: it still answers, but takes ${seconds(RESILIENCE.stall)}.`
     case 'fast':
       return `${The(at(ev.node))} is answering at its normal speed again.`
@@ -226,6 +227,15 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} started cutting the bot's excess.`
     case 'lured':
       return `${The(at(ev.node))} is sending extra requests to ${the(at(ev.to))}: a server that returns errors right away has few requests in progress and looks like the freest one.`
+    case 'resend':
+      return 'With no answer, the app sent a request again. The old one is still in there.'
+    case 'flood':
+      return `Of the last ${ev.of} requests that reached ${the(at(ev.node))}, ${ev.again} were repeats.`
+    case 'refill': {
+      const expired = `A copy in ${the(at(ev.node))} expired`
+      if (ev.how === 'all') return `${expired}, and ${ev.others + 1} requests went to the database for it.`
+      return `${expired}. One request fetched a new one, ${ev.others === 1 ? 'another' : ev.others} ${ev.how === 'one' ? 'waited' : 'got the old one'}.`
+    }
     case 'detected': {
       const node = at(ev.node)
       if (ev.by.length === 1) {
@@ -298,6 +308,8 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       return `${N} filled up and started refusing tasks.`
     case 'timeout':
       return `A user gave up waiting. The longest wait was at ${the(node)}.`
+    case 'no-answer':
+      return `The app gave up on a request nobody answered in time. The longest wait was at ${the(node)}.`
     case 'worker-no-db':
       return `${N} finished a task and has no database to save the result to.`
     case 'no-handler':
@@ -351,7 +363,14 @@ function cause(c: Cause, design: Design, words: Vocab): string {
     case 'queue-full':
       return `${N} refused ${count(c.count, 'task', 'tasks')} because it was full.`
     case 'timeout':
-      return `${count(c.count, 'user', 'users')} gave up after ${seconds(TIMING.patience)}. The longest wait was at ${the(node)}.`
+      return `${count(c.count, 'user', 'users')} gave up after ${seconds(c.after ?? TIMING.patience)}. The longest wait was at ${the(node)}.`
+    case 'no-answer': {
+      const { after = TIMING.patience, tries = 1 } = c
+      const tried = tries === 1 ? `within ${seconds(after)}, and the app didn't try again` : `after ${tries} attempts`
+      return `${requests} got no answer ${tried}. The longest wait was at ${the(node)}.`
+    }
+    case 'old':
+      return `${N} served ${count(c.count, words.read.one, words.read.many)} from an expired copy.`
     case 'late': {
       const w = c.req.kinds?.length === 1 ? words[c.req.kinds[0]] : { one: 'reply', many: 'replies' }
       return `${count(c.count, w.one, w.many)} took more than ${seconds(c.req.max)}. The longest wait was at ${the(node)}.`
@@ -405,6 +424,10 @@ function mark(c: Cause): string {
       return `full: refused ${c.count}`
     case 'timeout':
       return `${c.count} gave up here`
+    case 'no-answer':
+      return `${c.count} got no answer`
+    case 'old':
+      return count(c.count, 'expired copy', 'expired copies')
     case 'late':
       return `${c.count} ${c.count === 1 ? 'was' : 'were'} slow here`
     case 'worker-no-db':
@@ -417,6 +440,17 @@ function mark(c: Cause): string {
 }
 
 const beside = (c: Cause, design: Design) => (c.spare === undefined ? '' : ` Meanwhile, ${the(design.nodes[c.spare])} had a free core.`)
+
+function repeated(c: Cause, design: Design): string {
+  if (!c.waste) return ''
+  const { kind, count: n, of } = c.waste
+  const out = ` Of everything that reached ${the(design.nodes[c.node])} (${count(of, 'request', 'requests')}), `
+  if (kind === 'again') return `${out}${count(n, 'was a repeated attempt', 'were repeated attempts')}: the app sends it again, and the one it gave up on is still in line.`
+  return `${out}${n} asked for what another one was already fetching.`
+}
+
+const awaitsCopy = (node: PieceNode) => node.kind === 'cache' && chosen(node, 'refill') !== 'all'
+const AWAITING = ' They were held in the cache, waiting for the new copy one of them went to fetch from the database.'
 
 function explain(c: Cause, design: Design, scope: Scope): string {
   const node = design.nodes[c.node]
@@ -432,7 +466,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} handles ${spec.slots} ${what} at a time and keeps ${spec.queue} more in the waiting line. Anything that arrives with all of that taken is refused right away.`
     }
     case 'memory':
-      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${beside(c, design)}`
+      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${beside(c, design)}${repeated(c, design)}`
     case 'fault':
       return `A broken release was published on ${the(node)}: while it is there, everything that arrives comes back with an error right away. The part stays up and answers fast, so its neighbors notice nothing and keep sending requests.`
     case 'limited':
@@ -473,9 +507,21 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'queue-full':
       return `The queue holds up to ${queue.cap} tasks. When they arrive faster than the workers pull them, the queue fills up and refuses the ones that follow.`
     case 'timeout':
-      return `Each user waits ${secs(TIMING.patience)} for the answer and gives up. No part refused these requests: they were left waiting, and this is where they spent the most time.${beside(c, design)}`
+    case 'no-answer': {
+      const { after = TIMING.patience } = c
+      const wait = c.reason === 'timeout' ? `Each user waits ${secs(after)} for the answer and gives up.` : `The app waits ${secs(after)} on each attempt.`
+      const waited =
+        c.after === undefined || c.tries === 1
+          ? ' No part refused these requests: they were left waiting, and this is where they spent the most time.'
+          : ' Nobody refused the last attempt: it was left waiting. Adding them all up, this is where the request spent the most time.'
+      return `${wait}${c.waste ? '' : waited}${awaitsCopy(node) ? AWAITING : ''}${beside(c, design)}${repeated(c, design)}`
+    }
+    case 'old':
+      return 'When the copy expires, one request goes to fetch the new one, and until it is ready the others get the old one. The longer the database takes to build it, the more people get an expired copy.'
     case 'late': {
       const out = `The requests were served, but the reply took longer than the ${seconds(c.req.max)} the sheet asks for, and this is where they spent the most time.`
+      if (awaitsCopy(node)) return `${out}${AWAITING}`
+      if (c.waste) return `${out}${beside(c, design)}${repeated(c, design)}`
       if (scope.machines && usesMachine(node.kind)) {
         const { vcpu } = machineOf(node)
         const busy = vcpu === 1 ? 'It is a single core, handling one request at a time: with it busy' : `There are ${vcpu} cores, each handling one request at a time: with all of them busy`
@@ -517,22 +563,22 @@ function missing(items: Remedy[], scope: Scope): string {
 
 const SHARE_LOAD = "This machine is already bought and can't be swapped. To avoid it, split its requests with more servers behind a load balancer, or with bigger ones."
 
-function relieveServer(node: PieceNode, scope: Scope): { fix: string; needs: Remedy[] } {
+function relieveServer(node: PieceNode, design: Design, scope: Scope): { fix: string; needs: Remedy[] } {
   const needs: Remedy[] = node.locked ? ['lb'] : ['resize', 'lb']
   const less: string[] = []
-  if (scope.sends('read')) {
+  if (scope.sends('read') && worth('cache', node, design, scope)) {
     needs.push('cache')
     less.push('a cache answers repeated reads without going to the database')
   }
-  if (scope.sends('static')) {
+  if (scope.sends('static') && worth('cdn', node, design, scope)) {
     needs.push('cdn')
     less.push('a CDN delivers the files without going through the server')
   }
-  if (scope.sends('job')) {
+  if (scope.sends('job') && worth('queue', node, design, scope)) {
     needs.push('queue', 'worker')
     less.push('a queue with workers takes the heavy tasks out of it')
   }
-  if (scope.flooded) {
+  if (scope.flooded && worth('limiter', node, design, scope)) {
     needs.push('limiter')
     less.push('a limiter cuts the excess requests from a single address before they reach it')
   }
@@ -540,18 +586,29 @@ function relieveServer(node: PieceNode, scope: Scope): { fix: string; needs: Rem
   return { fix: less.length ? `${more} Taking work off the server helps too: ${format.list(less)}.` : more, needs }
 }
 
-function fewerReads(scope: Scope): { ways: string[]; needs: Remedy[] } {
+function fewerReads(node: PieceNode, design: Design, scope: Scope): { ways: string[]; needs: Remedy[] } {
   if (!scope.sends('read')) return { ways: [], needs: [] }
-  return {
-    ways: ['a cache answers repeated reads without reaching it', 'a replica shares the reads with the main database'],
-    needs: ['cache', 'replica'],
-  }
+  const ways: [PieceKind, string][] = [
+    ['cache', 'a cache answers repeated reads without reaching it'],
+    ['replica', 'a replica shares the reads with the main database'],
+  ]
+  const useful = ways.filter(([kind]) => worth(kind, node, design, scope))
+  return { ways: useful.map(([, way]) => way), needs: useful.map(([kind]) => kind) }
+}
+
+function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNode, design: Design): string {
+  const more = short ? " Even so, this part will need more cores: it couldn't keep up without the repeats either." : ''
+  if (kind === 'again') return `To avoid it, the app has to retry less: click the users to choose what it does when it gets no answer.${more || ' More cores without that only serve more repeats.'}`
+  return helped(design, node, 'cache')
+    ? `To avoid it, only one request needs to go to the database: click the cache to choose who fetches the new copy when the old one expires.${more}`
+    : `To avoid it, a cache keeps what the database built and hands the same copy to everyone, instead of building it again for each request.${more}`
 }
 
 function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: string } {
   const node = design.nodes[c.node]
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = "It can't go to zero: a crash always takes whatever was inside the part."
+  if (c.waste) return say(repeatLess(c.waste, node, design), c.waste.kind === 'same' ? ['cache'] : [])
   if (c.spare !== undefined) {
     const split = 'To avoid it, use the room there already is before adding another machine: how much each server gets depends on how the load balancer splits the requests.'
     return say(node.locked ? split : `${split} If that isn't enough, this server needs more cores.`)
@@ -561,15 +618,27 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       return say('To avoid it, pull a wire from the users to the part that will take the requests.')
     case 'no-db':
       return say('To avoid it, pull a wire from the server to a database.', ['db'])
+    case 'old':
+      return say(
+        'To reduce it, the new copy has to be ready sooner: with more cores, the database builds it without leaving it in line. The other way out is to click the cache and make the others wait: no answer comes from an expired copy, but the wait costs time and server memory.',
+      )
     case 'overload':
     case 'timeout':
+    case 'no-answer':
     case 'late': {
+      if (awaitsCopy(node)) {
+        const sooner = 'To avoid it, the new copy has to be ready sooner: with more cores, the database builds it without leaving it in line.'
+        return say(chosen(node, 'refill') === 'stale' ? sooner : `${sooner} The other way out is to click the cache and let the others get the old one meanwhile.`)
+      }
+      if (c.reason === 'no-answer' && c.tries === 1 && node.kind === 'db') {
+        return say("To avoid it, one attempt isn't enough: whoever arrives while the database is slow gets no answer. Click the users to choose what the app does then.")
+      }
       if (node.kind === 'server') {
-        const { fix, needs } = relieveServer(node, scope)
+        const { fix, needs } = relieveServer(node, design, scope)
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
-        const { ways, needs } = fewerReads(scope)
+        const { ways, needs } = fewerReads(node, design, scope)
         return say(`To avoid it, take load off the database: ${format.list([`a bigger machine has more ${scope.machines ? 'cores' : 'slots'}`, ...ways])}.`, ['resize', ...needs])
       }
       if (node.kind === 'partner') {
@@ -586,7 +655,7 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         if (node.locked) return say(SHARE_LOAD, ['lb'])
         return say(`To avoid it, the server needs ${more}, more cores, so that requests leave before it fills up, or more servers sharing the requests with it behind a load balancer.`, ['lb'])
       }
-      const { ways, needs } = fewerReads(scope)
+      const { ways, needs } = fewerReads(node, design, scope)
       return say(`To avoid it, ${the({ kind: node.kind, tag: '' }).toLowerCase()} needs ${more} or a shorter wait inside it: ${format.list(['more cores answer faster', ...ways])}.`, needs)
     }
     case 'fault':
@@ -1163,6 +1232,46 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Least connections measures how busy a server is, not how healthy. A server that returns errors right away never piles up requests, looks like the freest one and draws far more than its share: the load balancer becomes a funnel into the fault. Round robin looks at nothing, and here that protects you: it gives every server the same share, so the damage is the size of one server. The more servers, the smaller the share. In a real system, the lasting fix is for the load balancer to judge health by the answers, not just by the server being up.',
     },
   },
+  resultado: {
+    title: 'Results are out',
+    ask: 'Let everyone see their grade, even when the database slows down.',
+    story: [
+      'The exam results come out today. At the set time, everyone opens the app and looks up their grade.',
+      'Last year the database slowed down for a few seconds. The app got no answer within 3 s, took it for a failure and tried again, up to 4 times. The database went back to normal, but the system did not.',
+      'Click the users to choose what the app does when it gets no answer. It is public money: here cost weighs more than time.',
+    ],
+    scenario: 'Traffic climbs to 10 pages and 5 lookups per second. The pages arrive in bursts of 5. At 8 s the database gets 10 times slower, for 6 s.',
+    phases: ['Beforehand', 'Results out', 'Slow database', 'Database recovered'],
+    hints: [
+      'Opening a page holds a server core for 0.3 s, and a lookup for 0.2 s. With 10 pages and 5 lookups per second, that is 4 cores for normal traffic alone. When the database recovers, the repeated lookups come on top of that.',
+      'An abandoned attempt does not leave the line at the database, and the new one goes to the back of the same line. An app that retries right away keeps the line full of requests nobody is waiting for anymore.',
+      'With pauses that double (3 s, then 6 s), one of the attempts arrives after the database has recovered. But it needs spare cores to clear what piled up: in normal traffic the lookups already take 1.25 of its cores, and with 2 there is little to spare.',
+    ],
+    lesson: {
+      title: 'Retrying is load too',
+      body: 'Every extra attempt is an extra request, and it arrives just when the system can take the least. The database gets better and finds a line of requests nobody is waiting for anymore: that is a retry storm. Not retrying avoids the storm, but it lets down whoever arrived at the bad moment. The middle ground is retrying with pauses that double (exponential backoff): the database gets time to clear the line, and one of the next attempts finds it recovered. In a real system each pause also gets a little randomness (jitter), so that not everyone comes back in the same second.',
+    },
+  },
+  placar: {
+    title: 'Final score',
+    ask: 'Show the score to everyone without taking the database down each time a copy expires.',
+    story: [
+      'A sports paper is covering the final live. The whole audience opens the same three screens (score, play by play and stats), and lots of people comment.',
+      'Building a screen is hard work: the database reads 12 MB to deliver 1. With a cache you can build it once and serve it to everyone. But the match moves on, and each copy is only good for 7 s.',
+      'When the copy expires, who fetches the new one? Click the cache to choose. The newsroom accepts showing an expired score now and then, but to no more than 1 in 5 people.',
+    ],
+    scenario: 'Traffic climbs to 15 screens and 4 comments per second. They are always the same 3 screens, and each copy in the cache is good for 7 s.',
+    phases: ['Before the match', 'Ball in play'],
+    hints: [
+      'Building a screen holds a database core for 1.5 s, and 5 requests per second arrive for the same screen. If everyone who misses the copy goes to the database, that is 7 or 8 building the same thing at the same time.',
+      'If one fetches it and the others wait, each one waiting takes 200 MB of server memory. That is 15 requests per second, held for about 2 s: around 6 GB.',
+      'If the others get the old one, nobody waits. But while the database builds the new one, everyone gets an expired score. Each comment holds a database core for about 0.4 s: with few cores, the new screen is left in line behind them.',
+    ],
+    lesson: {
+      title: 'The copy expires for everyone at once',
+      body: 'While the copy is good, the cache holds back the traffic. The moment it expires, the requests go straight through and all land on the database, to build the same thing: that is a cache stampede. Letting only one fetch it takes care of the database, and then the bill moves somewhere else. If the others wait, you pay in memory and in response time. If they get the old copy, nobody waits, and you pay with an out-of-date score. Neither is always the right one: it depends on what the customer would rather have, a wait or something a little old.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1194,6 +1303,18 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       static: { one: 'search', many: 'searches' },
       job: { one: 'checkout', many: 'checkouts' },
+    },
+  },
+  resultado: {
+    requests: {
+      static: { one: 'page', many: 'pages' },
+      read: { one: 'lookup', many: 'lookups' },
+    },
+  },
+  placar: {
+    requests: {
+      read: { one: 'screen', many: 'screens' },
+      write: { one: 'comment', many: 'comments' },
     },
   },
 }
@@ -1353,15 +1474,17 @@ export const en: Messages = {
           return `${rate(req.min)} of ${req.kinds?.length === 1 ? requests[req.kinds[0]].many : 'requests'} served`
         case 'p95':
           return req.kinds?.length === 1 ? `95% of ${requests[req.kinds[0]].many} answered within ${seconds(req.max)}` : `95% of replies within ${seconds(req.max)}`
+        case 'fresh':
+          return `${rate(req.min)} of ${requests.read.many} up to date`
         case 'jobs':
           return req.min >= 1 ? `Every ${requests.job.one} done by the end` : `${rate(req.min)} of ${requests.job.many} done`
         case 'budget':
           return `Cost at most ${money(req.max)} a month`
       }
     },
-    note: (req) => (req.type === 'budget' ? 'cost of all parts on the sheet' : null),
+    note: (req) => (req.type === 'budget' ? 'cost of all parts on the sheet' : req.type === 'fresh' ? 'the rest can be expired copies' : null),
     value: (type, value) => requirementValue(format, type, value),
-    summary: ({ type, value }) => (type === 'success' ? `${rate(value)} served` : requirementValue(format, type, value)),
+    summary: ({ type, value }) => (type === 'success' ? `${rate(value)} served` : type === 'fresh' ? `${rate(value)} up to date` : requirementValue(format, type, value)),
   },
 
   event,
@@ -1418,6 +1541,8 @@ export const en: Messages = {
     fault: 'fault',
     slow: 'stall',
     bot: 'bot',
+    repeat: 'repeated attempt',
+    old: 'expired copy',
     legend: 'Request legend',
     request: 'request',
     reply: 'reply',
@@ -1429,6 +1554,7 @@ export const en: Messages = {
     failed: REJECTED,
     failedCost: (cost, max) => `Rejected. The site held up, but the design costs ${cost} and the budget is ${max}.`,
     failedTime: 'Rejected. The red notes show where requests were left waiting.',
+    failedOld: 'Rejected. Too many answers came from an expired copy: the red note shows where.',
     started: 'The test has started.',
     watched: (piece, passed) => `With trouble on ${the(piece)}, the design ${passed ? 'held up' : 'did not hold up'}.`,
     untouched: 'Build the system and test it under load.',
@@ -1506,6 +1632,10 @@ export const en: Messages = {
     refused: 'Refused',
     lost: 'Lost while down',
     answered: 'Answered without going further',
+    resent: 'Sent again',
+    again: 'Were repeated attempts',
+    same: 'Asked for what another was fetching',
+    old: 'Served from an expired copy',
     longestLine: 'Longest waiting line',
     fixed: 'Already part of the design: can be moved and rewired, but not removed.',
     remove: 'Remove part',
@@ -1530,8 +1660,15 @@ export const en: Messages = {
         tolerated: "The sheet allows that. What it doesn't allow is how long the replies took.",
         failed: 'And some of the replies took longer than the sheet allows.',
       })[loss],
+    old: (loss) =>
+      ({
+        none: 'But more replies came from an expired copy than the sheet allows.',
+        tolerated: "The sheet allows that. What it doesn't allow is so many expired copies.",
+        failed: 'And more replies came from an expired copy than the sheet allows.',
+      })[loss],
     tolerated: 'That is within what the sheet allows: the design passed.',
     toleratedCase: 'That is within what the sheet allows: the design held up in this test.',
+    sameWay: 'The way out is the same as above.',
     cases: (fault) => (fault ? 'The fault hits one server at a time, and the worst case counts.' : 'The test takes down one server at a time, and the worst case counts.'),
     pick: 'Pick one to watch.',
     caseResult: (passed) => (passed ? 'held up' : 'did not hold up'),
@@ -1561,6 +1698,7 @@ export const en: Messages = {
     primary: 'primary',
     empty: 'empty',
     hits: (percent) => `${percent}% hits`,
+    held: (n) => `${n} waiting`,
     queued: (n) => `${n} queued`,
     customers: 'customers',
     outside: 'outside',
@@ -1658,8 +1796,9 @@ export const en: Messages = {
     },
     packets: {
       title: 'The packets',
-      columns: { kind: 'Request', size: 'Size', memory: 'Memory' },
+      columns: { kind: 'Request', size: 'Size', memory: 'Memory', scan: 'Database reads' },
       note: 'Size is what takes up a core. Memory is what the packet takes up while it is inside a machine.',
+      scan: 'To build the answer, the database reads more than the answer weighs. That reading is what takes up its cores.',
     },
     locked: 'This machine is already bought: it cannot be swapped.',
   },
@@ -1675,6 +1814,42 @@ export const en: Messages = {
     },
     note: 'Switching costs nothing. Every new load balancer starts on round robin.',
     sheet: 'The load balancer',
+  },
+
+  retry: {
+    pick: 'When the app gets no answer',
+    names: { now: 'Retry right away', never: "Don't retry", wait: 'Wait longer each time' },
+    short: { now: 'retries right away', never: "doesn't retry", wait: 'waits longer' },
+    does: {
+      now: 'No answer, or an error: it sends the request again that same instant.',
+      never: 'It shows the error on the screen, and the person gets no answer.',
+      wait: 'It pauses before sending again. Each pause is twice the one before.',
+    },
+    note: 'Switching costs nothing. The app starts out retrying right away.',
+    sheet: "The users' app",
+    facts: ({ retry }) =>
+      retry
+        ? [
+            `The app waits ${seconds(retry.answer * 1000)} for an answer`,
+            `It makes up to ${retry.tries} attempts in all`,
+            `The first pause, if any, is ${seconds(retry.pause * 1000)}`,
+            `The person gives up after ${seconds(retry.patience * 1000)}`,
+          ]
+        : [],
+  },
+
+  refill: {
+    pick: 'When the copy expires',
+    names: { all: 'Everyone fetches it', one: 'One fetches it, the others wait', stale: 'One fetches it, the others get the old one' },
+    short: { all: 'all fetch', one: 'one fetches', stale: 'uses old copy' },
+    does: {
+      all: 'Any request that finds no current copy goes to the database, even if another one already went.',
+      one: 'Only the first goes to the database. The others are held in the cache until the new copy arrives.',
+      stale: 'Only the first goes to the database. Meanwhile, the others get the expired copy.',
+    },
+    note: 'Switching costs nothing. Every new cache starts with everyone fetching.',
+    sheet: 'The cache',
+    facts: ({ expires }) => (expires ? [`Each copy is good for ${seconds(expires * 1000)}`] : []),
   },
 
   score: {

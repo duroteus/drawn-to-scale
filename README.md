@@ -6,7 +6,7 @@
 
 A system design game. Each level (a _sheet_) brings a client request, a set of parts and a load test. Build an architecture, run the test and watch requests travel through the drawing.
 
-[11 project sheets](#the-sheets) · [3 interviews](#interviews) · [5 advanced challenges](#advanced-mode)
+[11 project sheets](#the-sheets) · [3 interviews](#interviews) · [7 advanced challenges](#advanced-mode)
 
 ![On the Front-page news sheet, the only server filled up and started refusing requests](docs/ensaio-en.jpg)
 
@@ -82,12 +82,13 @@ In the first step, **Do the math** opens an optional, ungraded exercise. Use the
 
 ## Advanced mode
 
-Pass all eleven project sheets to unlock the first of five challenges. Each has a different client and unlocks the next one when you pass.
+Pass all eleven project sheets to unlock the first of seven challenges. Each has a different client and unlocks the next one when you pass.
 
 - **Machine catalogue.** Instead of the S, M and L sizes, servers, databases, replicas, caches and workers run on a machine picked from a catalogue: three families (general, compute and memory), from 1 to 8 cores. Each core handles one packet at a time, and every packet inside the machine takes up memory.
 - **Packets with weight.** Each sheet gives the size (MB) and the memory of each kind of request. The spec sheet, inside the game, lists the catalogue and how much one core of each part can handle.
 - **Bursts.** On some sheets the requests arrive in batches, and whoever has a free core answers right away.
 - **Load balancer algorithm.** The player chooses how the load balancer splits the requests: round robin, weighted round robin (by cores) or least connections.
+- **Repeated requests.** On two sheets the player also chooses who repeats a request: what the app does when it gets no answer (retry right away, don't retry or wait longer each time) and who fetches the new copy when the one in the cache expires.
 - **Score.** An approved design gets a score from 0 to 100. Response time (p95) and cost become points (0 at the sheet's limit, 50 at half of it), and each sheet says how much each one weighs (`src/game/points.ts`).
 
 | # | Sheet | Time · cost | What it teaches |
@@ -97,6 +98,8 @@ Pass all eleven project sheets to unlock the first of five challenges. Each has 
 | 3 | Enrollment day | 40 · 60 | Machines of different sizes: plain round robin against weighted |
 | 4 | Deadline day | 50 · 50 | Light and heavy requests mixed: round robin against least connections |
 | 5 | Friday deploy | 50 · 50 | A server that fails fast: the weak spot of least connections |
+| 6 | Results are out | 30 · 70 | Retrying is load too: a retry storm on a slow database |
+| 7 | Final score | 45 · 55 | The cached copy expires for everyone at once: who fetches the new one, and what the others get |
 
 **A medal by position.** Here the medal comes from comparing with what other people sent: gold for the top 10% of scores (first place always gets it), silver up to 35% and bronze for everyone else who passed (`src/game/rank.ts`). It can change when someone sends something better. The gallery of these sheets shows the standings with the scores and does not show the drawings. A reference solution from the game appears as a mark on the list, without taking a place. In the profile, opened from the Drawn by field of the title block, signed-in players see their score, position and current medal on each challenge.
 
@@ -238,6 +241,7 @@ Sheet texts quote the parts' numbers straight from `SPECS`, so they never drift 
 
 - For an interview, add the case to `CASE_IDS`, the steps to `STAGE_IDS` and `CASES`, and the estimates to `ESTIMATES` in `src/game/levels.ts`. Include the `levels` and `cases` texts in both languages, reference solutions and gold targets for each step.
 - For an advanced challenge, add its ID to `ADVANCED_IDS` and its sheet to `ADVANCED`, including `packets` and `weights`. Write the `levels` and `advanced` texts in both languages, the reference solution and tests. See `src/game/points.test.ts` and `src/game/balance.test.ts`.
+- Choices that are not about the machine live in `CHOICES` (`src/engine/pieces.ts`). The load balancer's is open on every advanced challenge. The others only show up on the sheet that has their rule: `retry` for the app's attempts and `expires` for how long a cached copy is good for.
 
 ## Creating a part
 

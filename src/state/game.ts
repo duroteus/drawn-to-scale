@@ -1,8 +1,8 @@
-import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, spliceInto, removeWire, resizePiece, restore, setBalance, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
-import { canResize, sizeOf } from '../engine/pieces.ts'
+import { CHOICES, canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
-import type { Balance, Design, MachineId, PieceKind, Requirement, SimResult, SimRun, Size, Verdict } from '../engine/types.ts'
+import type { ChoiceId, Choices, Design, MachineId, PieceKind, Requirement, SimResult, SimRun, Size, Verdict } from '../engine/types.ts'
 import { homeOf, presetOf, rearrange, type Layout } from '../game/layout.ts'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
@@ -88,7 +88,7 @@ export interface GameState {
 
 const KEY = 'prancheta:v1'
 const SPEEDS = [0.5, 1, 2, 4]
-const MEASURES: Requirement['type'][] = ['success', 'p95', 'jobs', 'budget']
+const MEASURES: Requirement['type'][] = ['success', 'fresh', 'p95', 'jobs', 'budget']
 
 /**
  * As revisões guardadas no navegador, conferidas campo a campo. Versões antigas do jogo
@@ -541,12 +541,12 @@ export function chooseMachine(id: string, machine: MachineId): void {
   if (next !== design) commit(next)
 }
 
-/** Modo avançado: troca o algoritmo de um balanceador. Dá pra desfazer. */
-export function chooseBalance(id: string, balance: Balance): void {
+/** Modo avançado: troca uma escolha da peça que não é de máquina, como o algoritmo de um balanceador. Dá pra desfazer. */
+export function choose<K extends ChoiceId>(id: string, what: K, value: Choices[K]): void {
   const s = game.get()
-  if (s.mode !== 'edit' || !levelOf(s).packets) return
+  if (s.mode !== 'edit' || !CHOICES[what].open(levelOf(s))) return
   const design = designOf(s)
-  const next = setBalance(design, id, balance)
+  const next = setChoice(design, id, what, value)
   if (next !== design) commit(next)
 }
 
