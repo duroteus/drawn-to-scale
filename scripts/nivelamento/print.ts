@@ -1,0 +1,488 @@
+import { tooSlow } from '../../src/engine/evaluate.ts'
+import type { Design, PieceKind, Requirement, ScenarioEvent, SimResult, Size, Stream } from '../../src/engine/types.ts'
+import type { GameLevel } from '../../src/game/levels.ts'
+import type { Medal } from '../../src/game/medals.ts'
+import { placeOf, requestsOf } from './game.ts'
+import type { Game, Texts } from './game.ts'
+import { CAP } from './players.ts'
+import type { Difficulty } from './players.ts'
+import type { Basics, Measures, Tally } from './probes.ts'
+import { SHOWN, Sheet } from './sheet.ts'
+import type { Build, Result, Tried } from './sheet.ts'
+
+/**
+ * O que o programa escreve. Só conta o que mediu: nenhuma linha daqui diz se um número é bom
+ * ou ruim, porque quem decide isso é quem lê.
+ */
+
+const percent = (part: number, whole = 1): string => {
+  if (!whole) return '0%'
+  const value = (100 * part) / whole
+  return `${value > 0 && value < 1 ? '<1' : value > 99 && value < 100 ? '>99' : Math.round(value)}%`
+}
+const ratio = ({ count, of }: Pick<Tally, 'count' | 'of'>): string => `${count} de ${of}${of ? ` (${percent(count, of)})` : ''}`
+const pad = (text: string, width: number): string => text.padEnd(width)
+const indent = (lines: string[], by = '  '): string[] => lines.map((line) => (line ? by + line : line))
+const LETTER: Record<Size, string> = { 1: 'P', 2: 'M', 4: 'G' }
+const MEDAL: Record<Medal, string> = { gold: 'ouro', silver: 'prata', bronze: 'bronze' }
+
+export function heading(game: Game, level: GameLevel, extra = ''): string {
+  return `═══ ${level.id} · "${game.pt.levels[level.id].title}" · ${placeOf(game, level)}${extra} ═══`
+}
+
+// ───────────── um resultado numa linha ─────────────
+
+function measured(game: Game, req: Requirement, value: number): string {
+  const { format } = game.pt
+  const of = req.type === 'success' || req.type === 'p95' ? (req.kinds?.length ? ` de ${req.kinds.join('+')}` : '') : ''
+  if (Number.isNaN(value)) return `${req.type}${of} sem medida`
+  switch (req.type) {
+    case 'success':
+      return `${format.rate(value)}${of} atendidos`
+    case 'jobs':
+      return `${format.rate(value)} das tarefas prontas`
+    case 'p95':
+      return `${format.seconds(Math.round(value / 10) * 10)}${of}`
+    case 'budget':
+      return format.money(value)
+  }
+}
+
+function numbers(sheet: Sheet, result: Result): string {
+  const { game } = sheet
+  const out = [game.pt.format.money(result.cost)]
+  for (const { req, value } of result.checks) if (req.type !== 'budget') out.push(measured(game, req, value))
+  if (result.points !== null) out.push(`nota ${game.pt.format.number(result.points)}`)
+  if (result.medal) out.push(MEDAL[result.medal])
+  return out.join(' · ')
+}
+
+/** "lb(least) server(C4) db(C2)  →  R$ 970 · 97,2% atendidos · 1,83 s · nota 33,2" */
+const row = (sheet: Sheet, { build, result }: Tried): string => `${sheet.say(build)}  →  ${numbers(sheet, result)}`
+
+/** O que se compara entre duas aprovadas: a nota no modo avançado; no básico, a medalha e o custo. */
+function worth(sheet: Sheet, tried: Tried | null): string {
+  if (!tried) return 'nada passa'
+  const { format } = sheet.game.pt
+  const { points, medal, cost } = tried.result
+  if (points !== null) return `nota ${format.number(points)}`
+  return `${medal ? `${MEDAL[medal]}, ` : ''}${format.money(cost)}`
+}
+
+// ───────────── medir ─────────────
+
+function player(name: string, d: Difficulty, blind: boolean): string {
+  const pace = d.median === null ? `mais da metade não aprova em ${CAP} ensaios` : `a partida do meio aprova no ensaio ${d.median}`
+  return `${pad(name, 20)}${percent(d.rate)} das partidas aprovam; ${pace}${blind ? `; sem pista em ${percent(d.clueless)} dos ensaios` : ''}`
+}
+
+export function basicsLines(sheet: Sheet, m: Basics): string[] {
+  const yes = (passed: boolean) => (passed ? 'passa' : 'reprova')
+  return [
+    'DIFICULDADE',
+    ...indent([
+      player('quem lê o laudo', m.laudo, true),
+      player('quem chuta', m.chute, false),
+      `${pad('ao abrir', 20)}a folha como vem ${yes(m.opens.untouched)}; a primeira montagem ${yes(m.opens.first)}: ${sheet.say(m.opens.firstBuild)}`,
+      `${pad('no orçamento', 20)}${m.space.passed} de ${m.space.checked} montagens ${m.space.complete ? 'possíveis' : 'sorteadas'} passam (${percent(m.space.passed, m.space.checked)})`,
+      ...(m.shortest
+        ? [`${pad('menos decisões', 20)}${m.shortest.decisions.length}: ${m.shortest.decisions.join(', ')}`, `${pad('', 20)}${row(sheet, m.shortest.tried)}`]
+        : [`${pad('menos decisões', 20)}nenhuma montagem aprovada`]),
+    ]),
+  ]
+}
+
+function example(sheet: Sheet, { example: build }: Tally): string[] {
+  return build ? [`  ex.: ${sheet.say(build)}`] : []
+}
+
+/** Quem é atingido, pela regra da prancha. */
+function targetOf(game: Game, level: GameLevel, { target }: ScenarioEvent): string {
+  if ('id' in target) {
+    const piece = level.preset.nodes.find((n) => n.id === target.id)
+    return piece ? game.pt.pieceName(piece) : target.id
+  }
+  const name = game.pt.pieces[target.kind].name.toLowerCase()
+  switch (target.pick) {
+    case 'each':
+      return `cada ${name}, um por ensaio, e vale o pior caso`
+    case 'busiest':
+      return `o ${name} que mais recebeu pedidos até ali (no empate, o primeiro)`
+    case 'first':
+      return `o primeiro ${name}`
+  }
+}
+
+const HAPPENS: Record<ScenarioEvent['type'], string> = { crash: 'cai', fault: 'passa a responder tudo com erro, na hora', slow: 'fica lento' }
+
+function accident(game: Game, level: GameLevel, event: ScenarioEvent): string {
+  const back = event.recoverAfter === undefined ? 'e não volta' : `e volta ao normal ${game.pt.format.number(event.recoverAfter)} s depois`
+  return `aos ${game.pt.format.number(event.at)} s, ${targetOf(game, level, event)}: ${HAPPENS[event.type]} ${back}`
+}
+
+function victims(sheet: Sheet, m: Measures): string[] {
+  const { game, level } = sheet
+  const v = m.victims
+  if (!v) return ['QUEM CAI', '  nada cai nem falha nesta prancha']
+  const out = level.events.map((e) => accident(game, level, e))
+  if (m.calm) out.push(`das reprovadas que cabem no orçamento, ${ratio(m.calm)} passariam sem o acidente`)
+  if (v.rule === 'busiest' || v.rule === 'first') {
+    out.push(
+      `das aprovadas achadas, ${ratio({ count: v.lucky, of: v.checked })} só passam porque foi essa a peça atingida: com outra do mesmo tipo, reprovam`,
+      `das partidas aprovadas de quem lê o laudo, ${ratio({ count: v.endings.lucky, of: v.endings.checked })} terminam numa dessas`,
+    )
+    if (v.bestLucky) out.push(`a melhor que depende de quem cai:    ${row(sheet, v.bestLucky)}`)
+    if (v.bestFirm) out.push(`a melhor que aguenta qualquer uma:  ${row(sheet, v.bestFirm)}`)
+  }
+  return ['QUEM CAI', ...indent(out)]
+}
+
+function report(sheet: Sheet, m: Measures): string[] {
+  const { game, level } = sheet
+  const r = m.report
+  if (!r.sample) return ['LAUDO', '  quem lê o laudo aprovou sem reprovar nenhuma vez: não há laudo pra conferir']
+  const name = (kind: PieceKind) => game.pt.pieces[kind].name.toLowerCase()
+  const out: string[] = []
+  for (const { kind, accused, innocent, culprits, example: ex } of r.accusations) {
+    out.push(`${name(kind)}: acusado de faltar força ${accused} vezes; em ${ratio({ count: innocent, of: accused })}, 16 vezes mais forte, a perda ou a demora não diminui`)
+    if (!innocent || !ex) continue
+    const list = Object.entries(culprits).sort((a, b) => b[1] - a[1])
+    out.push(`  nessas, diminui quando a mais forte é: ${list.map(([k, n]) => `${k === 'nenhuma' ? 'nenhuma peça' : name(k as PieceKind)} ${n}`).join(', ')}`)
+    out.push(`  ex.: ${sheet.say(ex.build)}  →  "${game.pt.cause(ex.cause, sheet.toDesign(ex.build), requestsOf(game.pt, level))}"`)
+  }
+  out.push(`nenhum conselho mostrado melhora o resultado em ${ratio(r.deadEnds)}`, ...example(sheet, r.deadEnds))
+  if (r.noRoom.of) out.push(`diz que um vizinho tinha núcleo livre, e nenhum outro algoritmo diminui a perda ou a demora em ${ratio(r.noRoom)}`, ...example(sheet, r.noRoom))
+  if (level.requirements.some((req) => req.type === 'p95')) {
+    out.push(`reprovou no tempo de resposta e o laudo não fala de espera nem de peça cheia em ${ratio(r.silent)}`, ...example(sheet, r.silent))
+    out.push(`  das que só reprovaram no tempo, em ${ratio(r.silentAlone)}`, ...example(sheet, r.silentAlone))
+  }
+  return [`LAUDO (reprovadas que quem lê o laudo achou no caminho: ${r.sample})`, ...indent(out)]
+}
+
+export function measureLines(sheet: Sheet, m: Measures): string[] {
+  const { game, level } = sheet
+  const req = requestsOf(game.pt, level)
+  const top = m.best[0] ?? null
+  const near = sheet.advanced ? `a até 1 ponto da melhor: ${m.tiedAtTop}` : `ouro: ${m.medals.gold}, prata: ${m.medals.silver}, bronze: ${m.medals.bronze}`
+  const widest = Math.max(...m.needed.map((n) => n.label.length)) + 2
+  const share = <T extends string>(list: [T, number][], name: (item: T) => string) => list.map(([item, value]) => `${name(item)} ${percent(value)}`).join(', ')
+  return [
+    `Pede: ${level.requirements.map((r) => game.pt.requirement.label(r, req)).join(' · ')}`,
+    '',
+    ...basicsLines(sheet, m),
+    '',
+    `MELHORES (aprovadas achadas: ${m.found}; ${near})`,
+    ...indent([...m.best.map((t) => row(sheet, t)), `referência do jogo: ${row(sheet, m.reference)}`]),
+    '',
+    `O QUE FAZ FALTA (a melhor de todas: ${worth(sheet, top)}; a melhor abrindo mão de cada coisa:)`,
+    ...indent(m.needed.map(({ label, best }) => (best ? `${pad(label, widest)}${pad(worth(sheet, best), 18)}${sheet.say(best.build)}` : `${pad(label, widest)}nada passa`))),
+    ...(m.laudo.endings.length
+      ? indent([
+          `as aprovadas de quem lê o laudo usam: ${share(m.used.kinds, (kind) => kind)}`,
+          ...(m.used.balances.length ? [`  algoritmo: ${share(m.used.balances, (balance) => balance)}`] : []),
+        ])
+      : []),
+    '',
+    `O QUE REPROVA (reprovadas que cabem no orçamento: ${m.failing})`,
+    ...indent(m.requirements.map((r) => `${pad(game.pt.requirement.label(r.req, req), 48)}${percent(r.fails, m.failing)} não cumprem; ${percent(r.alone, m.failing)} reprovam só nisso`)),
+    '',
+    ...victims(sheet, m),
+    '',
+    `SORTE (o mesmo movimento por segundo, com os pedidos chegando em outros instantes: ${m.luck.draws} sorteios)`,
+    ...indent([
+      `a referência do jogo passa em ${m.luck.reference}; as 5 melhores, em ${m.luck.top.map((t) => t.passes).join(', ') || '—'}`,
+      `das aprovadas, ${ratio({ count: m.luck.passed.flipped, of: m.luck.passed.checked })} reprovariam na maioria dos sorteios`,
+      `das reprovadas por um triz num requisito só, ${ratio({ count: m.luck.failed.flipped, of: m.luck.failed.checked })} passariam na maioria`,
+      `das aprovadas com máquinas diferentes, ${ratio({ count: m.luck.order.flipped, of: m.luck.order.checked })} reprovam com as mesmas peças postas em outra ordem`,
+    ]),
+    '',
+    ...report(sheet, m),
+    ...(m.previous
+      ? [
+          '',
+          `ETAPA ANTERIOR (${m.previous.id})`,
+          `  das aprovadas de lá, ${ratio({ count: m.previous.passed, of: m.previous.checked })} passam aqui sem mudar nada; a referência de lá ${m.previous.reference ? 'passa' : 'reprova'}`,
+        ]
+      : []),
+  ]
+}
+
+// ───────────── curva ─────────────
+
+/** Uma linha da tabela da trilha. */
+export interface CurveRow {
+  id: string
+  place: string
+  basics: Pick<Basics, 'chute' | 'laudo' | 'space'>
+  decisions: number | null
+}
+
+export function curveLines(rows: CurveRow[]): string[] {
+  const head = [pad('prancha', 19), pad('lugar', 40), pad('ensaios', 9), pad('aprova', 8), pad('sem pista', 11), pad('chute', 7), pad('passam', 8), 'decisões'].join('')
+  return [
+    head,
+    ...rows.map(({ id, place, basics: { laudo, chute, space }, decisions }) =>
+      [
+        pad(id, 19),
+        pad(place, 40),
+        pad(laudo.median === null ? `>${CAP}` : String(laudo.median), 9),
+        pad(percent(laudo.rate), 8),
+        pad(percent(laudo.clueless), 11),
+        pad(percent(chute.rate), 7),
+        pad(percent(space.passed, space.checked), 8),
+        decisions === null ? '—' : String(decisions),
+      ].join(''),
+    ),
+    '',
+    'ensaios, aprova, sem pista: de quem lê o laudo (quantos ensaios até aprovar na partida do meio, quantas partidas aprovam, em quantos ensaios faltou pista)',
+    'chute: quantas partidas aprovam mudando peças ao acaso · passam: das montagens dentro do orçamento (todas no modo básico, 400 sorteadas no avançado)',
+    'decisões: quantas a aprovada mais curta pede · etapa de entrevista começa da referência da etapa anterior',
+  ]
+}
+
+// ───────────── ensaiar ─────────────
+
+export interface Rehearsal {
+  build: Build
+  design: Design
+  run: SimResult
+  /** Em quantos dos sorteios de tráfego passa, quando pedido. */
+  luck: { passes: number; draws: number } | null
+}
+
+export function rehearsalLines(sheet: Sheet, texts: Texts, { build, design, run, luck }: Rehearsal): string[] {
+  const { game, level } = sheet
+  const requests = requestsOf(texts, level)
+  const scope = game.scopeOf(level, design)
+  const { verdict } = run
+  const result = sheet.read(run)
+  const lost = verdict.total - verdict.ok
+  const out = [`${sheet.say(build)}  →  ${numbers(sheet, result)}`, '', verdict.passed ? 'APROVADO' : 'REPROVADO']
+  for (const { req, value, pass } of verdict.checks) out.push(`  ${pass ? '✓' : '✗'} ${pad(texts.requirement.label(req, requests), 48)}${texts.requirement.value(req.type, value)}`)
+  if (luck) out.push(`  com outros sorteios de tráfego: passa em ${luck.passes} de ${luck.draws}`)
+
+  if (run.cases) {
+    out.push('', 'UM ENSAIO PRA CADA PEÇA QUE PODE SER ATINGIDA (o que vem abaixo é o pior)')
+    run.cases.all.forEach((c, i) => {
+      const values = c.verdict.checks.filter(({ req }) => req.type !== 'budget').map(({ req, value }) => texts.requirement.value(req.type, value))
+      out.push(`  ${c.verdict.passed ? '✓' : '✗'} ${pad(texts.pieceName(design.nodes[c.node]), 16)}${values.join(' · ')}${i === run.cases!.worst ? '  ← pior' : ''}`)
+    })
+  }
+
+  out.push('', 'O LAUDO, COMO O JOGADOR LÊ (as linhas de dentro abrem ao passar o cursor)')
+  const loss = tooSlow(verdict)
+  const slow = loss && texts.report.slow ? ` ${texts.report.slow(loss)}` : ''
+  if (!verdict.causes.length || loss === 'none') {
+    out.push(`  ${texts.report.allServed(verdict.total)}${slow}`)
+    const over = game.overBudgetOnly(verdict)
+    if (over) out.push(`  ${texts.report.overBudget(texts.format.money(over.cost), texts.format.money(over.max))}`)
+  } else {
+    const tolerated = verdict.passed ? ` ${(run.cases && texts.report.toleratedCase) || texts.report.tolerated}` : ''
+    out.push(`  ${lost > 0 ? texts.report.lost(lost, verdict.total) : texts.report.unfinished}${tolerated}${slow}`)
+  }
+  verdict.causes.slice(0, SHOWN).forEach((cause, i) => {
+    // A segunda e a terceira linha são a dica que abre ao passar o cursor na primeira.
+    const { fix, note } = texts.advise(cause, design, scope)
+    out.push(`  ${i + 1}. ${texts.cause(cause, design, requests)}`, `     ${texts.explain(cause, design, scope)}`)
+    if (fix || note) out.push(`     ${[fix, note].filter(Boolean).join(' ')}`)
+  })
+  if (verdict.causes.length > SHOWN) out.push(`  (mais ${verdict.causes.length - SHOWN} causas que a tela não mostra)`)
+  const idle = design.nodes.filter((n, i) => n.kind !== 'client' && run.stats[i].received === 0)
+  if (idle.length) out.push(`  ${texts.idle(idle)}`)
+  const gold = game.goldOf(level.id)
+  if (result.medal && gold) {
+    const goal = texts.medals.goal(gold.success === undefined ? null : texts.format.rate(gold.success), texts.format.money(gold.cost))
+    out.push(`  ${texts.medals.name[result.medal]}. ${texts.medals.note(result.medal, goal)}`)
+  }
+
+  out.push('', 'O DIÁRIO DO ENSAIO')
+  const words = { phases: texts.levels[level.id].phases, requests }
+  for (const event of run.events) out.push(`  ${pad(texts.format.clockTime(event.t), 9)}${texts.event(event, design, words)}`)
+
+  out.push('', 'AS PEÇAS')
+  design.nodes.forEach((node, i) => {
+    if (node.kind === 'client') return
+    const s = run.stats[i]
+    const parts = [`recebeu ${s.received}`, `respondeu ${s.done}`]
+    if (s.rejected) parts.push(`recusou ${s.rejected}`)
+    if (s.lost) parts.push(`perdeu ${s.lost} na queda`)
+    if (s.hits + s.misses) parts.push(`acertou ${percent(s.hits, s.hits + s.misses)}`)
+    if (s.peakQueue) parts.push(`fila de até ${s.peakQueue}`)
+    if (sheet.advanced && sheet.hasPower(node.kind)) parts.push(`memória até ${texts.format.number(s.peakMem / 1000)} de ${game.machineOf(node).gb} GB`)
+    const power = sheet.hasPower(node.kind) ? ` ${sheet.advanced ? game.machineOf(node).id : LETTER[game.sizeOf(node)]}` : ''
+    out.push(`  ${pad(node.id, 12)}${pad(texts.pieceName(node) + power, 20)}${parts.join(', ')}`)
+  })
+  return out
+}
+
+// ───────────── ver ─────────────
+
+/** "0 s: 3/s · 9 s: 12/s": entre um ponto e outro, sobe ou desce por igual. */
+function streamLine(game: Game, texts: Texts, level: GameLevel, s: Stream): string {
+  const { number } = game.pt.format
+  const words = requestsOf(texts, level)[s.kind]
+  const extra = [
+    s.burst ? `chegam de ${s.burst} em ${s.burst}` : '',
+    s.keys ? `${s.keys.count} itens diferentes, ${s.keys.skew ? `com poucos levando a maior parte (Zipf ${number(s.keys.skew)})` : 'todos com a mesma chance'}` : '',
+    s.bot ? 'de um robô: fora dos requisitos' : '',
+  ].filter(Boolean)
+  return `${pad(`${s.kind} (${words.many})`, 26)}${s.rate.map(([t, r]) => `${number(t)} s: ${number(r)}/s`).join(' · ')}${extra.length ? `; ${extra.join('; ')}` : ''}`
+}
+
+function priceOf(sheet: Sheet, kind: PieceKind): string {
+  const { game } = sheet
+  const { money } = game.pt.format
+  if (!sheet.hasPower(kind)) return money(game.SPECS[kind].cost)
+  if (!sheet.advanced) return game.SIZES.map((size) => `${LETTER[size]} ${money(game.costAt(kind, size))}`).join(' · ')
+  const costs = game.MACHINE_IDS.map((id) => game.machineCost(kind, id))
+  return `de ${money(Math.min(...costs))} a ${money(Math.max(...costs))}, conforme a máquina`
+}
+
+function reading(sheet: Sheet, texts: Texts, words: Record<'title' | 'ask' | 'story' | 'scenario' | 'phases' | 'needs' | 'score' | 'hints' | 'lesson' | 'vertical' | 'sums', string>): string[] {
+  const { level, game } = sheet
+  const text = texts.levels[level.id]
+  const requests = requestsOf(texts, level)
+  const out = [`${words.title}: ${text.title}`, `${words.ask}: ${text.ask}`, `${words.story}:`, ...indent(text.story)]
+  if (level.kind === 'case' && level.number === 1) {
+    const { given, estimates } = texts.cases[level.case]
+    out.push(`${words.sums}: ${given.map((pair) => pair.join(' ')).join('; ')}`)
+    for (const { id, answer } of game.ESTIMATES[level.case]) {
+      const e = estimates[id]
+      out.push(`  - ${e.question} [${e.unit}] = ${texts.format.number(answer)}`, `    ${e.how}`, `    ${e.explain}`)
+    }
+  }
+  out.push(`${words.scenario}: ${text.scenario}`, `${words.phases}: ${level.phases.map((p, i) => `${p.from}–${p.to} s "${text.phases[i]}"`).join(' · ')}`)
+  out.push(`${words.needs}: ${level.requirements.map((r) => texts.requirement.label(r, requests)).join(' · ')}`)
+  if (level.kind === 'advanced') {
+    const limits = game.limitsOf(level)
+    if (limits) out.push(`${words.score}: ${texts.score.brief(level.weights.time, level.weights.cost, texts.format.seconds(limits.time), texts.format.money(limits.cost))}`)
+  }
+  out.push(`${words.hints}:`, ...text.hints.map((hint, i) => `  ${i + 1}. ${hint}`))
+  out.push(`${words.lesson}: ${text.lesson.title}`, `  ${text.lesson.body}`)
+  if (text.lesson.vertical) out.push(`  ${words.vertical}: ${text.lesson.vertical}`)
+  return out
+}
+
+/** Os números de um texto, escritos do mesmo jeito nos dois idiomas: "R$ 1.500" e "$1,500" viram 1500. */
+export function numbersIn(text: string, locale: 'pt' | 'en'): string[] {
+  const [thousand, decimal] = locale === 'pt' ? ['.', ','] : [',', '.']
+  return (text.match(/\d+(?:[.,]\d+)*/g) ?? [])
+    .map((raw) => {
+      const grouped = new RegExp(`^\\d{1,3}(\\${thousand}\\d{3})+(\\${decimal}\\d+)?$`).test(raw)
+      return String(Number((grouped ? raw.replaceAll(thousand, '') : raw).replace(decimal, '.')))
+    })
+    .sort()
+}
+
+/** Os trechos em que um idioma cita um número que o outro não cita. */
+function mismatched(game: Game, level: GameLevel): string[] {
+  const [pt, en] = [game.pt.levels[level.id], game.en.levels[level.id]]
+  const parts: [string, string, string][] = [
+    ['pedido', pt.ask, en.ask],
+    ['história', pt.story.join(' '), en.story.join(' ')],
+    ['ensaio', pt.scenario, en.scenario],
+    ['fases', pt.phases.join(' '), en.phases.join(' ')],
+    ...pt.hints.map((hint, i): [string, string, string] => [`dica ${i + 1}`, hint, en.hints[i] ?? '']),
+    ['lição', `${pt.lesson.body} ${pt.lesson.vertical ?? ''}`, `${en.lesson.body} ${en.lesson.vertical ?? ''}`],
+  ]
+  return parts.flatMap(([name, a, b]) => {
+    const [x, y] = [numbersIn(a, 'pt').join(' '), numbersIn(b, 'en').join(' ')]
+    return x === y ? [] : [`${name}: português [${x || 'nenhum'}] · inglês [${y || 'nenhum'}]`]
+  })
+}
+
+/** Tudo o que o jogador lê numa prancha, nos dois idiomas, e o que os dados dela dizem. */
+export function sheetLines(sheet: Sheet): string[] {
+  const { game, level } = sheet
+  const run = game.runTest(game.solve(level), level)
+  const sent = new Map<string, number>()
+  for (const r of run.reqs) sent.set(r.bot ? 'robô' : r.kind, (sent.get(r.bot ? 'robô' : r.kind) ?? 0) + 1)
+  const mb = game.pt.format.number
+  const pieces = Object.entries(level.inventory).map(([kind, n]) => `${pad(`${n} ${kind}`, 14)}${priceOf(sheet, kind as PieceKind)}`)
+  const odd = mismatched(game, level)
+  return [
+    'O QUE O JOGADOR LÊ (português)',
+    ...indent(
+      reading(sheet, game.pt, {
+        title: 'Título',
+        ask: 'Pedido',
+        story: 'História',
+        sums: 'Contas da entrevista (opcionais)',
+        scenario: 'O ensaio',
+        phases: 'Fases',
+        needs: 'O projeto precisa de',
+        score: 'Nota',
+        hints: 'Dicas (só quando ele pede)',
+        lesson: 'Lição (só depois de aprovar)',
+        vertical: 'Se aprovou sem balanceador',
+      }),
+    ),
+    '',
+    'WHAT THE PLAYER READS (English)',
+    ...indent(
+      reading(sheet, game.en, {
+        title: 'Title',
+        ask: 'Ask',
+        story: 'Story',
+        sums: 'Interview estimates (optional)',
+        scenario: 'The test',
+        phases: 'Phases',
+        needs: 'The design needs',
+        score: 'Score',
+        hints: 'Hints (only when asked for)',
+        lesson: 'Lesson (only after passing)',
+        vertical: 'If it passed without a load balancer',
+      }),
+    ),
+    '',
+    'O QUE OS DADOS DIZEM',
+    ...indent([
+      `Movimento durante ${level.duration} s, e mais ${level.drain} s pra terminar o que ficou:`,
+      ...indent(Object.values(level.traffic).flat().map((s) => streamLine(game, game.pt, level, s))),
+      `No total: ${[...sent].map(([kind, n]) => `${n} ${kind}`).join(', ')}`,
+      ...(level.packets ? [`Cada pedido: ${Object.entries(level.packets).map(([kind, p]) => `${kind} ${mb(p.mb)} MB, ocupando ${mb(p.mem)} MB de memória`).join(' · ')}`] : []),
+      `Acidente: ${level.events.length ? level.events.map((e) => accident(game, level, e)).join('; ') : 'nenhum'}`,
+      `Já vem na folha: ${sheet.say(sheet.start) || 'só os usuários'}${sheet.start.some((p) => p.locked) ? ` (não trocam de máquina: ${sheet.say(sheet.start.filter((p) => p.locked))})` : ''}`,
+      `Dá pra acrescentar${sheet.advanced || level.resize ? '' : ' (sem escolher tamanho)'}:`,
+      ...indent(pieces.length ? pieces : ['nada']),
+    ]),
+    '',
+    'NÚMEROS QUE SÓ UM DOS IDIOMAS CITA',
+    ...indent(odd.length ? odd : ['nenhum']),
+  ]
+}
+
+// ───────────── regras ─────────────
+
+/** O que vale em todas as pranchas: as peças, os preços, os algoritmos e os tempos do mundo. */
+export function rulesLines(game: Game): string[] {
+  const { pt, SPECS, MACHINES, SPEED } = game
+  const { money, seconds, number } = pt.format
+  const kinds = (Object.keys(SPECS) as PieceKind[]).filter((kind) => kind !== 'client')
+  const T = game.TIMING
+  return [
+    'PEÇAS (o nome da esquerda é o que se escreve nas montagens)',
+    ...indent(kinds.flatMap((kind) => [`${pad(kind, 10)}${pt.pieces[kind].name}, ${money(SPECS[kind].cost)}. ${pt.pieces[kind].does}`, ...indent(pt.pieces[kind].facts(SPECS[kind]), '            ')])),
+    '',
+    'QUEM CHAMA QUEM',
+    ...indent((Object.keys(game.CAN_CALL) as PieceKind[]).filter((k) => game.CAN_CALL[k].length).map((k) => `${pad(k, 10)}→ ${game.CAN_CALL[k].join(', ')}`)),
+    '  Os usuários só conhecem um endereço: sai um fio só deles.',
+    '',
+    'MODO BÁSICO: TAMANHOS (vagas ao mesmo tempo e preço)',
+    ...indent(game.SIZABLE.map((kind) => `${pad(kind, 10)}${game.SIZES.map((size) => `${LETTER[size]}: ${SPECS[kind].slots * size} vagas, ${money(game.costAt(kind, size))}`).join(' · ')}`)),
+    '  Medalha: ouro é o custo mínimo conhecido atendendo a meta da folha; prata, até 20% acima dele; bronze, passou.',
+    '',
+    'MODO AVANÇADO: MÁQUINAS (núcleos, memória e preço por mês)',
+    `  ${Object.values(MACHINES).map((m) => `${m.id} ${m.vcpu}n ${m.gb}GB ${money(m.cost)}`).join(' · ')}`,
+    `  ${pt.machines.sheet.managed}`,
+    `  Um núcleo dá conta de: ${(Object.keys(SPEED) as (keyof typeof SPEED)[]).map((key) => `${pt.machines.sheet.speed[key].toLowerCase()}, ${number(SPEED[key])} MB/s`).join(' · ')}`,
+    ...indent(pt.machines.sheet.rules),
+    '  Algoritmos do balanceador:',
+    ...indent(game.BALANCES.map((b) => `${pad(b, 10)}${pt.balance.names[b]}. ${pt.balance.does[b]}`), '    '),
+    `    ${pt.balance.note}`,
+    '  Nota: tempo e custo valem de 0 (no limite da prancha) a 100 (em zero), com o peso que a prancha der a cada um.',
+    '',
+    'TEMPOS',
+    `  O usuário desiste depois de ${seconds(T.patience)}. Os vizinhos levam ${seconds(T.detect)} pra perceber que uma peça caiu. A réplica assume o banco ${seconds(T.failover)} depois da queda.`,
+  ]
+}

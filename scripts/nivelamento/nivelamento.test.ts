@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest'
+import type { Cause, SimResult } from '../../src/engine/types.ts'
+import type { GameLevel } from '../../src/game/levels.ts'
+import { differences } from './changes.ts'
+import { loadGame, sheetById } from './game.ts'
+import type { Game } from './game.ts'
+import { difficulty, understands } from './players.ts'
+import { numbersIn } from './print.ts'
+import { basics, drawBuilds, reportCheck, whoFalls } from './probes.ts'
+import { Sheet } from './sheet.ts'
+
+/**
+ * Quem mede também precisa de prova. Aqui os defeitos são plantados de propósito, em cópias
+ * das pranchas, e o programa tem que achar cada um. Nada disto fala das pranchas de verdade.
+ */
+
+const game = await loadGame()
+
+/** Uma prancha igual a outra, com alguma coisa trocada. */
+const planted = (id: string, change: (level: GameLevel) => Partial<GameLevel>): GameLevel => {
+  const level = sheetById(game, id)
+  return { ...level, ...change(level) } as GameLevel
+}
+
+/** O mesmo jogo, com o ensaio dizendo outra coisa. */
+const lying = (twist: (run: SimResult) => SimResult): Game => ({ ...game, runTest: (design, level) => twist(game.runTest(design, level)) })
+
+describe('a montagem escrita', () => {
+  it('volta a ser a mesma depois de lida, em toda prancha', () => {
+    for (const level of game.SHEETS) {
+      const sheet = new Sheet(game, level)
+      for (const build of [sheet.fromDesign(game.solve(level)), ...drawBuilds(sheet, 20)]) expect(sheet.say(sheet.parse(sheet.say(build))), level.id).toBe(sheet.say(build))
+    }
+  })
+
+  it('dá o mesmo resultado que o desenho de verdade', () => {
+    for (const level of game.SHEETS) {
+      const sheet = new Sheet(game, level)
+      const design = game.solve(level)
+      const real = game.runTest(design, level).verdict
+      const mine = sheet.run(sheet.fromDesign(design))
+      expect([mine.passed, mine.cost, mine.total], level.id).toEqual([real.passed, real.cost, real.total])
+    }
+  })
+
+  it('recusa o que a prancha não tem', () => {
+    const sheet = new Sheet(game, sheetById(game, 'embarque'))
+    expect(() => sheet.parse('lb server(C4) banco')).toThrow('Peça desconhecida')
+    expect(() => sheet.parse('server(C4+C4+C4+C4+C4) db')).toThrow('só deixa acrescentar')
+    expect(() => sheet.parse('server(P) db')).toThrow('não tem "P"')
+    expect(() => sheet.parse('server(C4) db worker')).toThrow('não tem worker')
+  })
+})
+
+describe('quem lê o laudo', () => {
+  it('entende todo conselho que tem alguma coisa pra fazer', () => {
+    // Nestes, o próprio texto diz que não há o que mudar, ou o que falta é um fio (que aqui nunca falta).
+    const nothing: Cause['reason'][] = ['limited', 'breaker-open', 'breaker-timeout', 'no-partner', 'no-handler', 'cdn-no-origin']
+    const missed = new Set<string>()
+    for (const level of game.SHEETS) {
+      const sheet = new Sheet(game, level)
+      difficulty(sheet, 'laudo', 5)
+      for (const { build, result } of [...sheet.seen.values()]) {
+        const design = sheet.toDesign(build)
+        for (const cause of result.causes) {
+          const { fix } = game.pt.advise(cause, design, game.scopeOf(level, design))
+          // "Não dá pra zerar", sem nada depois que diminua a perda.
+          if (nothing.includes(cause.reason) || understands(fix) || /já diminui a perda|a troca leva esse tempo|não tem desvio/.test(fix)) continue
+          missed.add(`${cause.reason}: ${fix}`)
+        }
+      }
+    }
+    expect([...missed]).toEqual([])
+  })
+})
+
+describe('defeitos plantados', () => {
+  it('acha a prancha que não pede nada', () => {
+    const easy = planted('embarque', () => ({ requirements: [{ type: 'success', min: 0.01 }, { type: 'budget', max: 2000 }] }))
+    const { chute, opens } = basics(new Sheet(game, easy), { games: 10, climb: 0 })
+    expect(opens.first).toBe(true)
+    expect(chute).toMatchObject({ median: 1, rate: 1 })
+  })
+
+  it('acha a montagem feita pra uma queda que dá pra prever, e não acusa quando qualquer uma cai', () => {
+    const target = (pick: 'busiest' | 'each') => planted('ultimo-dia', (l) => ({ events: l.events.map((e) => ({ ...e, target: { kind: 'server', pick } })) }))
+    const check = (level: GameLevel) => {
+      const sheet = new Sheet(game, level)
+      return whoFalls(sheet, difficulty(sheet, 'laudo', 15).endings, 50)!
+    }
+    const known = check(target('busiest'))
+    expect(known.endings.lucky).toBeGreaterThan(known.endings.checked / 2)
+    expect(known.bestLucky).not.toBeNull()
+    expect(check(target('each'))).toMatchObject({ rule: 'each', lucky: 0, bestLucky: null })
+  })
+
+  it('acha o laudo que culpa a peça errada', () => {
+    const level = sheetById(game, 'saiu-no-jornal')
+    const againstDb = (from: Game) => {
+      const sheet = new Sheet(from, level)
+      return reportCheck(sheet, difficulty(sheet, 'laudo', 10).failures, 60).accusations.find((a) => a.kind === 'db')!
+    }
+    const honest = againstDb(game)
+    expect(honest.innocent / honest.accused).toBeLessThan(0.1)
+    // Toda culpa de um servidor cheio vai pro banco, que é o último do desenho.
+    const swap = (causes: Cause[], db: number) => causes.map((c) => (c.reason === 'overload' ? { ...c, node: db } : c))
+    const framed = againstDb(lying((run) => ({ ...run, verdict: { ...run.verdict, causes: swap(run.verdict.causes, run.stats.length - 1) } })))
+    expect(framed.innocent / framed.accused).toBeGreaterThan(0.5)
+    expect(framed.culprits.server).toBeGreaterThan(0)
+  })
+
+  it('acha o laudo que reprova pela demora sem dizer onde ela está', () => {
+    const level = sheetById(game, 'ultimo-dia')
+    const check = (from: Game) => {
+      const sheet = new Sheet(from, level)
+      return reportCheck(sheet, difficulty(sheet, 'laudo', 10).failures, 60).silentAlone
+    }
+    expect(check(game)).toMatchObject({ count: 0, example: null })
+    const mute = check(lying((run) => ({ ...run, verdict: { ...run.verdict, causes: run.verdict.causes.filter((c) => c.reason !== 'late') } })))
+    expect(mute.count / mute.of).toBeGreaterThan(0.5)
+  })
+
+  it('acha o laudo que manda dividir melhor quando não há folga nenhuma', () => {
+    const level = sheetById(game, 'ultimo-dia')
+    const check = (from: Game) => {
+      const sheet = new Sheet(from, level)
+      return reportCheck(sheet, difficulty(sheet, 'laudo', 10).failures, 60).noRoom
+    }
+    const honest = check(game)
+    expect(honest.of).toBeGreaterThan(20)
+    expect(honest.count / honest.of).toBeLessThan(0.1)
+    // Toda fila vira problema de divisão, com um vizinho qualquer de álibi.
+    const blind = (causes: Cause[]) => causes.map((c) => (c.reason === 'timeout' || c.reason === 'late' ? { ...c, spare: 0 } : c))
+    const wrong = check(lying((run) => ({ ...run, verdict: { ...run.verdict, causes: blind(run.verdict.causes) } })))
+    expect(wrong.count / wrong.of).toBeGreaterThan(0.25)
+  })
+})
+
+describe('o que mudou', () => {
+  const level = sheetById(game, 'pane-as-seis')
+  const others = game.SHEETS.filter((l) => l.id !== level.id)
+  const before = (change: Partial<Game>): string[] => differences(game, level, { ...game, ...change })
+
+  it('não acusa a prancha que continua igual', () => {
+    expect(before({})).toEqual([])
+  })
+
+  it('diz se foram os dados, os textos, o motor ou o laudo', () => {
+    expect(before({ SHEETS: others })).toEqual(['prancha nova'])
+    expect(before({ SHEETS: [...others, { ...level, seed: level.seed + 1 } as GameLevel] })).toEqual(['os dados'])
+    const story = { ...game.en.levels[level.id], ask: 'Something else.' }
+    expect(before({ en: { ...game.en, levels: { ...game.en.levels, [level.id]: story } } })).toEqual(['os textos'])
+    expect(before({ runTest: lying((run) => ({ ...run, verdict: { ...run.verdict, ok: run.verdict.ok - 1 } })).runTest })).toEqual(['o resultado do mesmo desenho'])
+    expect(before({ pt: { ...game.pt, explain: () => 'Outra explicação.' } })).toEqual(['o laudo'])
+  })
+})
+
+it('lê os números de um texto do mesmo jeito nos dois idiomas', () => {
+  expect(numbersIn('Custa R$ 1.500 e leva 2,5 s, com 3 vagas.', 'pt')).toEqual(numbersIn('It costs $1,500 and takes 2.5 s, with 3 slots.', 'en'))
+  expect(numbersIn('São 86.400 segundos.', 'pt')).toEqual(['86400'])
+})

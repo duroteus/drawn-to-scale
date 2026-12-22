@@ -102,7 +102,7 @@ export default defineConfig(({ command, mode }) => {
     },
     test: {
       environment: 'node',
-      include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'server/**/*.test.ts', 'scripts/**/*.test.ts'],
     },
   }
 })
