@@ -77,6 +77,20 @@ describe('qualquer servidor pode cair', () => {
     }
   })
 
+  it('reprovado só pela demora, o pior é o ensaio mais lento, e não o que perdeu um pedido a mais', () => {
+    const level = sheet('matricula')
+    const d = new Draft(level)
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    d.machine(d.add('server', 700, 60), 'C4').machine(d.add('server', 700, 480), 'C4').wire('client-1', lb)
+    for (const s of d.ids('server')) d.wire(lb, s).wire(s, db)
+    const { cases, verdict } = runTest(d.design, level)
+    const time = (v: typeof verdict) => v.checks.find((c) => c.req.type === 'p95')!
+    expect(verdict.checks.filter((c) => !c.pass)).toEqual([time(verdict)])
+    expect(time(verdict).value).toBe(Math.max(...cases!.all.map((c) => time(c.verdict).value)))
+    expect(cases!.all.some((c) => c.verdict.ok < verdict.ok)).toBe(true)
+  })
+
   it('sem servidor na folha, roda uma vez e reprova', () => {
     const level = sheet('embarque')
     const res = runTest(level.preset, level)

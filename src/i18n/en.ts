@@ -1,6 +1,6 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
-import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
+import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
+import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
@@ -352,6 +352,10 @@ function cause(c: Cause, design: Design, words: Vocab): string {
       return `${N} refused ${count(c.count, 'task', 'tasks')} because it was full.`
     case 'timeout':
       return `${count(c.count, 'user', 'users')} gave up after ${seconds(TIMING.patience)}. The longest wait was at ${the(node)}.`
+    case 'late': {
+      const w = c.req.kinds?.length === 1 ? words[c.req.kinds[0]] : { one: 'reply', many: 'replies' }
+      return `${count(c.count, w.one, w.many)} took more than ${seconds(c.req.max)}. The longest wait was at ${the(node)}.`
+    }
     case 'worker-no-db':
       return `${N} processed ${invoices} and had no database to save the result to.`
     case 'job-stuck':
@@ -401,6 +405,8 @@ function mark(c: Cause): string {
       return `full: refused ${c.count}`
     case 'timeout':
       return `${c.count} gave up here`
+    case 'late':
+      return `${c.count} ${c.count === 1 ? 'was' : 'were'} slow here`
     case 'worker-no-db':
       return 'nowhere to save'
     case 'job-stuck':
@@ -409,6 +415,8 @@ function mark(c: Cause): string {
       return "can't handle this"
   }
 }
+
+const beside = (c: Cause, design: Design) => (c.spare === undefined ? '' : ` Meanwhile, ${the(design.nodes[c.spare])} had a free core.`)
 
 function explain(c: Cause, design: Design, scope: Scope): string {
   const node = design.nodes[c.node]
@@ -424,7 +432,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} handles ${spec.slots} ${what} at a time and keeps ${spec.queue} more in the waiting line. Anything that arrives with all of that taken is refused right away.`
     }
     case 'memory':
-      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.`
+      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${beside(c, design)}`
     case 'fault':
       return `A broken release was published on ${the(node)}: while it is there, everything that arrives comes back with an error right away. The part stays up and answers fast, so its neighbors notice nothing and keep sending requests.`
     case 'limited':
@@ -465,7 +473,17 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'queue-full':
       return `The queue holds up to ${queue.cap} tasks. When they arrive faster than the workers pull them, the queue fills up and refuses the ones that follow.`
     case 'timeout':
-      return `Each user waits ${secs(TIMING.patience)} for the answer and gives up. No part refused these requests: they were left waiting, and this is where they spent the most time.`
+      return `Each user waits ${secs(TIMING.patience)} for the answer and gives up. No part refused these requests: they were left waiting, and this is where they spent the most time.${beside(c, design)}`
+    case 'late': {
+      const out = `The requests were served, but the reply took longer than the ${seconds(c.req.max)} the sheet asks for, and this is where they spent the most time.`
+      if (scope.machines && usesMachine(node.kind)) {
+        const { vcpu } = machineOf(node)
+        const busy = vcpu === 1 ? 'It is a single core, handling one request at a time: with it busy' : `There are ${vcpu} cores, each handling one request at a time: with all of them busy`
+        return `${out} ${busy}, whatever arrives has to wait.${beside(c, design)}`
+      }
+      const { slots } = specOf(node)
+      return Number.isFinite(slots) ? `${out} ${The(node)} handles ${slots} at a time: with the slots taken, whatever arrives has to wait.` : out
+    }
     case 'worker-no-db':
       return `The worker only finishes a task when it saves the result to a database. With no database connected to it, it tries ${TIMING.attempts} times and gives up: the work is lost.`
     case 'job-stuck':
@@ -497,8 +515,10 @@ function missing(items: Remedy[], scope: Scope): string {
   return out.join(' ')
 }
 
-function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
-  const needs: Remedy[] = ['resize', 'lb']
+const SHARE_LOAD = "This machine is already bought and can't be swapped. To avoid it, split its requests with more servers behind a load balancer, or with bigger ones."
+
+function relieveServer(node: PieceNode, scope: Scope): { fix: string; needs: Remedy[] } {
+  const needs: Remedy[] = node.locked ? ['lb'] : ['resize', 'lb']
   const less: string[] = []
   if (scope.sends('read')) {
     needs.push('cache')
@@ -516,33 +536,41 @@ function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
     needs.push('limiter')
     less.push('a limiter cuts the excess requests from a single address before they reach it')
   }
-  const more = `To avoid it, give the server more ${scope.machines ? 'cores' : 'slots'}: a bigger machine, or more servers behind a load balancer.`
+  const more = node.locked ? SHARE_LOAD : `To avoid it, give the server more ${scope.machines ? 'cores' : 'slots'}: a bigger machine, or more servers behind a load balancer.`
   return { fix: less.length ? `${more} Taking work off the server helps too: ${format.list(less)}.` : more, needs }
+}
+
+function fewerReads(scope: Scope): { ways: string[]; needs: Remedy[] } {
+  if (!scope.sends('read')) return { ways: [], needs: [] }
+  return {
+    ways: ['a cache answers repeated reads without reaching it', 'a replica shares the reads with the main database'],
+    needs: ['cache', 'replica'],
+  }
 }
 
 function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: string } {
   const node = design.nodes[c.node]
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = "It can't go to zero: a crash always takes whatever was inside the part."
+  if (c.spare !== undefined) {
+    const split = 'To avoid it, use the room there already is before adding another machine: how much each server gets depends on how the load balancer splits the requests.'
+    return say(node.locked ? split : `${split} If that isn't enough, this server needs more cores.`)
+  }
   switch (c.reason) {
     case 'no-entry':
       return say('To avoid it, pull a wire from the users to the part that will take the requests.')
     case 'no-db':
       return say('To avoid it, pull a wire from the server to a database.', ['db'])
     case 'overload':
-    case 'timeout': {
+    case 'timeout':
+    case 'late': {
       if (node.kind === 'server') {
-        const { fix, needs } = relieveServer(scope)
+        const { fix, needs } = relieveServer(node, scope)
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
-        const ways = [`a bigger machine has more ${scope.machines ? 'cores' : 'slots'}`]
-        const needs: Remedy[] = ['resize']
-        if (scope.sends('read')) {
-          ways.push('a cache answers repeated reads without reaching it', 'a replica shares the reads with the main database')
-          needs.push('cache', 'replica')
-        }
-        return say(`To avoid it, take load off the database: ${format.list(ways)}.`, needs)
+        const { ways, needs } = fewerReads(scope)
+        return say(`To avoid it, take load off the database: ${format.list([`a bigger machine has more ${scope.machines ? 'cores' : 'slots'}`, ...ways])}.`, ['resize', ...needs])
       }
       if (node.kind === 'partner') {
         return say(
@@ -550,14 +578,16 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
           ['breaker'],
         )
       }
-      return say('To avoid it, this part of the design needs less waiting: more slots, or fewer requests reaching it.')
+      return say(`To avoid it, this part of the design needs less waiting: more ${scope.machines ? 'cores' : 'slots'}, or fewer requests reaching it.`)
     }
     case 'memory': {
-      const faster = 'Getting requests out faster helps too: while they wait, they keep taking up memory.'
+      const more = 'more memory (a bigger machine, or one from the Memory family)'
       if (node.kind === 'server') {
-        return say(`To avoid it, give the server more memory (a bigger machine, or one from the Memory family) or split the requests across more servers behind a load balancer. ${faster}`, ['lb'])
+        if (node.locked) return say(SHARE_LOAD, ['lb'])
+        return say(`To avoid it, the server needs ${more}, more cores, so that requests leave before it fills up, or more servers sharing the requests with it behind a load balancer.`, ['lb'])
       }
-      return say(`To avoid it, give the part more memory: a bigger machine, or one from the Memory family. ${faster}`)
+      const { ways, needs } = fewerReads(scope)
+      return say(`To avoid it, ${the({ kind: node.kind, tag: '' }).toLowerCase()} needs ${more} or a shorter wait inside it: ${format.list(['more cores answer faster', ...ways])}.`, needs)
     }
     case 'fault':
       return say(
@@ -1396,6 +1426,7 @@ export const en: Messages = {
     passed: 'Approved. The design met everything it needed to.',
     failed: REJECTED,
     failedCost: (cost, max) => `Rejected. The site held up, but the design costs ${cost} and the budget is ${max}.`,
+    failedTime: 'Rejected. The red notes show where requests were left waiting.',
     started: 'The test has started.',
     watched: (piece, passed) => `With trouble on ${the(piece)}, the design ${passed ? 'held up' : 'did not hold up'}.`,
     untouched: 'Build the system and test it under load.',
@@ -1491,6 +1522,12 @@ export const en: Messages = {
     overBudget: (cost, max) => `But the design costs ${cost} a month, and the budget is ${max}. What is left is finding what can be removed or made smaller without losing requests.`,
     lost: (lost, total) => `${lost} of ${total} requests ${lost === 1 ? 'was' : 'were'} lost.`,
     unfinished: 'Every request was accepted, but not everything got done.',
+    slow: (loss) =>
+      ({
+        none: 'But some of the replies took longer than the sheet allows.',
+        tolerated: "The sheet allows that. What it doesn't allow is how long the replies took.",
+        failed: 'And some of the replies took longer than the sheet allows.',
+      })[loss],
     tolerated: 'That is within what the sheet allows: the design passed.',
     toleratedCase: 'That is within what the sheet allows: the design held up in this test.',
     cases: (fault) => (fault ? 'The fault hits one server at a time, and the worst case counts.' : 'The test takes down one server at a time, and the worst case counts.'),
@@ -1801,7 +1838,7 @@ export const en: Messages = {
     steps: [
       'Read the client’s request and the design requirements.',
       'Pick parts from the list or drag them onto the sheet. Tap the dot and then another part, or drag a wire.',
-      'Run the test. Requests travel through the drawing, and the reviewer marks in red pencil where they were lost.',
+      'Run the test. Requests travel through the drawing, and the reviewer marks in red pencil where they were lost or kept waiting.',
     ],
     path: 'Eleven sheets in four tiers, from tutorial to senior, plus classic interview cases. Stuck? Ask for a hint.',
     saved: 'Your progress is saved in this browser.',

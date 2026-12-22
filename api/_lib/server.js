@@ -2644,9 +2644,9 @@ function simulate(design, level) {
 		});
 	}
 	/**
-	* A peça que mais segurou o pedido. Quando o usuário desiste, a culpa é dela, e não da
-	* peça em que o pedido estava naquele instante: ele pode ter esperado cinco segundos no
-	* servidor e acabado de chegar num banco folgado.
+	* A peça que mais segurou o pedido. Quando a resposta demora ou o usuário desiste, a culpa
+	* é dela, e não da peça em que o pedido estava naquele instante: ele pode ter esperado cinco
+	* segundos no servidor e acabado de chegar num banco folgado.
 	*/
 	function heldAt(req) {
 		leave(req);
@@ -3400,6 +3400,7 @@ function simulate(design, level) {
 	}
 	function settle(req, r) {
 		req.t1 = ag.now;
+		req.held = heldAt(req);
 		if (r.ok) {
 			req.ok = true;
 			once("first-ok", "good", { code: "first-ok" });
@@ -3420,6 +3421,7 @@ function simulate(design, level) {
 			t1: -1,
 			ok: false,
 			where: client.i,
+			held: client.i,
 			...a.bot ? { bot: true } : {}
 		};
 		reqs.push(req);
@@ -3627,53 +3629,132 @@ function check(req, run, cost) {
 		series
 	};
 }
-function causes(run) {
+/** Foi atendido, mas depois do tempo que este requisito pede? */
+function isLate(r, req) {
+	return r.ok && matches(r, req.kinds) && r.t1 - r.t0 > req.max;
+}
+/** Os motivos em que faltou lugar pra atender: são os que uma divisão melhor também resolveria. */
+var CROWDED = [
+	"late",
+	"timeout",
+	"memory",
+	"overload"
+];
+/**
+* De quanto do tempo de fila um vizinho precisa ter tido núcleo livre pra valer a pena dizer.
+* Medido nas pranchas avançadas: daí pra cima, dividir os pedidos de outro jeito corta a
+* demora em mais de 90% dos desenhos. Abaixo, quase nunca.
+*/
+var SPARE = .8;
+/**
+* O vizinho que estava com núcleo livre enquanto esta peça tinha fila, se havia um. Só no modo
+* avançado: no básico não é o jogador quem escolhe como o balanceador divide. E no rodízio
+* ponderado não conta: ele já dá a cada um a parte dos núcleos dele, e o que falta à máquina
+* pequena é núcleo, porque poucos pedidos juntos já enchem ela.
+*/
+function spareBeside(run, design, level, node) {
+	if (!level.packets) return void 0;
+	const { nodes, wires } = design;
+	const blind = new Set(nodes.flatMap((n) => n.kind === "lb" && balanceOf(n) !== "weighted" ? [n.id] : []));
+	const feeds = (i) => wires.flatMap((w) => w.to === nodes[i].id && blind.has(w.from) ? [w.from] : []);
+	const front = feeds(node);
+	const beside = nodes.flatMap((n, i) => i !== node && feeds(i).some((lb) => front.includes(lb)) ? [{
+		i,
+		slots: specOf(n, level.packets).slots,
+		free: 0
+	}] : []);
+	const { frames } = run;
+	let queued = 0;
+	for (let at = 0; at < frames.count * frames.n; at += frames.n) {
+		if (!frames.queue[at + node]) continue;
+		queued++;
+		for (const other of beside) if (frames.up[at + other.i] === 1 && frames.busy[at + other.i] < other.slots) other.free++;
+	}
+	const most = beside.reduce((best, other) => other.free > best.free ? other : best, {
+		i: -1,
+		free: 0
+	});
+	return most.free && most.free >= queued * SPARE ? most.i : void 0;
+}
+/**
+* O que aconteceu com os pedidos, do que mais importa pro que menos importa. Quem demorou só
+* entra quando o tempo reprova: com ele em dia, a demora coube no que a prancha tolera.
+*/
+function causes(run, design, level, checks) {
 	const map = /* @__PURE__ */ new Map();
-	const add = (reason, node, job) => {
-		const key = `${reason}:${node}:${job}`;
-		const c = map.get(key);
-		if (c) c.count++;
-		else map.set(key, {
-			reason,
-			node,
-			count: 1,
-			job
-		});
+	const add = (cause) => {
+		const key = `${cause.reason}:${cause.node}:${cause.job}`;
+		const known = map.get(key);
+		if (known) known.count++;
+		else map.set(key, cause);
 	};
+	const limits = checks.flatMap(({ req, pass }) => req.type === "p95" && !pass ? [req] : []);
 	for (const r of run.reqs) {
 		if (r.bot) continue;
-		if (!r.ok && r.reason) add(r.reason, r.at ?? r.where, false);
-		else if (r.ok && r.jobFail) add(r.jobFail, r.jobAt ?? r.where, true);
+		if (!r.ok && r.reason) add({
+			reason: r.reason,
+			node: r.at ?? r.where,
+			count: 1,
+			job: false
+		});
+		else if (r.ok && r.jobFail) add({
+			reason: r.jobFail,
+			node: r.jobAt ?? r.where,
+			count: 1,
+			job: true
+		});
+		const req = limits.find((limit) => isLate(r, limit));
+		if (req) add({
+			reason: "late",
+			node: r.held,
+			count: 1,
+			job: false,
+			req
+		});
 	}
-	return [...map.values()].sort((a, b) => b.count - a.count);
+	const all = [...map.values()].sort((a, b) => b.count - a.count);
+	for (const c of all) {
+		const spare = CROWDED.includes(c.reason) ? spareBeside(run, design, level, c.node) : void 0;
+		if (spare !== void 0) c.spare = spare;
+	}
+	const late = all.filter((c) => c.reason === "late");
+	const lost = all.filter((c) => c.reason !== "late");
+	if (!lossFails(checks)) return [...late, ...lost];
+	return [
+		...lost.slice(0, 1),
+		...late.slice(0, 1),
+		...lost.slice(1),
+		...late.slice(1)
+	];
 }
+var lossFails = (checks) => checks.some((c) => !c.pass && (c.req.type === "success" || c.req.type === "jobs"));
 function evaluate(run, design, level) {
 	const cost = costOf(design, level);
 	const checks = level.requirements.map((r) => check(r, run, cost));
 	return {
 		passed: checks.every((c) => c.pass),
 		checks,
-		causes: causes(run),
+		causes: causes(run, design, level, checks),
 		total: run.reqs.filter((r) => !r.bot).length,
 		ok: run.reqs.filter((r) => r.ok && !r.bot).length,
 		cost
 	};
 }
 /** O tempo de resposta medido. Sem nenhum pedido atendido não há tempo: é o pior de todos. */
-function slowness(verdict) {
+function timeOf(verdict) {
 	const value = verdict.checks.find((c) => c.req.type === "p95")?.value ?? 0;
 	return Number.isNaN(value) ? 1e400 : value;
 }
 /**
-* Qual de dois ensaios do mesmo desenho foi pior: o que descumpriu mais requisitos. Entre
-* dois que passaram, o mais lento, que é o de nota menor (o custo é o mesmo). Entre dois
-* reprovados, o que perdeu mais pedidos.
+* Qual de dois ensaios do mesmo desenho foi pior: o que descumpriu mais requisitos. No empate,
+* o que perdeu mais pedidos. Se a perda coube nos dois, o mais lento: entre aprovados é o de
+* nota menor (o custo é o mesmo), e entre reprovados é o que mostra melhor o que reprovou.
 */
 function isWorse(a, b) {
 	const broken = (v) => v.checks.filter((c) => !c.pass).length;
 	if (broken(a) !== broken(b)) return broken(a) > broken(b);
-	const [slow, lost] = [slowness(a) - slowness(b), b.ok - a.ok];
-	return (a.passed ? slow || lost : lost || slow) > 0;
+	const [slow, lost] = [timeOf(a) - timeOf(b), b.ok - a.ok];
+	return (lossFails(a.checks) || lossFails(b.checks) ? lost || slow : slow || lost) > 0;
 }
 /**
 * Roda o ensaio e já devolve o laudo junto. Se a prancha diz que qualquer peça de um tipo

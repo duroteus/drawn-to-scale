@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { placeHint } from './hint.ts'
@@ -71,6 +71,11 @@ export function HintCard({
  */
 export function Hint({ tag: Tag = 'span', className, tip, children }: { tag?: 'span' | 'li'; className?: string; tip: ReactNode; children: ReactNode }) {
   const anchor = useRef<HTMLElement | null>(null)
+  // Sempre a mesma função: com uma nova a cada desenho, o React solta o trecho e só prende de
+  // novo depois que o cartão procurou onde se encostar, e a dica abria no canto da tela.
+  const hold = useCallback((el: HTMLElement | null) => {
+    anchor.current = el
+  }, [])
   const [open, setOpen] = useState(false)
   const id = useId()
 
@@ -86,9 +91,7 @@ export function Hint({ tag: Tag = 'span', className, tip, children }: { tag?: 's
 
   return (
     <Tag
-      ref={(el: HTMLElement | null) => {
-        anchor.current = el
-      }}
+      ref={hold}
       className={className ? `hinted ${className}` : 'hinted'}
       tabIndex={0}
       aria-describedby={open ? id : undefined}

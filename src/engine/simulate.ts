@@ -346,9 +346,9 @@ export function simulate(design: Design, level: Level): SimRun {
   }
 
   /**
-   * A peça que mais segurou o pedido. Quando o usuário desiste, a culpa é dela, e não da
-   * peça em que o pedido estava naquele instante: ele pode ter esperado cinco segundos no
-   * servidor e acabado de chegar num banco folgado.
+   * A peça que mais segurou o pedido. Quando a resposta demora ou o usuário desiste, a culpa
+   * é dela, e não da peça em que o pedido estava naquele instante: ele pode ter esperado cinco
+   * segundos no servidor e acabado de chegar num banco folgado.
    */
   function heldAt(req: ReqRec): number {
     leave(req)
@@ -1026,6 +1026,7 @@ export function simulate(design: Design, level: Level): SimRun {
 
   function settle(req: ReqRec, r: Reply): void {
     req.t1 = ag.now
+    req.held = heldAt(req)
     if (r.ok) {
       req.ok = true
       once('first-ok', 'good', { code: 'first-ok' })
@@ -1038,7 +1039,7 @@ export function simulate(design: Design, level: Level): SimRun {
   function fire(a: Arrival): void {
     const client = byId.get(a.client)
     if (!client) return
-    const req: ReqRec = { id: reqs.length, kind: a.kind, client: client.i, key: a.key, t0: ag.now, t1: -1, ok: false, where: client.i, ...(a.bot ? { bot: true } : {}) }
+    const req: ReqRec = { id: reqs.length, kind: a.kind, client: client.i, key: a.key, t0: ag.now, t1: -1, ok: false, where: client.i, held: client.i, ...(a.bot ? { bot: true } : {}) }
     reqs.push(req)
     client.stats.received++
     const entry = client.out[0]

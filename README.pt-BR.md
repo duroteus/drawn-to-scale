@@ -10,7 +10,7 @@ Um jogo de projeto de sistemas. Cada fase (uma _prancha_) traz um pedido do clie
 
 ![Na prancha Saiu no jornal, o único servidor lotou e começou a recusar pedidos](docs/ensaio.jpg)
 
-O laudo mostra o que deu errado. Quando o projeto reprova, o revisor circula a lápis vermelho o ponto onde os pedidos se perderam. As marcas ficam na prancheta até você alterar o projeto.
+O laudo mostra o que deu errado. Quando o projeto reprova, o revisor circula a lápis vermelho o ponto onde os pedidos se perderam ou demoraram. As marcas ficam na prancheta até você alterar o projeto.
 
 ![O laudo marca os 147 pedidos recusados pelo servidor A](docs/laudo.jpg)
 

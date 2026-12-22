@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
-import { overBudgetOnly } from '../engine/evaluate.ts'
+import { overBudgetOnly, tooSlow } from '../engine/evaluate.ts'
 import { rateAt } from '../engine/simulate.ts'
 import type { Level, ReqKind, Verdict } from '../engine/types.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
@@ -207,10 +207,12 @@ function Voice() {
   const level = useStore(game, levelOf)
   const t = useT()
 
-  /** Reprovado: onde olhar. Se foi só o custo, não há pedido perdido pra procurar. */
+  /** Reprovado: onde olhar. Se foi só o custo ou a demora, não é pedido perdido que se procura. */
   const failedVoice = (verdict: Verdict): string => {
     const over = overBudgetOnly(verdict)
-    return over ? t.voice.failedCost(t.format.money(over.cost), t.format.money(over.max)) : t.voice.failed
+    if (over) return t.voice.failedCost(t.format.money(over.cost), t.format.money(over.max))
+    const slow = tooSlow(verdict)
+    return slow && slow !== 'failed' ? t.voice.failedTime : t.voice.failed
   }
 
   let text: string

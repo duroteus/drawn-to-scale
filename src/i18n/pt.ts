@@ -1,6 +1,6 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING } from '../engine/pieces.ts'
-import type { Cause, Design, PieceKind, SimEvent, Size } from '../engine/types.ts'
+import { costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
+import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
@@ -372,6 +372,10 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
       return `${N} recusou ${count(c.count, 'tarefa', 'tarefas')} porque estava cheia.`
     case 'timeout':
       return `${count(c.count, 'usuário desistiu', 'usuários desistiram')} depois de ${seconds(TIMING.patience)}. A espera mais longa foi ${inThe(node)}.`
+    case 'late': {
+      const w = c.req.kinds?.length === 1 ? requests[c.req.kinds[0]] : { one: 'resposta', many: 'respostas' }
+      return `${count(c.count, w.one, w.many)} ${one ? 'demorou' : 'demoraram'} mais de ${seconds(c.req.max)}. A espera mais longa foi ${inThe(node)}.`
+    }
     case 'worker-no-db':
       return `${N} processou ${notas} e não tinha banco pra gravar o resultado.`
     case 'job-stuck':
@@ -421,6 +425,8 @@ function mark(c: Cause): string {
       return `cheia: recusou ${c.count}`
     case 'timeout':
       return `${c.count} desistiram aqui`
+    case 'late':
+      return `${c.count} ${c.count === 1 ? 'demorou' : 'demoraram'} aqui`
     case 'worker-no-db':
       return 'sem banco pra gravar'
     case 'job-stuck':
@@ -429,6 +435,9 @@ function mark(c: Cause): string {
       return 'não atende isso'
   }
 }
+
+/** O vizinho que tinha folga enquanto esta peça tinha fila. Sem nenhum, não diz nada. */
+const beside = (c: Cause, design: Design) => (c.spare === undefined ? '' : ` Enquanto isso, ${the(design.nodes[c.spare])} tinha núcleo livre.`)
 
 /**
  * A dica de cada causa: por que isso acontece, em poucas frases. Os números vêm do motor, e
@@ -448,7 +457,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} atende ${spec.slots} ${what} de cada vez e deixa mais ${spec.queue} na espera. O que chega com tudo isso ocupado é recusado na hora.`
     }
     case 'memory':
-      return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.`
+      return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.${beside(c, design)}`
     case 'fault':
       return `Uma versão com defeito foi publicada ${inThe(node)}: enquanto ela está lá, tudo que chega volta com erro na hora. A peça continua no ar e responde rápido, então os vizinhos não percebem nada e seguem mandando pedidos.`
     case 'limited':
@@ -489,7 +498,17 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'queue-full':
       return `A fila guarda até ${queue.cap} tarefas. Quando elas chegam mais rápido do que os workers puxam, a fila enche e recusa as que vierem.`
     case 'timeout':
-      return `Cada usuário espera ${secs(TIMING.patience)} pela resposta e desiste. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e foi aqui que passaram mais tempo.`
+      return `Cada usuário espera ${secs(TIMING.patience)} pela resposta e desiste. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e foi aqui que passaram mais tempo.${beside(c, design)}`
+    case 'late': {
+      const out = `Os pedidos foram atendidos, mas a resposta passou dos ${seconds(c.req.max)} que a prancha pede, e foi aqui que eles ficaram mais tempo.`
+      if (scope.machines && usesMachine(node.kind)) {
+        const { vcpu } = machineOf(node)
+        const busy = vcpu === 1 ? 'É um núcleo só, que cuida de um pedido por vez: com ele ocupado' : `São ${vcpu} núcleos, e cada um cuida de um pedido por vez: com todos ocupados`
+        return `${out} ${busy}, quem chega espera.${beside(c, design)}`
+      }
+      const { slots } = specOf(node)
+      return Number.isFinite(slots) ? `${out} ${The(node)} atende ${slots} de cada vez: com as vagas ocupadas, quem chega espera.` : out
+    }
     case 'worker-no-db':
       return `O worker só termina uma tarefa quando grava o resultado num banco. Sem banco ligado nele, ele tenta ${TIMING.attempts} vezes e desiste: o trabalho se perde.`
     case 'job-stuck':
@@ -522,9 +541,12 @@ function missing(items: Remedy[], scope: Scope): string {
   return out.join(' ')
 }
 
+/** Falta força num servidor que já veio comprado: só dá pra mudar o quanto chega nele. */
+const SHARE_LOAD = 'Esta máquina já está comprada, e não dá pra trocar. Pra evitar, divida os pedidos dela com mais servidores atrás de um balanceador, ou com servidores maiores.'
+
 /** Um servidor sem vaga: ou ganha mais vagas, ou perde trabalho. O que tirar dele depende do que o ensaio manda. */
-function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
-  const needs: Remedy[] = ['resize', 'lb']
+function relieveServer(node: PieceNode, scope: Scope): { fix: string; needs: Remedy[] } {
+  const needs: Remedy[] = node.locked ? ['lb'] : ['resize', 'lb']
   const less: string[] = []
   if (scope.sends('read')) {
     needs.push('cache')
@@ -542,8 +564,17 @@ function relieveServer(scope: Scope): { fix: string; needs: Remedy[] } {
     needs.push('limiter')
     less.push('um limitador corta o excesso de pedidos de um mesmo endereço antes de chegarem nele')
   }
-  const more = `Pra evitar, dá pra dar mais ${scope.machines ? 'núcleos' : 'vagas'} ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.`
+  const more = node.locked ? SHARE_LOAD : `Pra evitar, dá pra dar mais ${scope.machines ? 'núcleos' : 'vagas'} ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.`
   return { fix: less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more, needs }
+}
+
+/** O que tira leitura do banco. Sem leitura no ensaio, nada disso serve. */
+function fewerReads(scope: Scope): { ways: string[]; needs: Remedy[] } {
+  if (!scope.sends('read')) return { ways: [], needs: [] }
+  return {
+    ways: ['um cache responde as leituras repetidas sem chegar nele', 'uma réplica divide as leituras com o banco principal'],
+    needs: ['cache', 'replica'],
+  }
 }
 
 /**
@@ -554,25 +585,26 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
   const node = design.nodes[c.node]
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = 'Não dá pra zerar: a queda sempre leva o que estava dentro da peça.'
+  // Um servidor com fila e outro com folga: comprar mais uma máquina deixaria a divisão igual.
+  if (c.spare !== undefined) {
+    const split = 'Pra evitar, dá pra usar a folga que já existe antes de pôr mais máquina: o quanto cada servidor recebe depende de como o balanceador distribui os pedidos.'
+    return say(node.locked ? split : `${split} Se não bastar, este servidor precisa de mais núcleos.`)
+  }
   switch (c.reason) {
     case 'no-entry':
       return say('Pra evitar, puxe um fio dos usuários até a peça que vai receber os pedidos.')
     case 'no-db':
       return say('Pra evitar, puxe um fio do servidor até um banco.', ['db'])
     case 'overload':
-    case 'timeout': {
+    case 'timeout':
+    case 'late': {
       if (node.kind === 'server') {
-        const { fix, needs } = relieveServer(scope)
+        const { fix, needs } = relieveServer(node, scope)
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
-        const ways = [`uma máquina maior tem mais ${scope.machines ? 'núcleos' : 'vagas'}`]
-        const needs: Remedy[] = ['resize']
-        if (scope.sends('read')) {
-          ways.push('um cache responde as leituras repetidas sem chegar nele', 'uma réplica divide as leituras com o banco principal')
-          needs.push('cache', 'replica')
-        }
-        return say(`Pra evitar, dá pra aliviar o banco: ${format.list(ways)}.`, needs)
+        const { ways, needs } = fewerReads(scope)
+        return say(`Pra evitar, dá pra aliviar o banco: ${format.list([`uma máquina maior tem mais ${scope.machines ? 'núcleos' : 'vagas'}`, ...ways])}.`, ['resize', ...needs])
       }
       if (node.kind === 'partner') {
         return say(
@@ -580,14 +612,17 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
           ['breaker'],
         )
       }
-      return say('Pra evitar, essa parte do desenho precisa de menos espera: mais vagas, ou menos pedidos chegando nela.')
+      return say(`Pra evitar, essa parte do desenho precisa de menos espera: mais ${scope.machines ? 'núcleos' : 'vagas'}, ou menos pedidos chegando nela.`)
     }
     case 'memory': {
-      const faster = 'Também ajuda os pedidos saírem mais rápido: enquanto esperam, seguem ocupando memória.'
+      // A memória costuma encher porque faltou núcleo: a fila cresce até não caber mais.
+      const more = 'mais memória (uma máquina maior, ou da família Memória)'
       if (node.kind === 'server') {
-        return say(`Pra evitar, dá pra dar mais memória ao servidor (uma máquina maior, ou da família Memória) ou dividir os pedidos entre mais servidores atrás de um balanceador. ${faster}`, ['lb'])
+        if (node.locked) return say(SHARE_LOAD, ['lb'])
+        return say(`Pra evitar, o servidor precisa de ${more}, de mais núcleos, pra que os pedidos saiam antes de encher, ou de mais servidores dividindo os pedidos com ele, atrás de um balanceador.`, ['lb'])
       }
-      return say(`Pra evitar, dá pra dar mais memória à peça: uma máquina maior, ou da família Memória. ${faster}`)
+      const { ways, needs } = fewerReads(scope)
+      return say(`Pra evitar, ${the({ kind: node.kind, tag: '' }).toLowerCase()} precisa de ${more} ou de menos espera lá dentro: ${format.list(['mais núcleos atendem mais rápido', ...ways])}.`, needs)
     }
     case 'fault':
       return say(
@@ -1433,6 +1468,7 @@ export const pt: Messages = {
     passed: 'Aprovado. O projeto cumpriu tudo que precisava.',
     failed: REJECTED,
     failedCost: (cost, max) => `Reprovado. O site aguentou, mas o projeto custa ${cost} e o orçamento é de ${max}.`,
+    failedTime: 'Reprovado. As anotações em vermelho mostram onde os pedidos ficaram esperando.',
     started: 'O ensaio começou.',
     watched: (piece, passed) => `Com problema ${inThe(piece)}, o projeto ${passed ? '' : 'não '}aguentou.`,
     untouched: 'Monte o sistema e teste se ele aguenta a carga.',
@@ -1529,6 +1565,12 @@ export const pt: Messages = {
     overBudget: (cost, max) => `Mas o projeto custa ${cost} por mês, e o orçamento é de ${max}. Falta achar o que dá pra tirar ou diminuir sem deixar de atender.`,
     lost: (lost, total) => `${count(lost, 'pedido se perdeu', 'pedidos se perderam')} de ${total}.`,
     unfinished: 'Todos os pedidos foram aceitos, mas nem tudo ficou pronto.',
+    slow: (loss) =>
+      ({
+        none: 'Mas parte das respostas demorou mais do que a prancha pede.',
+        tolerated: 'Isso a prancha tolera. O que ela não aceita é a demora das respostas.',
+        failed: 'E parte das respostas demorou mais do que a prancha pede.',
+      })[loss],
     tolerated: 'Está dentro do que a prancha tolera: o projeto passou.',
     toleratedCase: 'Está dentro do que a prancha tolera: neste ensaio o projeto aguentou.',
     cases: (fault) => (fault ? 'O defeito vai pra um servidor de cada vez, e vale o pior caso.' : 'O ensaio derruba um servidor de cada vez, e vale o pior caso.'),
@@ -1841,7 +1883,7 @@ export const pt: Messages = {
     steps: [
       'Leia o pedido do cliente e os requisitos do projeto.',
       'Escolha as peças na lista ou arraste pra folha. Toque na bolinha e depois na outra peça, ou arraste um fio.',
-      'Rode o ensaio. Os pedidos percorrem o desenho, e o revisor marca a lápis vermelho onde eles se perderam.',
+      'Rode o ensaio. Os pedidos percorrem o desenho, e o revisor marca a lápis vermelho onde eles se perderam ou demoraram.',
     ],
     path: 'São onze pranchas em quatro níveis, do tutorial ao sênior, mais casos clássicos de entrevista. Travou? Peça uma dica.',
     saved: 'Seu progresso fica salvo neste navegador.',

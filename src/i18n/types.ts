@@ -1,5 +1,6 @@
 import type { TutorialStep } from '../state/tutorial.ts'
 import type { WireRefusal } from '../engine/design.ts'
+import type { LossBeside } from '../engine/evaluate.ts'
 import type { Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
 import type { Balance, Cause, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -238,6 +239,8 @@ export interface Messages {
     failed: string
     /** Reprovou só pelo custo: nenhum pedido se perdeu. */
     failedCost(cost: string, max: string): string
+    /** Reprovou pela demora, e não pelo que se perdeu. */
+    failedTime: string
     started: string
     /** Acabou de assistir a um dos ensaios da lista do laudo. */
     watched(piece: PieceRef, passed: boolean): string
@@ -354,6 +357,8 @@ export interface Messages {
     overBudget(cost: string, max: string): string
     lost(lost: number, total: number): string
     unfinished: string
+    /** Depois de contar o que se perdeu: as respostas também demoraram mais do que a prancha pede. */
+    slow(loss: LossBeside): string
     /** Depois das perdas, quando o projeto passou mesmo assim: elas cabem no que a prancha pede. */
     tolerated: string
     /** A mesma coisa, numa prancha com um ensaio pra cada servidor: fala só do ensaio na tela. */

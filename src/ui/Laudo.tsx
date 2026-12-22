@@ -1,4 +1,4 @@
-import { overBudgetOnly } from '../engine/evaluate.ts'
+import { overBudgetOnly, tooSlow } from '../engine/evaluate.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
@@ -77,7 +77,7 @@ function Cases({ live }: { live: boolean }) {
 }
 
 /**
- * O laudo do ensaio: onde os pedidos se perderam e, se passou, o que a prancha ensinou.
+ * O laudo do ensaio: onde os pedidos se perderam ou demoraram e, se passou, o que a prancha ensinou.
  * `compact` é a versão que fica na coluna enquanto o jogador volta a desenhar.
  *
  * No fim do ensaio ele vem em duas partes, com o diário no meio: primeiro o que
@@ -86,7 +86,7 @@ function Cases({ live }: { live: boolean }) {
  */
 export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'summary' | 'outcome' }) {
   const result = useStore(game, (s) => s.result)
-  // A lista das perdas é a do ensaio que está na tela. O desfecho é sempre o do oficial.
+  // A lista das causas é a do ensaio que está na tela. O desfecho é sempre o do oficial.
   const run = useStore(game, shownRun)
   const shown = useStore(game, shownVerdict)
   const design = useStore(game, (s) => s.resultDesign)
@@ -100,6 +100,7 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   const causes = shown.causes.slice(0, 4)
   const lost = shown.total - shown.ok
   const over = overBudgetOnly(shown)
+  const slow = tooSlow(shown)
   // No modo avançado ainda não há medalha por custo: ela vai sair das soluções enviadas.
   const medal = medalOf(level.id, verdict.cost, successOf(result))
   const gold = goldOf(level.id)
@@ -117,9 +118,12 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
         <>
       <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
       <Cases live={!compact} />
-      {causes.length === 0 ? (
+      {causes.length === 0 || slow === 'none' ? (
         <>
-          <p>{t.report.allServed(shown.total)}</p>
+          <p>
+            {t.report.allServed(shown.total)}
+            {slow && ` ${t.report.slow(slow)}`}
+          </p>
           {over && <p>{t.report.overBudget(t.format.money(over.cost), t.format.money(over.max))}</p>}
         </>
       ) : (
@@ -127,6 +131,7 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
           {lost > 0 ? t.report.lost(lost, shown.total) : t.report.unfinished}
           {/* Aprovado com perdas: elas cabem no que a prancha pede, e o laudo diz isso logo. */}
           {shown.passed && ` ${result.cases ? t.report.toleratedCase : t.report.tolerated}`}
+          {slow && ` ${t.report.slow(slow)}`}
         </p>
       )}
       {(causes.length > 0 || idle.length > 0) && (

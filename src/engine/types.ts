@@ -145,9 +145,16 @@ export interface Phase {
   tone: 'calm' | 'peak' | 'chaos'
 }
 
+/** 95% das respostas em até `max` ms. */
+export interface TimeLimit {
+  type: 'p95'
+  max: number
+  kinds?: ReqKind[]
+}
+
 export type Requirement =
   | { type: 'success'; min: number; kinds?: ReqKind[] }
-  | { type: 'p95'; max: number; kinds?: ReqKind[] }
+  | TimeLimit
   | { type: 'jobs'; min: number }
   | { type: 'budget'; max: number }
 
@@ -284,6 +291,8 @@ export interface ReqRec {
   at?: number
   /** Última peça em que o pedido chegou. */
   where: number
+  /** Índice da peça que mais segurou o pedido, até a resposta chegar ou o usuário desistir. */
+  held: number
   /** Tarefas: quando terminou de ser processada. */
   jobDone?: number
   jobFail?: FailReason
@@ -346,13 +355,31 @@ export interface Check {
   series: Float32Array
 }
 
-/** Um motivo de falha agrupado, pro laudo. */
-export interface Cause {
-  reason: FailReason
+/** O que o laudo conta: um motivo, a peça onde aconteceu e em quantos pedidos. */
+export type Cause = Loss | Delay
+
+interface Blame {
   node: number
   count: number
+  /**
+   * Modo avançado: enquanto esta peça tinha fila, este vizinho, ligado no mesmo balanceador,
+   * tinha núcleo livre (posição dele no desenho). Não faltava máquina: faltava dividir.
+   */
+  spare?: number
+}
+
+/** Pedidos que se perderam pelo mesmo motivo, na mesma peça. */
+export interface Loss extends Blame {
+  reason: FailReason
   /** true: são tarefas que não foram processadas (não pedidos recusados). */
   job: boolean
+}
+
+/** Pedidos que foram atendidos, mas depois do tempo que a prancha pede, e a peça que mais segurou eles. */
+export interface Delay extends Blame {
+  reason: 'late'
+  job: false
+  req: TimeLimit
 }
 
 export interface Verdict {

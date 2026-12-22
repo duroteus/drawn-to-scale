@@ -13,9 +13,9 @@ import { inside, union } from './hint.ts'
 import type { Box, Place } from './hint.ts'
 
 /**
- * As anotações do revisor: depois do ensaio, cada peça onde pedidos se perderam ganha
- * um círculo e um recado curto. Ficam no desenho enquanto o jogador conserta, e somem
- * quando ele muda as peças ou as ligações.
+ * As anotações do revisor: depois do ensaio, cada peça onde pedidos se perderam (ou, se o
+ * tempo reprovou, onde eles demoraram) ganha um círculo e um recado curto. Ficam no desenho
+ * enquanto o jogador conserta, e somem quando ele muda as peças ou as ligações.
  *
  * Projeto reprovado: a lápis vermelho, porque é o que precisa ser corrigido. Projeto
  * aprovado: em amarelo de aviso. As perdas couberam no que a prancha tolera, então a
@@ -64,7 +64,7 @@ function loop(cx: number, cy: number, rx: number, ry: number, seed: number): str
   return d
 }
 
-/** Uma anotação já no lugar: a peça, o que se perdeu nela, e onde ficam o círculo e o recado. */
+/** Uma anotação já no lugar: a peça, o que aconteceu nela, e onde ficam o círculo e o recado. */
 interface Mark {
   node: PieceNode
   causes: Cause[]

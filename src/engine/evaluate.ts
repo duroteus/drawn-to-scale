@@ -1,6 +1,6 @@
-import { specOf } from './pieces.ts'
+import { balanceOf, specOf } from './pieces.ts'
 import { simulate } from './simulate.ts'
-import type { Cause, Check, CrashCase, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, Verdict } from './types.ts'
+import type { Cause, Check, CrashCase, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
 
 export function costOf(design: Design, level?: Pick<Level, 'packets'>): number {
   let total = 0
@@ -112,21 +112,90 @@ function check(req: Requirement, run: SimRun, cost: number): Check {
   return { req, value, pass: value <= req.max, series }
 }
 
-function causes(run: SimRun): Cause[] {
-  const map = new Map<string, Cause>()
-  const add = (reason: Cause['reason'], node: number, job: boolean) => {
-    const key = `${reason}:${node}:${job}`
-    const c = map.get(key)
-    if (c) c.count++
-    else map.set(key, { reason, node, count: 1, job })
+/** Foi atendido, mas depois do tempo que este requisito pede? */
+function isLate(r: ReqRec, req: TimeLimit): boolean {
+  return r.ok && matches(r, req.kinds) && r.t1 - r.t0 > req.max
+}
+
+/** Os motivos em que faltou lugar pra atender: são os que uma divisão melhor também resolveria. */
+const CROWDED: Cause['reason'][] = ['late', 'timeout', 'memory', 'overload']
+
+/**
+ * De quanto do tempo de fila um vizinho precisa ter tido núcleo livre pra valer a pena dizer.
+ * Medido nas pranchas avançadas: daí pra cima, dividir os pedidos de outro jeito corta a
+ * demora em mais de 90% dos desenhos. Abaixo, quase nunca.
+ */
+const SPARE = 0.8
+
+/**
+ * O vizinho que estava com núcleo livre enquanto esta peça tinha fila, se havia um. Só no modo
+ * avançado: no básico não é o jogador quem escolhe como o balanceador divide. E no rodízio
+ * ponderado não conta: ele já dá a cada um a parte dos núcleos dele, e o que falta à máquina
+ * pequena é núcleo, porque poucos pedidos juntos já enchem ela.
+ */
+function spareBeside(run: SimRun, design: Design, level: Level, node: number): number | undefined {
+  if (!level.packets) return undefined
+  const { nodes, wires } = design
+  const blind = new Set(nodes.flatMap((n) => (n.kind === 'lb' && balanceOf(n) !== 'weighted' ? [n.id] : [])))
+  const feeds = (i: number) => wires.flatMap((w) => (w.to === nodes[i].id && blind.has(w.from) ? [w.from] : []))
+  const front = feeds(node)
+  const beside = nodes.flatMap((n, i) => (i !== node && feeds(i).some((lb) => front.includes(lb)) ? [{ i, slots: specOf(n, level.packets).slots, free: 0 }] : []))
+  const { frames } = run
+  let queued = 0
+  for (let at = 0; at < frames.count * frames.n; at += frames.n) {
+    if (!frames.queue[at + node]) continue
+    queued++
+    for (const other of beside) if (frames.up[at + other.i] === 1 && frames.busy[at + other.i] < other.slots) other.free++
   }
+  const most = beside.reduce((best, other) => (other.free > best.free ? other : best), { i: -1, free: 0 })
+  return most.free && most.free >= queued * SPARE ? most.i : undefined
+}
+
+/**
+ * O que aconteceu com os pedidos, do que mais importa pro que menos importa. Quem demorou só
+ * entra quando o tempo reprova: com ele em dia, a demora coube no que a prancha tolera.
+ */
+function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cause[] {
+  const map = new Map<string, Cause>()
+  const add = (cause: Cause) => {
+    const key = `${cause.reason}:${cause.node}:${cause.job}`
+    const known = map.get(key)
+    if (known) known.count++
+    else map.set(key, cause)
+  }
+  const limits = checks.flatMap(({ req, pass }) => (req.type === 'p95' && !pass ? [req] : []))
   for (const r of run.reqs) {
     // Pedido de robô que deu erro não é perda: é o que se quer.
     if (r.bot) continue
-    if (!r.ok && r.reason) add(r.reason, r.at ?? r.where, false)
-    else if (r.ok && r.jobFail) add(r.jobFail, r.jobAt ?? r.where, true)
+    if (!r.ok && r.reason) add({ reason: r.reason, node: r.at ?? r.where, count: 1, job: false })
+    else if (r.ok && r.jobFail) add({ reason: r.jobFail, node: r.jobAt ?? r.where, count: 1, job: true })
+    const req = limits.find((limit) => isLate(r, limit))
+    if (req) add({ reason: 'late', node: r.held, count: 1, job: false, req })
   }
-  return [...map.values()].sort((a, b) => b.count - a.count)
+  const all = [...map.values()].sort((a, b) => b.count - a.count)
+  for (const c of all) {
+    const spare = CROWDED.includes(c.reason) ? spareBeside(run, design, level, c.node) : undefined
+    if (spare !== undefined) c.spare = spare
+  }
+  const late = all.filter((c) => c.reason === 'late')
+  const lost = all.filter((c) => c.reason !== 'late')
+  // Só o tempo reprovou: a demora vem na frente, e a perda, que coube, depois. Se a perda também
+  // reprova, ela continua na frente, e a demora ganha uma linha logo em seguida: costuma ser a
+  // mesma peça que não dá conta.
+  if (!lossFails(checks)) return [...late, ...lost]
+  return [...lost.slice(0, 1), ...late.slice(0, 1), ...lost.slice(1), ...late.slice(1)]
+}
+
+const lossFails = (checks: Check[]): boolean => checks.some((c) => !c.pass && (c.req.type === 'success' || c.req.type === 'jobs'))
+
+/** O que se perdeu num ensaio reprovado pela demora: nada, o que a prancha tolera, ou o bastante pra reprovar também. */
+export type LossBeside = 'none' | 'tolerated' | 'failed'
+
+/** O projeto foi reprovado pela demora das respostas? Se foi, diz também o que houve com as perdas. */
+export function tooSlow(verdict: Verdict): LossBeside | null {
+  if (!verdict.causes.some((c) => c.reason === 'late')) return null
+  if (lossFails(verdict.checks)) return 'failed'
+  return verdict.causes.every((c) => c.reason === 'late') ? 'none' : 'tolerated'
 }
 
 export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
@@ -135,7 +204,7 @@ export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
   return {
     passed: checks.every((c) => c.pass),
     checks,
-    causes: causes(run),
+    causes: causes(run, design, level, checks),
     total: run.reqs.filter((r) => !r.bot).length,
     ok: run.reqs.filter((r) => r.ok && !r.bot).length,
     cost,
@@ -143,22 +212,22 @@ export function evaluate(run: SimRun, design: Design, level: Level): Verdict {
 }
 
 /** O tempo de resposta medido. Sem nenhum pedido atendido não há tempo: é o pior de todos. */
-function slowness(verdict: Verdict): number {
+function timeOf(verdict: Verdict): number {
   const value = verdict.checks.find((c) => c.req.type === 'p95')?.value ?? 0
   return Number.isNaN(value) ? Infinity : value
 }
 
 /**
- * Qual de dois ensaios do mesmo desenho foi pior: o que descumpriu mais requisitos. Entre
- * dois que passaram, o mais lento, que é o de nota menor (o custo é o mesmo). Entre dois
- * reprovados, o que perdeu mais pedidos.
+ * Qual de dois ensaios do mesmo desenho foi pior: o que descumpriu mais requisitos. No empate,
+ * o que perdeu mais pedidos. Se a perda coube nos dois, o mais lento: entre aprovados é o de
+ * nota menor (o custo é o mesmo), e entre reprovados é o que mostra melhor o que reprovou.
  */
 function isWorse(a: Verdict, b: Verdict): boolean {
   const broken = (v: Verdict) => v.checks.filter((c) => !c.pass).length
   if (broken(a) !== broken(b)) return broken(a) > broken(b)
-  const [slow, lost] = [slowness(a) - slowness(b), b.ok - a.ok]
+  const [slow, lost] = [timeOf(a) - timeOf(b), b.ok - a.ok]
   // Infinito menos infinito não é número: os dois sem resposta nenhuma empatam no tempo.
-  return (a.passed ? slow || lost : lost || slow) > 0
+  return (lossFails(a.checks) || lossFails(b.checks) ? lost || slow : slow || lost) > 0
 }
 
 /**

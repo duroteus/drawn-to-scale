@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runTest } from '../engine/evaluate.ts'
 import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
-import type { Cause, Design, FailReason, PieceKind, PieceNode, Requirement, SimEvent } from '../engine/types.ts'
+import type { Cause, Design, FailReason, PieceKind, PieceNode, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS } from '../game/levels.ts'
 import { scopeOf } from '../game/scope.ts'
@@ -133,6 +133,17 @@ const REASONS: Record<FailReason, true> = {
   'job-stuck': true,
 }
 const reasons = Object.keys(REASONS) as FailReason[]
+
+/** Respostas que passaram do tempo, na peça que mais segurou elas. */
+const late = (node: number, count: number, ...kinds: ReqKind[]): Cause => ({ reason: 'late', node, count, job: false, req: { type: 'p95', max: 2500, ...(kinds.length ? { kinds } : {}) } })
+
+/** Tudo o que o laudo pode contar sobre uma peça. */
+const causesAt = (node: number, count: number): Cause[] => [
+  ...reasons.map((reason): Cause => ({ reason, node, count, job: reason === 'job-stuck' })),
+  late(node, count),
+  late(node, count, 'read'),
+  { ...late(node, count), spare: at('server') },
+]
 
 const EVENTS: Record<SimEvent['code'], SimEvent[]> = {
   phase: [{ t: 0, tone: 'info', code: 'phase', index: 0 }],
@@ -446,10 +457,10 @@ describe('narração e laudo', () => {
 
   it('todo motivo de falha tem linha no laudo e recado a lápis, no singular e no plural', () => {
     for (const code of LOCALES) {
-      for (const reason of reasons) {
-        for (const node of KIND_ORDER.keys()) {
-          for (const count of [1, 2, 37]) {
-            const cause: Cause = { reason, node, count, job: reason === 'job-stuck' }
+      for (const node of KIND_ORDER.keys()) {
+        for (const count of [1, 2, 37]) {
+          for (const cause of causesAt(node, count)) {
+            const { reason } = cause
             sound(ALL[code].cause(cause, everything, ALL[code].requests), `${code}: ${reason} em ${KIND_ORDER[node]} × ${count}`)
             sound(ALL[code].mark(cause), `${code}: marca ${reason}`)
             for (const where of SCOPES) {
@@ -468,9 +479,7 @@ describe('narração e laudo', () => {
 
   it('o recado a lápis é curto o bastante pra caber ao lado da peça', () => {
     for (const code of LOCALES) {
-      for (const reason of reasons) {
-        expect(ALL[code].mark({ reason, node: 0, count: 128, job: false }).length, `${code}: ${reason}`).toBeLessThanOrEqual(22)
-      }
+      for (const cause of causesAt(0, 128)) expect(ALL[code].mark(cause).length, `${code}: ${cause.reason}`).toBeLessThanOrEqual(22)
     }
   })
 
@@ -599,6 +608,23 @@ describe('português', () => {
     expect(pt.cause(cause('no-entry', 0, 29), design, pt.requests)).toBe('29 pedidos sem ter pra onde ir: os usuários não estão ligados a nenhuma peça.')
   })
 
+  it('conta quem foi atendido tarde demais, com o nome que o pedido tem na prancha', () => {
+    const line = (c: Cause) => pt.cause(c, design, pt.requests)
+    expect(line(late(1, 52))).toBe('52 respostas demoraram mais de 2,5 s. A espera mais longa foi no Servidor A.')
+    expect(line(late(1, 1))).toBe('1 resposta demorou mais de 2,5 s. A espera mais longa foi no Servidor A.')
+    expect(line(late(2, 9, 'read'))).toBe('9 consultas demoraram mais de 2,5 s. A espera mais longa foi na Fila.')
+    expect(line(late(1, 9, 'read', 'write'))).toMatch(/^9 respostas demoraram/)
+    expect(pt.mark(late(1, 52))).toBe('52 demoraram aqui')
+    expect(pt.mark(late(1, 1))).toBe('1 demorou aqui')
+  })
+
+  it('reprovado pela demora, o laudo e a narração não falam só de pedido perdido', () => {
+    expect(pt.report.slow('none')).toBe('Mas parte das respostas demorou mais do que a prancha pede.')
+    expect(pt.report.slow('tolerated')).toBe('Isso a prancha tolera. O que ela não aceita é a demora das respostas.')
+    expect(pt.report.slow('failed')).toBe('E parte das respostas demorou mais do que a prancha pede.')
+    expect(pt.voice.failedTime).toBe('Reprovado. As anotações em vermelho mostram onde os pedidos ficaram esperando.')
+  })
+
   it('tem um recado curto pra cada motivo', () => {
     expect(pt.mark(cause('overload', 1, 76))).toBe('recusou 76')
     expect(pt.mark(cause('no-db', 1, 3))).toBe('sem banco')
@@ -653,7 +679,40 @@ describe('português', () => {
     expect(pt.advise(cause('timeout', 2, 2), alone, lab).fix).toContain('uma máquina maior tem mais núcleos')
     expect(pt.explain(cause('memory', 1, 6), alone, lab)).toContain('GB de memória')
     expect(pt.advise(cause('memory', 1, 6), alone, lab).fix).toContain('família Memória')
+    // A memória também enche porque falta núcleo, e num banco porque chega leitura demais.
+    expect(pt.advise(cause('memory', 1, 6), alone, lab).fix).toContain('de mais núcleos, pra que os pedidos saiam antes de encher')
+    expect(pt.advise(cause('memory', 2, 6), alone, lab).fix).toBe(
+      'Pra evitar, o banco precisa de mais memória (uma máquina maior, ou da família Memória) ou de menos espera lá dentro: mais núcleos atendem mais rápido, um cache responde as leituras repetidas sem chegar nele e uma réplica divide as leituras com o banco principal.',
+    )
+    expect(pt.advise(cause('memory', 2, 6), alone, machines('here', 'write')).fix).not.toMatch(/cache|réplica/)
     expect(pt.advise(cause('fault', 1, 6), alone, lab).fix).toMatch(/^Não dá pra zerar: enquanto o defeito durar/)
+  })
+
+  it('na demora, explica a espera e aponta o vizinho que tinha folga', () => {
+    const { alone } = hinted
+    const lab = machines('here', 'read')
+    const two: Design = { ...alone, nodes: alone.nodes.map((n) => (n.kind === 'server' ? { ...n, machine: 'C2' } : n)) }
+    expect(pt.explain(late(1, 9), alone, lab)).toBe(
+      'Os pedidos foram atendidos, mas a resposta passou dos 2,5 s que a prancha pede, e foi aqui que eles ficaram mais tempo. É um núcleo só, que cuida de um pedido por vez: com ele ocupado, quem chega espera.',
+    )
+    expect(pt.explain(late(1, 9), two, lab)).toContain('São 2 núcleos, e cada um cuida de um pedido por vez: com todos ocupados, quem chega espera.')
+    expect(pt.explain(late(1, 9), alone, scope('here', 'read'))).toContain('O Servidor A atende 6 de cada vez: com as vagas ocupadas, quem chega espera.')
+    // Sem folga em ninguém, a saída é a de sempre. Com folga, é dividir melhor antes de comprar.
+    expect(pt.advise(late(1, 9), two, lab)).toEqual(pt.advise(cause('timeout', 1, 9), two, lab))
+    const spare = { ...late(1, 9), spare: 5 }
+    expect(pt.explain(spare, two, lab)).toMatch(/ Enquanto isso, o Worker A tinha núcleo livre\.$/)
+    expect(pt.advise(spare, two, lab).fix).toBe(
+      'Pra evitar, dá pra usar a folga que já existe antes de pôr mais máquina: o quanto cada servidor recebe depende de como o balanceador distribui os pedidos. Se não bastar, este servidor precisa de mais núcleos.',
+    )
+  })
+
+  it('não manda trocar a máquina que já veio comprada', () => {
+    const { alone } = hinted
+    const bought: Design = { ...alone, nodes: alone.nodes.map((n) => (n.kind === 'server' ? { ...n, machine: 'C2', locked: true } : n)) }
+    const lab = machines('here')
+    const fix = 'Esta máquina já está comprada, e não dá pra trocar. Pra evitar, divida os pedidos dela com mais servidores atrás de um balanceador, ou com servidores maiores.'
+    for (const c of [late(1, 9), cause('timeout', 1, 9), cause('overload', 1, 9), cause('memory', 1, 9)]) expect(pt.advise(c, bought, lab).fix, c.reason).toBe(fix)
+    expect(pt.advise({ ...late(1, 9), spare: 5 }, bought, lab).fix).not.toContain('mais núcleos')
   })
 
   it('diz o que evitaria, só com o que serve no ensaio', () => {
@@ -763,6 +822,19 @@ describe('inglês', () => {
     expect(en.report.lost(5, 30)).toBe('5 of 30 requests were lost.')
   })
 
+  it('tells who was answered too late, with the name requests have on the sheet', () => {
+    const line = (c: Cause) => en.cause(c, design, en.requests)
+    expect(line(late(1, 52))).toBe('52 replies took more than 2.5 s. The longest wait was at Server A.')
+    expect(line(late(1, 1))).toBe('1 reply took more than 2.5 s. The longest wait was at Server A.')
+    expect(line(late(2, 9, 'read'))).toBe('9 lookups took more than 2.5 s. The longest wait was at the Queue.')
+    expect(en.mark(late(1, 52))).toBe('52 were slow here')
+    expect(en.mark(late(1, 1))).toBe('1 was slow here')
+    expect(en.report.slow('none')).toBe('But some of the replies took longer than the sheet allows.')
+    expect(en.report.slow('tolerated')).toBe("The sheet allows that. What it doesn't allow is how long the replies took.")
+    expect(en.report.slow('failed')).toBe('And some of the replies took longer than the sheet allows.')
+    expect(en.voice.failedTime).toBe('Rejected. The red notes show where requests were left waiting.')
+  })
+
   it('explains the case in the hint, with the engine numbers and following the wiring', () => {
     const { alone, failover, onlyReplica, pulled } = hinted
     expect(en.explain(cause('overload', 1, 9), alone, scope('here'))).toBe(
@@ -807,7 +879,38 @@ describe('inglês', () => {
     expect(en.advise(cause('timeout', 2, 2), alone, lab).fix).toContain('a bigger machine has more cores')
     expect(en.explain(cause('memory', 1, 6), alone, lab)).toContain('GB of memory')
     expect(en.advise(cause('memory', 1, 6), alone, lab).fix).toContain('Memory family')
+    expect(en.advise(cause('memory', 1, 6), alone, lab).fix).toContain('more cores, so that requests leave before it fills up')
+    expect(en.advise(cause('memory', 2, 6), alone, lab).fix).toBe(
+      'To avoid it, the database needs more memory (a bigger machine, or one from the Memory family) or a shorter wait inside it: more cores answer faster, a cache answers repeated reads without reaching it, and a replica shares the reads with the main database.',
+    )
+    expect(en.advise(cause('memory', 2, 6), alone, machines('here', 'write')).fix).not.toMatch(/cache|replica/)
     expect(en.advise(cause('fault', 1, 6), alone, lab).fix).toMatch(/^It can't go to zero: while the fault lasts/)
+  })
+
+  it('on slow replies, explains the wait and points to the neighbor with room to spare', () => {
+    const { alone } = hinted
+    const lab = machines('here', 'read')
+    const two: Design = { ...alone, nodes: alone.nodes.map((n) => (n.kind === 'server' ? { ...n, machine: 'C2' } : n)) }
+    expect(en.explain(late(1, 9), alone, lab)).toBe(
+      'The requests were served, but the reply took longer than the 2.5 s the sheet asks for, and this is where they spent the most time. It is a single core, handling one request at a time: with it busy, whatever arrives has to wait.',
+    )
+    expect(en.explain(late(1, 9), two, lab)).toContain('There are 2 cores, each handling one request at a time: with all of them busy, whatever arrives has to wait.')
+    expect(en.explain(late(1, 9), alone, scope('here', 'read'))).toContain('Server A handles 6 at a time: with the slots taken, whatever arrives has to wait.')
+    expect(en.advise(late(1, 9), two, lab)).toEqual(en.advise(cause('timeout', 1, 9), two, lab))
+    const spare = { ...late(1, 9), spare: 5 }
+    expect(en.explain(spare, two, lab)).toMatch(/ Meanwhile, Worker A had a free core\.$/)
+    expect(en.advise(spare, two, lab).fix).toBe(
+      "To avoid it, use the room there already is before adding another machine: how much each server gets depends on how the load balancer splits the requests. If that isn't enough, this server needs more cores.",
+    )
+  })
+
+  it('does not suggest swapping a machine that came already bought', () => {
+    const { alone } = hinted
+    const bought: Design = { ...alone, nodes: alone.nodes.map((n) => (n.kind === 'server' ? { ...n, machine: 'C2', locked: true } : n)) }
+    const lab = machines('here')
+    const fix = "This machine is already bought and can't be swapped. To avoid it, split its requests with more servers behind a load balancer, or with bigger ones."
+    for (const c of [late(1, 9), cause('timeout', 1, 9), cause('overload', 1, 9), cause('memory', 1, 9)]) expect(en.advise(c, bought, lab).fix, c.reason).toBe(fix)
+    expect(en.advise({ ...late(1, 9), spare: 5 }, bought, lab).fix).not.toContain('more cores')
   })
 
   it('says what would avoid it, using only what fits the test', () => {

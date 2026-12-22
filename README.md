@@ -10,7 +10,7 @@ A system design game. Each level (a _sheet_) brings a client request, a set of p
 
 ![On the Front-page news sheet, the only server filled up and started refusing requests](docs/ensaio-en.jpg)
 
-The report explains what went wrong. If the design fails, the reviewer circles the point where requests were lost in red pencil. The marks stay on the sheet until you change the design.
+The report explains what went wrong. If the design fails, the reviewer circles in red pencil the point where requests were lost or kept waiting. The marks stay on the sheet until you change the design.
 
 ![The report marks the 147 requests refused by Server A](docs/laudo-en.jpg)
 
