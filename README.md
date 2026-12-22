@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt-BR.md)
 
-[**Play in the browser**](https://www.drawntoscale.dev/?lang=en) · [Watch the demo](public/demo.gif) · [Run locally](#running-it)
+[**Play in the browser**](https://www.drawntoscale.dev/?lang=en) · [Watch the demo](public/demo-en.gif) · [Run locally](#running-it)
 
 A system design game. Each level (a _sheet_) brings a client request, a set of parts and a load test. Build an architecture, run the test and watch requests travel through the drawing.
 
