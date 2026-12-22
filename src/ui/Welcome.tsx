@@ -82,7 +82,8 @@ export function WelcomeDialog() {
             {ONLINE && ` ${t.welcome.signIn}`} {t.welcome.source}{' '}
             <a href={REPO} target="_blank" rel="noreferrer">
               {t.welcome.github}
-            </a>
+            </a>{' '}
+            {t.welcome.brands}
           </p>
         </details>
         <footer className="welcome__foot">

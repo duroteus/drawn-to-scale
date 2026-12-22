@@ -53,3 +53,9 @@ Uma versão do jogo publicada por outra pessoa precisa de nome, arte e textos pr
 ### Partes de terceiros
 
 As fontes Recursive e Bagel Fat One são distribuídas sob a SIL Open Font License 1.1. As bibliotecas listadas em `package.json` mantêm as licenças delas.
+
+## Marcas de terceiros / Third-party trademarks
+
+O jogo pode mostrar as peças com o nome que cada serviço tem na AWS, no Google Cloud e na Azure. Esses nomes são marcas de suas donas (Amazon, Google e Microsoft). O Drawn to Scale não é ligado a nenhuma delas, nem patrocinado ou aprovado por elas.
+
+The game can show its parts under the name each service has on AWS, Google Cloud and Azure. Those names are trademarks of their owners (Amazon, Google and Microsoft). Drawn to Scale is not affiliated with, sponsored by or endorsed by any of them.

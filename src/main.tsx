@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import { followLocale } from './i18n/index.ts'
 import { startOnline } from './online/online.ts'
+import { followNames } from './state/names.ts'
 import { followAddress } from './state/address.ts'
 import './styles/tokens.css'
 import './styles/art.css'
@@ -17,6 +18,7 @@ import './styles/sheets.css'
 import './styles/motion.css'
 
 followLocale()
+followNames()
 followAddress()
 startOnline()
 

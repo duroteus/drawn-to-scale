@@ -5,6 +5,7 @@ import type { PieceNode } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
+import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, chosenProvider, setProvider } from '../i18n/provider.ts'
 import { clearWireRefusal, connect, designOf, disconnect, game, levelOf, pickEndpoint, redo, resetSheet, select, setLayout, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
@@ -59,6 +60,9 @@ function Tools() {
   const canUndo = useStore(game, (s) => s.past.length > 0)
   const canRedo = useStore(game, (s) => s.future.length > 0)
   const onlyDrawing = useStore(drawingOnly, (v) => v)
+  const mask = useStore(chosenProvider, (v) => v)
+  // Os nomes dos provedores só entram no modo avançado.
+  const canMask = useStore(game, (s) => levelOf(s).kind === 'advanced')
   const t = useT()
   return (
     <div className="board__tools" role="toolbar" aria-label={t.board.tools}>
@@ -84,6 +88,16 @@ function Tools() {
         <Icon name="label" />
         {t.board.drawingOnly}
       </button>
+      {canMask && (
+        <div className="tool names" role="radiogroup" aria-label={t.board.names} title={t.board.namesHint}>
+          <span className="names__caption" aria-hidden="true">{t.board.names}</span>
+          {[null, ...PROVIDERS].map((p) => (
+            <button key={p ?? 'game'} type="button" role="radio" aria-checked={mask === p} title={p ? PROVIDER_NAME[p] : undefined} onClick={() => setProvider(p)}>
+              {p ? PROVIDER_SHORT[p] : t.board.namesPlain}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

@@ -293,6 +293,12 @@ export interface Messages extends ChoiceTexts {
     reset: string
     resetHint: string
     /** A chave que esconde os nomes embaixo das peças. */
+    /** A máscara de nomes: o rótulo do seletor, a explicação e a opção sem máscara. */
+    names: string
+    namesHint: string
+    namesPlain: string
+    /** Com a máscara ligada, na ficha da peça: de que peça do jogo é aquele nome. `null` se o nome não mudou. */
+    alias(kind: PieceKind): string | null
     drawingOnly: string
     drawingOnlyHint: string
     wire(from: string, to: string): string
@@ -701,6 +707,8 @@ export interface Messages extends ChoiceTexts {
     /** Só com o placar ligado: o login é opcional. */
     signIn: string
     source: string
+    /** As marcas dos provedores de nuvem não são do jogo. */
+    brands: string
     github: string
     start: string
     /** O link no índice de pranchas que abre as boas-vindas de novo. */

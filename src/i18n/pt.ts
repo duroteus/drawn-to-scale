@@ -4,6 +4,7 @@ import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../eng
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
+import { aliasOf, masked, provider } from './provider.ts'
 import { cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
@@ -27,7 +28,7 @@ function secs(ms: number): string {
 
 // ───────────── peças ─────────────
 
-const pieces: Record<PieceKind, PieceText> = {
+const plain: Record<PieceKind, PieceText> = {
   client: {
     label: 'Usuários',
     name: 'Usuários',
@@ -116,6 +117,9 @@ const pieces: Record<PieceKind, PieceText> = {
   },
 }
 
+/** Com uma máscara de provedor escolhida, o nome de cada peça é o do serviço (ver provider.ts). */
+const pieces = masked(plain, 'pt')
+
 const name = namer(pieces)
 
 // ───────────── nomes com artigo ─────────────
@@ -136,18 +140,30 @@ const GENDER: Record<PieceKind, Gender> = {
   partner: 'o',
 }
 
+/**
+ * O nome dentro de uma frase. Com a máscara, a palavra do jogo vai na frente do nome do
+ * serviço ("o servidor EC2 A", "a fila SQS"): a frase continua concordando, e quem lê liga o
+ * conceito ao nome.
+ */
+function inPhrase(p: PieceRef): string {
+  const alias = aliasOf(p.kind, 'pt')
+  if (!alias || alias.whole) return name(p)
+  const word = p.kind === 'cdn' ? plain.cdn.label : plain[p.kind].label.toLowerCase()
+  return `${word} ${name(p)}`
+}
+
 /** "o Servidor A", "a Fila" */
-const the = (p: PieceRef) => `${GENDER[p.kind]} ${name(p)}`
+const the = (p: PieceRef) => `${GENDER[p.kind]} ${inPhrase(p)}`
 /** "O Servidor A" */
 const The = (p: PieceRef) => cap(the(p))
 /** "do Servidor A", "da Fila" */
-const ofThe = (p: PieceRef) => `d${GENDER[p.kind]} ${name(p)}`
+const ofThe = (p: PieceRef) => `d${GENDER[p.kind]} ${inPhrase(p)}`
 /** "no Servidor A", "na Fila" */
-const inThe = (p: PieceRef) => `n${GENDER[p.kind]} ${name(p)}`
+const inThe = (p: PieceRef) => `n${GENDER[p.kind]} ${inPhrase(p)}`
 /** "pro Servidor A", "pra Fila" */
 function toThe(p: PieceRef): string {
   const g = GENDER[p.kind]
-  return `${g === 'a' ? 'pra' : g === 'o' ? 'pro' : 'pros'} ${name(p)}`
+  return `${g === 'a' ? 'pra' : g === 'o' ? 'pro' : 'pros'} ${inPhrase(p)}`
 }
 
 // ───────────── por que duas peças não se ligam ─────────────
@@ -1621,6 +1637,15 @@ export const pt: Messages = {
     redoHint: 'Refazer (Ctrl+Shift+Z)',
     reset: 'Recomeçar',
     resetHint: 'Voltar ao desenho original desta prancha',
+    names: 'Nomes',
+    namesHint: 'Mostrar as peças com o nome que cada serviço tem na AWS, no Google Cloud ou na Azure. Só o nome muda.',
+    namesPlain: 'Padrão',
+    alias(kind) {
+      const chosen = provider.get()
+      if (!chosen || !aliasOf(kind, 'pt')) return null
+      const at = { aws: 'na AWS', gcp: 'no Google Cloud', azure: 'na Azure' }[chosen]
+      return `É ${GENDER[kind]} ${plain[kind].name} do jogo, com o nome que tem ${at}.`
+    },
     drawingOnly: 'Só desenho',
     drawingOnlyHint: 'Esconder os nomes embaixo das peças. Eles aparecem ao passar o mouse ou escolher a peça.',
     wire: (from, to) => `Ligação de ${from} pra ${to}`,
@@ -2082,6 +2107,7 @@ export const pt: Messages = {
     saved: 'Seu progresso fica salvo neste navegador.',
     signIn: 'Entrar com o GitHub é opcional: serve pra ver como os outros resolveram e guardar o progresso na sua conta.',
     source: 'O jogo é de graça e tem código aberto.',
+    brands: 'AWS, Google Cloud e Azure são marcas de suas donas: o jogo não é ligado a nenhuma delas.',
     github: 'Ver no GitHub',
     start: 'Começar',
     again: 'O que é o Drawn to Scale?',

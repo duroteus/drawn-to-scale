@@ -3,6 +3,7 @@ import { useStore } from '../state/store.ts'
 import type { Locale } from './detect.ts'
 import { en } from './en.ts'
 import { locale } from './locale.ts'
+import { provider } from './provider.ts'
 import { pt } from './pt.ts'
 import type { Messages, SheetWords } from './types.ts'
 
@@ -24,8 +25,17 @@ export function wordsOf(m: Messages, level: GameLevel): SheetWords {
 
 /** Os textos no idioma em uso. O componente é redesenhado quando o idioma muda. */
 export function useT(): Messages {
-  return MESSAGES[useStore(locale, (current) => current)]
+  const code = useStore(locale, (current) => current)
+  const mask = useStore(provider, (current) => current)
+  // Trocar a máscara de nomes muda o que os textos devolvem: cada combinação tem a sua
+  // referência, pra quem guarda resultado calculado a partir dos textos refazer a conta.
+  const key = `${code}:${mask ?? ''}`
+  let view = VIEWS.get(key)
+  if (!view) VIEWS.set(key, (view = mask ? { ...MESSAGES[code] } : MESSAGES[code]))
+  return view
 }
+
+const VIEWS = new Map<string, Messages>()
 
 /**
  * Mantém a página no idioma em uso: o atributo `lang` (leitor de tela, hifenização,

@@ -123,6 +123,7 @@ export function KindDetail({ kind }: { kind: PieceKind }) {
         <Model kind={kind} size={52} />
         {t.pieces[kind].name}
       </h2>
+      {t.board.alias(kind) && <p className="detail__meta detail__alias">{t.board.alias(kind)}</p>}
       <About kind={kind} spec={SPECS[kind]} level={level} node={{}} />
       <p className="detail__meta">
         {onMachine
@@ -162,6 +163,7 @@ export function PieceDetail({ id }: { id: string }) {
         <Model kind={node.kind} size={52} />
         {t.pieceName(node)}
       </h2>
+      {t.board.alias(node.kind) && <p className="detail__meta detail__alias">{t.board.alias(node.kind)}</p>}
       <About kind={node.kind} spec={specOf(node, level.packets)} level={level} node={node}>
         {decides && picker}
       </About>

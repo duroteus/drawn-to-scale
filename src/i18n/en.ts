@@ -4,6 +4,7 @@ import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../eng
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
+import { PROVIDER_NAME, aliasOf, masked, provider } from './provider.ts'
 import { cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
 
@@ -40,7 +41,7 @@ function secs(ms: number): string {
 
 // ───────────── peças ─────────────
 
-const pieces: Record<PieceKind, PieceText> = {
+const plain: Record<PieceKind, PieceText> = {
   client: {
     label: 'Users',
     name: 'Users',
@@ -129,12 +130,20 @@ const pieces: Record<PieceKind, PieceText> = {
   },
 }
 
+/** Com uma máscara de provedor escolhida, o nome de cada peça é o do serviço (ver provider.ts). */
+const pieces = masked(plain, 'en')
+
 const name = namer(pieces)
 
 // ───────────── nomes com artigo ─────────────
 
 /** "Server A" dispensa artigo; peça sem marca leva: "the Queue". */
-const the = (p: PieceRef) => (p.tag ? name(p) : `the ${name(p)}`)
+const the = (p: PieceRef) => {
+  if (p.tag) return name(p)
+  // Com a máscara, a palavra do jogo vai depois do nome do serviço: "the SQS queue".
+  const alias = aliasOf(p.kind, 'en')
+  return alias && !alias.whole ? `the ${name(p)} ${p.kind === 'cdn' ? plain.cdn.label : plain[p.kind].label.toLowerCase()}` : `the ${name(p)}`
+}
 /** "The Queue" */
 const The = (p: PieceRef) => cap(the(p))
 /** Só os usuários são plural. */
@@ -1571,6 +1580,14 @@ export const en: Messages = {
     redoHint: 'Redo (Ctrl+Shift+Z)',
     reset: 'Start over',
     resetHint: "Go back to this sheet's original drawing",
+    names: 'Names',
+    namesHint: 'Show the parts under the name each service has on AWS, Google Cloud or Azure. Only the name changes.',
+    namesPlain: 'Default',
+    alias(kind) {
+      const chosen = provider.get()
+      if (!chosen || !aliasOf(kind, 'en')) return null
+      return `The game's ${plain[kind].name}, under its ${PROVIDER_NAME[chosen]} name.`
+    },
     drawingOnly: 'Drawing only',
     drawingOnlyHint: 'Hide the names under the parts. They show up when you hover over or pick a part.',
     wire: (from, to) => `Connection from ${from} to ${to}`,
@@ -2029,6 +2046,7 @@ export const en: Messages = {
     saved: 'Your progress is saved in this browser.',
     signIn: 'Signing in with GitHub is optional: it lets you see how others solved each sheet and keeps your progress in your account.',
     source: 'The game is free and open source.',
+    brands: 'AWS, Google Cloud and Azure are trademarks of their owners: the game is not affiliated with any of them.',
     github: 'See it on GitHub',
     start: 'Start',
     again: 'What is Drawn to Scale?',

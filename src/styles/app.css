@@ -1324,6 +1324,62 @@ button.cases__row:hover {
   color: var(--paper-hi);
 }
 
+/* A máscara de nomes: uma chave como a de idioma, na mesma caixa dos botões da folha. */
+.names {
+  display: inline-flex;
+  gap: 1px;
+  align-items: center;
+  width: auto;
+  padding: 0 3px 0 9px;
+  cursor: default;
+}
+
+.names__caption {
+  margin-right: 6px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 580;
+}
+
+.names button {
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  font-size: 12px;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.names button[aria-checked='true'] {
+  background: var(--ink);
+  color: #fff;
+  font-weight: 720;
+}
+
+/* Em tela estreita não cabe tudo numa linha: a palavra sai, e a chave desce pra linha de baixo. */
+@media (max-width: 700px) {
+  .board__tools {
+    flex-wrap: wrap;
+    max-width: calc(100% - 20px);
+  }
+
+  .names {
+    padding-left: 3px;
+  }
+
+  .names__caption {
+    display: none;
+  }
+
+  .names button {
+    height: 24px;
+    padding: 0 9px;
+  }
+}
+
 /* Convenção de desenho: o que já existia vai em traço mais leve que o que é novo. */
 .token.is-existing {
   --m-line: #4a4fa6;
