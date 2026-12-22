@@ -3,7 +3,7 @@ import { useT } from '../i18n/index.ts'
 import { REPO } from '../links.ts'
 import { ONLINE } from '../online/online.ts'
 import { useStore } from '../state/store.ts'
-import { closeWelcome, introPlaying, welcomeOpen } from '../state/ui.ts'
+import { closeWelcome, introPlaying, invitation, welcomeOpen } from '../state/ui.ts'
 import { beginTutorial, tutorial } from '../state/tutorial.ts'
 import { Model } from './art.tsx'
 import { Icon } from './Symbol.tsx'
@@ -25,7 +25,7 @@ export function WelcomeDialog() {
     if (!el) return
     // Lê a abertura direto da guarda: ela avisa num efeito de layout, antes deste rodar.
     const sync = () => {
-      const show = open && !introPlaying.get()
+      const show = open && !introPlaying.get() && !invitation.get()
       if (show && !el.open) {
         el.showModal()
         // O foco vai pro "Começar", não pro fechar: é a ação esperada.
@@ -34,7 +34,9 @@ export function WelcomeDialog() {
       if (!open && el.open) el.close()
     }
     sync()
-    return introPlaying.subscribe(sync)
+    // O convite de um link vem antes: as boas-vindas só abrem se ele for fechado sem escolha.
+    const stops = [introPlaying.subscribe(sync), invitation.subscribe(sync)]
+    return () => stops.forEach((stop) => stop())
   }, [open])
 
   return (

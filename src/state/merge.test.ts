@@ -30,6 +30,14 @@ describe('juntar o progresso do aparelho com o da conta', () => {
     expect(mergeSaves(save(), remote, isBlank)).toEqual(remote)
   })
 
+  it('quem chegou por um link continua na prancha do link ao entrar na conta', () => {
+    const remote = save({ levelId: 'maquina-maior', invited: ['deploy'], progress: { 'no-ar': { passed: true, bestCost: 300 } } })
+    const merged = mergeSaves(save({ levelId: 'embarque', invited: ['embarque'] }), remote, isBlank)
+    expect(merged.levelId).toBe('embarque')
+    expect(merged.invited).toEqual(['embarque', 'deploy'])
+    expect(merged.progress).toEqual(remote.progress)
+  })
+
   it('conta vazia fica com o do aparelho', () => {
     const local = save({ progress: { 'no-ar': { passed: true, bestCost: 300 } } })
     expect(mergeSaves(local, save(), isBlank)).toEqual(local)

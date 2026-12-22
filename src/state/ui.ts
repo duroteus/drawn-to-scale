@@ -1,3 +1,4 @@
+import type { GameLevel } from '../game/levels.ts'
 import { createStore } from './store.ts'
 
 /** O índice de pranchas está aberto? */
@@ -17,6 +18,9 @@ export const datasheetOpen = createStore(false)
 
 /** A abertura animada está na tela? As boas-vindas esperam ela sair. */
 export const introPlaying = createStore(false)
+
+/** A prancha trancada pra onde um link trouxe o jogador, enquanto ele não decide o que fazer. */
+export const invitation = createStore<GameLevel | null>(null)
 
 const WELCOMED = 'drawn-welcome'
 

@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import react from '@vitejs/plugin-react'
 import { defineConfig, isRunnableDevEnvironment, loadEnv } from 'vite'
 import type { Plugin } from 'vite'
+import { previews } from './scripts/previews.ts'
 import { VitePWA } from 'vite-plugin-pwa'
 
 /**
@@ -77,7 +78,8 @@ function installable(): Plugin[] {
       // O jogo inteiro, com as fontes: é o que permite jogar sem internet.
       globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       // A imagem da prévia de link só serve pra quem compartilha: não precisa ficar no aparelho.
-      globIgnores: ['**/og.png'],
+      // Nem as cópias da página de cada prancha: aqui o index.html atende todas.
+      globIgnores: ['**/og.png', 'p/**', 'old-shell.js'],
       navigateFallback: 'index.html',
       // Login, galeria e doação vão sempre pro servidor.
       navigateFallbackDenylist: [/^\/api\//],
@@ -91,9 +93,9 @@ export default defineConfig(({ command, mode }) => {
   // O servidor da API lê process.env (DATABASE_URL, DEV_AUTH…), como na Vercel.
   if (command === 'serve') Object.assign(process.env, loadEnv(mode, process.cwd(), ''), process.env)
   return {
-    // Caminhos relativos: o site gerado funciona em qualquer pasta do servidor, não só na raiz.
-    base: './',
-    plugins: [react(), devApi(), installable()],
+    // Caminhos a partir da raiz: a mesma página atende / e o endereço de cada prancha (/p/embarque).
+    base: '/',
+    plugins: [react(), devApi(), installable(), previews()],
     // A Vercel avisa o build de que é ela: só lá o site conta as visitas (src/main.tsx).
     // E se o servidor tem o login do GitHub: sem ele, a parte online nem aparece (src/online/online.ts).
     define: {

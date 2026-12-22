@@ -3,7 +3,7 @@ import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
 import { replay } from '../state/clock.ts'
-import { backToDrawing, game, levelOf, nextLevel, openSheet, shownRun, shownVerdict, watchCase } from '../state/game.ts'
+import { backToDrawing, furthestOpen, game, isUnlocked, levelOf, nextLevel, openSheet, shownRun, shownVerdict, watchCase } from '../state/game.ts'
 import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { Hero } from './art.tsx'
@@ -11,6 +11,9 @@ import { CauseTip } from './CauseTip.tsx'
 import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
 import { Icon } from './Symbol.tsx'
+import { LEVELS } from '../game/levels.ts'
+import { pathOf } from '../game/paths.ts'
+import { SITE } from '../links.ts'
 import { goldOf, medalOf } from '../game/medals.ts'
 import { successOf } from '../game/score.ts'
 import { ShareButton } from './Share.tsx'
@@ -93,6 +96,8 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   const level = useStore(game, levelOf)
   const practice = useStore(game, (s) => !!s.practiceReturn)
   const next = useStore(game, nextLevel)
+  // Quem chegou por um link pode aprovar uma prancha e a seguinte ainda estar trancada.
+  const locked = useStore(game, (s) => next !== undefined && !isUnlocked(s, next))
   const t = useT()
   if (!result || !design || !run || !shown) return null
 
@@ -179,10 +184,11 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       {/* A medalha do modo avançado sai da posição entre as soluções enviadas (só pra quem entrou). */}
       {outcome && points && <RankLine levelId={level.id} />}
 
-      {/* Aprovou: a frase pronta pra mostrar o resultado, com o link do jogo. */}
+      {/* Aprovou: a frase pronta pra mostrar o resultado, com o link da prancha. */}
       {outcome && verdict.passed && !practice && (
         <div className="share-line">
           <ShareButton
+            url={SITE + pathOf(level)}
             text={t.share.result({
               sheet: t.levels[level.id].title,
               medal,
@@ -214,7 +220,12 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
 
       {outcome && (
         <div className="laudo__actions">
-          {verdict.passed && next && (!practice || next.id === 'maquina-maior') && (
+          {verdict.passed && locked && !practice && (
+            <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(furthestOpen(game.get(), LEVELS[0]).id)}>
+              {t.report.openSheet(furthestOpen(game.get(), LEVELS[0]).number)}
+            </button>
+          )}
+          {verdict.passed && next && !locked && (!practice || next.id === 'maquina-maior') && (
             <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(next.id)}>
               {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
             </button>

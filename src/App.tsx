@@ -7,6 +7,7 @@ import { Bench } from './ui/Bench.tsx'
 import { Board } from './ui/Board.tsx'
 import { DonateDialog } from './ui/Donate.tsx'
 import { Notes } from './ui/Notes.tsx'
+import { InviteDialog } from './ui/Invite.tsx'
 import { Intro } from './ui/Intro.tsx'
 import { Datasheet } from './ui/Machines.tsx'
 import { SolutionsDialog } from './ui/Online.tsx'
@@ -98,6 +99,7 @@ export default function App() {
       <SolutionsDialog />
       <Datasheet />
       <Intro />
+      <InviteDialog />
       <WelcomeDialog />
       <ProfileDialog />
       <DonateDialog />

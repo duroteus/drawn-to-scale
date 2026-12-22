@@ -36,7 +36,7 @@ function returnedSession(): string | null {
     const id = url.searchParams.get(RETURN_PARAM)
     if (!id) return null
     url.searchParams.delete(RETURN_PARAM)
-    history.replaceState(null, '', url.pathname + url.search + url.hash)
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
     return id
   } catch {
     return null

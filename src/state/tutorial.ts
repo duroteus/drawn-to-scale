@@ -1,3 +1,4 @@
+import type { TutorialStep } from '../i18n/types.ts'
 import { resolveWire } from '../engine/design.ts'
 import { overBudgetOnly } from '../engine/evaluate.ts'
 import { sizeOf } from '../engine/pieces.ts'
@@ -77,7 +78,7 @@ game.subscribe(() => {
 })
 
 /** Um passo depende do que ainda falta. Aceita outra ordem, teclado, fios nos dois sentidos e ligação por toque. */
-export function tutorialStep(s: GameState, exercise: Exercise | null, detailId: string | null) {
+export function tutorialStep(s: GameState, exercise: Exercise | null, detailId: string | null): TutorialStep | null {
   if (!exercise || (s.levelId !== 'no-ar' && s.levelId !== 'maquina-maior')) return null
   const first = s.levelId === 'no-ar'
   const design = designOf(s)
@@ -124,5 +125,3 @@ export function tutorialStep(s: GameState, exercise: Exercise | null, detailId: 
   if (!stored) return 'dbWire'
   return 'run'
 }
-
-export type TutorialStep = NonNullable<ReturnType<typeof tutorialStep>>

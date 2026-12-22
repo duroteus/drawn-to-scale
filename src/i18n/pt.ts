@@ -1432,6 +1432,8 @@ export const pt: Messages = {
         return n.max ? `${The(n.piece)} já é do maior tamanho que existe.` : `${The(n.piece)} já é do menor tamanho.`
       case 'no-size':
         return 'Só servidor, banco e réplica têm tamanho de máquina.'
+      case 'bad-link':
+        return 'Este link não leva a nenhuma prancha. O jogo abriu normalmente.'
     }
   },
 
@@ -1875,6 +1877,14 @@ export const pt: Messages = {
       done: 'Projeto aprovado! Você já sabe montar, testar e corrigir um sistema. As próximas pranchas ficam por sua conta.',
     },
     close: 'Feche a ficha no × do canto para continuar na folha.',
+  },
+
+  invite: {
+    locked: 'Você ainda não desbloqueou esta prancha, mas o link vale como convite.',
+    about: 'Dá pra jogar só ela agora. As outras continuam abrindo na ordem.',
+    play: 'Jogar esta agora',
+    start: 'Começar do início',
+    resume: 'Continuar de onde parei',
   },
 
   welcome: {

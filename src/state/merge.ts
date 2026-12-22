@@ -11,6 +11,8 @@ export interface Saved {
   hints: Record<string, number>
   estimates: Record<string, number>
   unlockAll: boolean
+  /** As pranchas abertas por um link, fora da ordem. Quem jogou antes disso não tem. */
+  invited?: string[]
   speed: number
   /** A revisão em que isto foi guardado (`SAVE_REV`). Ausente é a primeira. */
   rev?: number
@@ -97,7 +99,9 @@ export function isFresh(s: Saved): boolean {
  *   ainda está em branco, segundo `isBlank`).
  */
 export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, design: Design) => boolean = () => false): Saved {
-  if (isFresh(local)) return remote
+  const invited = [...new Set([...(local.invited ?? []), ...(remote.invited ?? [])])]
+  // Quem acabou de chegar por um link continua na prancha do link.
+  if (isFresh(local)) return local.levelId === 'no-ar' ? remote : { ...remote, levelId: local.levelId, invited }
   if (isFresh(remote)) return local
 
   const progress: Saved['progress'] = { ...remote.progress }
@@ -142,6 +146,7 @@ export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, d
     hints,
     estimates: { ...remote.estimates, ...local.estimates },
     unlockAll: local.unlockAll || remote.unlockAll,
+    ...(invited.length ? { invited } : {}),
     speed: local.speed,
     rev: local.rev,
   }

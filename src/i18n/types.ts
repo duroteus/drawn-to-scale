@@ -1,4 +1,3 @@
-import type { TutorialStep } from '../state/tutorial.ts'
 import type { WireRefusal } from '../engine/design.ts'
 import type { LossBeside } from '../engine/evaluate.ts'
 import type { Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
@@ -108,6 +107,12 @@ export interface LevelText {
   }
 }
 
+/** Os passos do tutorial guiado. Ficam aqui, e não em state/, porque o build lê os textos sem carregar a tela. */
+export type TutorialStep =
+  | 'server' | 'move' | 'remove' | 'undoPart' | 'database' | 'clientWire' | 'choose' | 'noTarget' | 'selectWire'
+  | 'cut' | 'undoWire' | 'dbWire' | 'run' | 'watch' | 'report' | 'next' | 'testLoad' | 'peak' | 'budget'
+  | 'smallDb' | 'bottleneck' | 'inspect' | 'resize' | 'retry' | 'tryDesign' | 'adjust' | 'done'
+
 /** Um aviso da linha de voz enquanto o jogador desenha. O estado guarda isto, não a frase pronta. */
 export type Notice =
   | { type: 'wire-refused'; why: WireRefusal }
@@ -123,6 +128,8 @@ export type Notice =
   | { type: 'size-limit'; piece: PieceRef; max: boolean }
   /** Tentou mudar o tamanho de uma peça que não tem tamanho. */
   | { type: 'no-size'; kind: PieceKind }
+  /** O link que trouxe o jogador é de uma prancha que não existe. */
+  | { type: 'bad-link' }
 
 /** O número que resume uma revisão: o requisito principal e quanto ele mediu. */
 export interface Measure {
@@ -646,6 +653,16 @@ export interface Messages {
   }
 
   /** As boas-vindas do primeiro acesso: o que é o jogo e como se joga. */
+  /** O convite de quem abre o link de uma prancha que ainda está trancada. */
+  invite: {
+    locked: string
+    /** O que cada botão faz com o progresso. */
+    about: string
+    play: string
+    start: string
+    resume: string
+  }
+
   welcome: {
     /** A saudação, logo antes do nome do jogo. */
     hello: string

@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import { followLocale } from './i18n/index.ts'
 import { startOnline } from './online/online.ts'
+import { followAddress } from './state/address.ts'
 import './styles/tokens.css'
 import './styles/art.css'
 import './styles/app.css'
@@ -16,6 +17,7 @@ import './styles/sheets.css'
 import './styles/motion.css'
 
 followLocale()
+followAddress()
 startOnline()
 
 // A contagem de visitas da Vercel (sem cookies) só existe no site publicado lá.

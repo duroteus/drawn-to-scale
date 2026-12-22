@@ -61,6 +61,8 @@ export interface GameState {
   /** As contas do começo das entrevistas, pela chave `caso:conta` ("encurtador:reads"). */
   estimates: Record<string, number>
   unlockAll: boolean
+  /** As pranchas trancadas que o jogador abriu por um link: só elas, o resto segue a ordem. */
+  invited: string[]
   speed: number
   // ── só da sessão ──
   /** Ao rever o tutorial, o projeto real fica intacto, inclusive o histórico de desfazer. */
@@ -179,6 +181,7 @@ function fromSaved(raw: unknown): GameState {
     hints: obj<number>(saved.hints),
     estimates: numbers(saved.estimates),
     unlockAll: saved.unlockAll === true,
+    invited: Array.isArray(saved.invited) ? SHEETS.map((l) => l.id as string).filter((id) => saved.invited!.includes(id)) : [],
     speed: SPEEDS.includes(saved.speed as number) ? (saved.speed as number) : 1,
     mode: 'edit',
     selection: null,
@@ -204,8 +207,8 @@ setOnDone(reveal)
 
 /** A parte do estado que fica guardada entre visitas. */
 function snapshot(s: GameState): Saved {
-  const { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed } = s.practiceReturn?.state ?? s
-  return { levelId, designs, progress, revisions, hints, estimates, unlockAll, speed, rev: SAVE_REV }
+  const { levelId, designs, progress, revisions, hints, estimates, unlockAll, invited, speed } = s.practiceReturn?.state ?? s
+  return { levelId, designs, progress, revisions, hints, estimates, unlockAll, invited, speed, rev: SAVE_REV }
 }
 
 /** O desenho de uma prancha (ou de um caso) ainda está como ela começa? */
@@ -278,7 +281,7 @@ export function advancedOpen(s: Pick<GameState, 'progress' | 'unlockAll'>): bool
 }
 
 export function isUnlocked(s: GameState, level: GameLevel): boolean {
-  if (s.unlockAll) return true
+  if (s.unlockAll || s.invited.includes(level.id)) return true
   // O modo avançado só abre pra quem aprovou todas as pranchas do projeto.
   if (level.kind === 'advanced' && !advancedOpen(s)) return false
   if (level.number === 1) return true
@@ -755,6 +758,12 @@ export function showHint(total: number): void {
     if (shown >= total) return s
     return { ...s, hints: { ...s.hints, [s.levelId]: shown + 1 } }
   })
+}
+
+/** Abre uma prancha trancada pra quem chegou nela por um link. As outras continuam trancadas. */
+export function openInvited(level: GameLevel): void {
+  game.set((s) => (isUnlocked(s, level) ? s : { ...s, invited: [...s.invited, level.id] }))
+  openSheet(level.id)
 }
 
 export function unlockEverything(): void {

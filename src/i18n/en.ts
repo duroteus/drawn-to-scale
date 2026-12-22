@@ -1390,6 +1390,8 @@ export const en: Messages = {
         return n.max ? `${The(n.piece)} is already the largest size there is.` : `${The(n.piece)} is already the smallest size.`
       case 'no-size':
         return 'Only servers, databases and replicas come in sizes.'
+      case 'bad-link':
+        return "This link doesn't lead to any sheet. The game opened as usual."
     }
   },
 
@@ -1830,6 +1832,14 @@ export const en: Messages = {
       done: 'Project approved! You can now build, test and fix a system. The next sheets are yours to solve.',
     },
     close: 'Close the details with the × in the corner to continue on the sheet.',
+  },
+
+  invite: {
+    locked: "You haven't unlocked this sheet yet, but the link works as an invitation.",
+    about: 'You can play just this one now. The others still open in order.',
+    play: 'Play this one now',
+    start: 'Start from the beginning',
+    resume: 'Pick up where I left off',
   },
 
   welcome: {

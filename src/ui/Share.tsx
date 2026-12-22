@@ -31,7 +31,7 @@ function copyNow(text: string): boolean {
 }
 
 /**
- * O botão de compartilhar: uma frase pronta e o link do jogo.
+ * O botão de compartilhar: uma frase pronta e um link, o do jogo ou o de uma prancha (`url`).
  *
  * No celular abre o menu do sistema, que já lista WhatsApp, LinkedIn e o resto. No
  * computador abre um cartão com LinkedIn, WhatsApp e copiar. O LinkedIn não aceita o texto
@@ -39,13 +39,13 @@ function copyNow(text: string): boolean {
  *
  * `compact` é só o ícone, como os outros do carimbo; sem ele, o botão tem nome.
  */
-export function ShareButton({ text, compact = false }: { text: string; compact?: boolean }) {
+export function ShareButton({ text, url = SITE, compact = false }: { text: string; url?: string; compact?: boolean }) {
   const t = useT()
   const button = useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState<'link' | 'linkedin' | null>(null)
   const id = useId()
-  const message = withLink(text, SITE)
+  const message = withLink(text, url)
 
   // O cartão fecha com um toque fora dele (e fora do botão, que já alterna).
   useEffect(() => {
@@ -66,7 +66,7 @@ export function ShareButton({ text, compact = false }: { text: string; compact?:
   const press = () => {
     if (nativeShare(navigator, matchMedia('(pointer: coarse)').matches)) {
       // Cancelar o menu do sistema também cai no catch: não é erro.
-      navigator.share({ text, url: SITE }).catch(() => {})
+      navigator.share({ text, url }).catch(() => {})
       return
     }
     setCopied(null)
