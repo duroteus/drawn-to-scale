@@ -179,6 +179,27 @@ describe('onde o tempo foi gasto', () => {
     expect(weighted.every((c) => c.spare === undefined)).toBe(true)
   })
 
+  it('nem no rodízio simples com um servidor respondendo erro: a outra divisão manda mais pedidos pra ele', () => {
+    const verdict = (balance: Balance) => {
+      const d = new Draft(levelById('deploy'))
+      // A prancha já vem com o balanceador em menos conexões.
+      const [lb] = d.ids('lb')
+      if (balance !== 'least') d.balance(lb, balance)
+      const db = d.add('db', 920, 300)
+      d.machine(db, 'C2').wire('client-1', lb)
+      for (let i = 0; i < 5; i++) {
+        const server = d.add('server', 480, 20 + i * 110)
+        d.machine(server, 'C2').wire(lb, server).wire(server, db)
+      }
+      return runTest(d.design, d.level).verdict
+    }
+    const round = verdict('round')
+    expect(slow(round.causes).length).toBeGreaterThan(0)
+    expect(slow(round.causes).every((c) => c.spare === undefined)).toBe(true)
+    // Quem trocasse de algoritmo perderia bem mais pedidos.
+    expect(verdict('least').ok).toBeLessThan(round.ok - 5)
+  })
+
   it('no modo básico não fala em dividir de outro jeito: lá não dá pra escolher', () => {
     const { design, level } = alerts(2, 1)
     expect(runTest(design, level).verdict.causes.every((c) => c.spare === undefined)).toBe(true)

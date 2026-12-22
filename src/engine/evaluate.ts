@@ -129,14 +129,17 @@ const SPARE = 0.8
 
 /**
  * O vizinho que estava com núcleo livre enquanto esta peça tinha fila, se havia um. Só no modo
- * avançado: no básico não é o jogador quem escolhe como o balanceador divide. E no rodízio
- * ponderado não conta: ele já dá a cada um a parte dos núcleos dele, e o que falta à máquina
- * pequena é núcleo, porque poucos pedidos juntos já enchem ela.
+ * avançado: no básico não é o jogador quem escolhe como o balanceador divide. E só quando
+ * dividir de outro jeito ajuda. No rodízio ponderado não ajuda: ele já dá a cada um a parte dos
+ * núcleos dele, e o que falta à máquina pequena é núcleo, porque poucos pedidos juntos já enchem
+ * ela. No rodízio simples com um servidor respondendo erro, atrapalha: trocar pro menos conexões
+ * manda mais pedidos justamente pra ele.
  */
 function spareBeside(run: SimRun, design: Design, level: Level, node: number): number | undefined {
   if (!level.packets) return undefined
   const { nodes, wires } = design
-  const blind = new Set(nodes.flatMap((n) => (n.kind === 'lb' && balanceOf(n) !== 'weighted' ? [n.id] : [])))
+  const faulty = run.events.some((e) => e.code === 'fault')
+  const blind = new Set(nodes.flatMap((n) => (n.kind === 'lb' && balanceOf(n) !== 'weighted' && !(faulty && balanceOf(n) === 'round') ? [n.id] : [])))
   const feeds = (i: number) => wires.flatMap((w) => (w.to === nodes[i].id && blind.has(w.from) ? [w.from] : []))
   const front = feeds(node)
   const beside = nodes.flatMap((n, i) => (i !== node && feeds(i).some((lb) => front.includes(lb)) ? [{ i, slots: specOf(n, level.packets).slots, free: 0 }] : []))
