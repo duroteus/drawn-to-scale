@@ -322,8 +322,42 @@ export function simulate(design: Design, level: Level): SimRun {
   function call(from: Rt, o: Out, msg: Msg, req: ReqRec, cb: (r: Reply) => void): void {
     const d = hopMs(from.kind, o.to.kind)
     hops.push({ wire: o.wire, dir: 1, t0: ag.now, t1: ag.now + d, req: req.id, kind: req.kind, shape: msg === 'req' ? 'req' : 'sub', ...robot(req) })
+    leave(req)
     const ctx: Ctx = { req, msg, from, to: o.to, wire: o.wire, cb, dead: false, replied: false, cpu: false, mem: 0 }
     ag.after(d, () => receive(ctx))
+  }
+
+  // Onde cada pedido passou o tempo. O tempo de viagem não é de peça nenhuma, e enquanto uma
+  // peça espera a resposta de outra, quem está segurando o pedido é a outra.
+  const stays = new Map<number, { at: number | null; since: number; spent: Map<number, number> }>()
+
+  function leave(req: ReqRec): void {
+    const stay = stays.get(req.id)
+    if (!stay || stay.at === null) return
+    stay.spent.set(stay.at, (stay.spent.get(stay.at) ?? 0) + ag.now - stay.since)
+    stay.at = null
+  }
+
+  function enter(req: ReqRec, node: Rt): void {
+    leave(req)
+    const stay = stays.get(req.id)
+    if (stay) Object.assign(stay, { at: node.i, since: ag.now })
+    else stays.set(req.id, { at: node.i, since: ag.now, spent: new Map() })
+  }
+
+  /**
+   * A peça que mais segurou o pedido. Quando o usuário desiste, a culpa é dela, e não da
+   * peça em que o pedido estava naquele instante: ele pode ter esperado cinco segundos no
+   * servidor e acabado de chegar num banco folgado.
+   */
+  function heldAt(req: ReqRec): number {
+    leave(req)
+    let at = req.where
+    let most = 0
+    for (const [node, ms] of stays.get(req.id)?.spent ?? []) {
+      if (ms > most) [at, most] = [node, ms]
+    }
+    return at
   }
 
   function reply(ctx: Ctx, r: Reply): void {
@@ -332,7 +366,11 @@ export function simulate(design: Design, level: Level): SimRun {
     const d = hopMs(ctx.from.kind, ctx.to.kind)
     const shape = !r.ok ? 'err' : ctx.msg === 'get' && !r.hit ? 'miss' : 'ok'
     hops.push({ wire: ctx.wire, dir: -1, t0: ag.now, t1: ag.now + d, req: ctx.req.id, kind: ctx.req.kind, shape, ...robot(ctx.req) })
-    ag.after(d, () => ctx.cb(r))
+    leave(ctx.req)
+    ag.after(d, () => {
+      enter(ctx.req, ctx.from)
+      ctx.cb(r)
+    })
   }
 
   /** Aviso de mão única: não espera resposta (gravar no cache, replicar pro banco reserva). */
@@ -356,6 +394,7 @@ export function simulate(design: Design, level: Level): SimRun {
   function receive(ctx: Ctx): void {
     const node = ctx.to
     ctx.req.where = node.i
+    enter(ctx.req, node)
     if (!node.up) {
       node.stats.lost++
       return refuse(ctx, 'down', 'lost')
@@ -1005,8 +1044,9 @@ export function simulate(design: Design, level: Level): SimRun {
     ag.after(TIMING.patience, () => {
       if (req.t1 >= 0) return
       fx.push({ t: ag.now, node: client.i, type: 'timeout' })
-      once(`fail:timeout:${req.where}`, 'bad', { code: 'fail', reason: 'timeout', node: req.where })
-      settle(req, { ok: false, reason: 'timeout', at: req.where })
+      const at = heldAt(req)
+      once(`fail:timeout:${at}`, 'bad', { code: 'fail', reason: 'timeout', node: at })
+      settle(req, { ok: false, reason: 'timeout', at })
     })
     call(client, entry, 'req', req, (r) => {
       if (req.t1 < 0) settle(req, r)
@@ -1072,7 +1112,7 @@ export function simulate(design: Design, level: Level): SimRun {
   ag.run(end)
 
   for (const req of reqs) {
-    if (req.t1 < 0) settle(req, { ok: false, reason: 'timeout', at: req.where })
+    if (req.t1 < 0) settle(req, { ok: false, reason: 'timeout', at: heldAt(req) })
     if (req.kind === 'job' && req.ok && req.jobDone == null && !req.jobFail) req.jobFail = 'job-stuck'
   }
 

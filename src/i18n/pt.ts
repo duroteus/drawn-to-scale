@@ -316,7 +316,7 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
     case 'queue-full':
       return `${N} encheu e começou a recusar tarefas.`
     case 'timeout':
-      return `Um usuário desistiu de esperar. O pedido estava parado ${inThe(node)}.`
+      return `Um usuário desistiu de esperar. A espera mais longa foi ${inThe(node)}.`
     case 'worker-no-db':
       return `${N} terminou uma tarefa e não tem banco pra gravar o resultado.`
     case 'no-handler':
@@ -371,7 +371,7 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
     case 'queue-full':
       return `${N} recusou ${count(c.count, 'tarefa', 'tarefas')} porque estava cheia.`
     case 'timeout':
-      return `${count(c.count, 'usuário desistiu', 'usuários desistiram')} depois de ${seconds(TIMING.patience)}. Os pedidos estavam parados ${inThe(node)}.`
+      return `${count(c.count, 'usuário desistiu', 'usuários desistiram')} depois de ${seconds(TIMING.patience)}. A espera mais longa foi ${inThe(node)}.`
     case 'worker-no-db':
       return `${N} processou ${notas} e não tinha banco pra gravar o resultado.`
     case 'job-stuck':
@@ -489,7 +489,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'queue-full':
       return `A fila guarda até ${queue.cap} tarefas. Quando elas chegam mais rápido do que os workers puxam, a fila enche e recusa as que vierem.`
     case 'timeout':
-      return `Cada usuário espera ${secs(TIMING.patience)} pela resposta e desiste. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e esta foi a última peça onde chegaram. É aqui que a espera ficou longa demais.`
+      return `Cada usuário espera ${secs(TIMING.patience)} pela resposta e desiste. Nenhuma peça recusou esses pedidos: eles ficaram na espera, e foi aqui que passaram mais tempo.`
     case 'worker-no-db':
       return `O worker só termina uma tarefa quando grava o resultado num banco. Sem banco ligado nele, ele tenta ${TIMING.attempts} vezes e desiste: o trabalho se perde.`
     case 'job-stuck':

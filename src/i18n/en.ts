@@ -297,7 +297,7 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
     case 'queue-full':
       return `${N} filled up and started refusing tasks.`
     case 'timeout':
-      return `A user gave up waiting. The request was stuck at ${the(node)}.`
+      return `A user gave up waiting. The longest wait was at ${the(node)}.`
     case 'worker-no-db':
       return `${N} finished a task and has no database to save the result to.`
     case 'no-handler':
@@ -351,7 +351,7 @@ function cause(c: Cause, design: Design, words: Vocab): string {
     case 'queue-full':
       return `${N} refused ${count(c.count, 'task', 'tasks')} because it was full.`
     case 'timeout':
-      return `${count(c.count, 'user', 'users')} gave up after ${seconds(TIMING.patience)}. ${one ? 'The request was' : 'The requests were'} stuck at ${the(node)}.`
+      return `${count(c.count, 'user', 'users')} gave up after ${seconds(TIMING.patience)}. The longest wait was at ${the(node)}.`
     case 'worker-no-db':
       return `${N} processed ${invoices} and had no database to save the result to.`
     case 'job-stuck':
@@ -465,7 +465,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'queue-full':
       return `The queue holds up to ${queue.cap} tasks. When they arrive faster than the workers pull them, the queue fills up and refuses the ones that follow.`
     case 'timeout':
-      return `Each user waits ${secs(TIMING.patience)} for the answer and gives up. No part refused these requests: they were left waiting, and this is the last part they reached. This is where the wait got too long.`
+      return `Each user waits ${secs(TIMING.patience)} for the answer and gives up. No part refused these requests: they were left waiting, and this is where they spent the most time.`
     case 'worker-no-db':
       return `The worker only finishes a task when it saves the result to a database. With no database connected to it, it tries ${TIMING.attempts} times and gives up: the work is lost.`
     case 'job-stuck':

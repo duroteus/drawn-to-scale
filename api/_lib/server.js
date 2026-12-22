@@ -2593,6 +2593,7 @@ function simulate(design, level) {
 			shape: msg === "req" ? "req" : "sub",
 			...robot(req)
 		});
+		leave(req);
 		const ctx = {
 			req,
 			msg,
@@ -2606,6 +2607,38 @@ function simulate(design, level) {
 			mem: 0
 		};
 		ag.after(d, () => receive(ctx));
+	}
+	const stays = /* @__PURE__ */ new Map();
+	function leave(req) {
+		const stay = stays.get(req.id);
+		if (!stay || stay.at === null) return;
+		stay.spent.set(stay.at, (stay.spent.get(stay.at) ?? 0) + ag.now - stay.since);
+		stay.at = null;
+	}
+	function enter(req, node) {
+		leave(req);
+		const stay = stays.get(req.id);
+		if (stay) Object.assign(stay, {
+			at: node.i,
+			since: ag.now
+		});
+		else stays.set(req.id, {
+			at: node.i,
+			since: ag.now,
+			spent: /* @__PURE__ */ new Map()
+		});
+	}
+	/**
+	* A peça que mais segurou o pedido. Quando o usuário desiste, a culpa é dela, e não da
+	* peça em que o pedido estava naquele instante: ele pode ter esperado cinco segundos no
+	* servidor e acabado de chegar num banco folgado.
+	*/
+	function heldAt(req) {
+		leave(req);
+		let at = req.where;
+		let most = 0;
+		for (const [node, ms] of stays.get(req.id)?.spent ?? []) if (ms > most) [at, most] = [node, ms];
+		return at;
 	}
 	function reply(ctx, r) {
 		if (ctx.replied) return;
@@ -2622,7 +2655,11 @@ function simulate(design, level) {
 			shape,
 			...robot(ctx.req)
 		});
-		ag.after(d, () => ctx.cb(r));
+		leave(ctx.req);
+		ag.after(d, () => {
+			enter(ctx.req, ctx.from);
+			ctx.cb(r);
+		});
 	}
 	/** Aviso de mão única: não espera resposta (gravar no cache, replicar pro banco reserva). */
 	function send(from, o, req, onArrive) {
@@ -2663,6 +2700,7 @@ function simulate(design, level) {
 	function receive(ctx) {
 		const node = ctx.to;
 		ctx.req.where = node.i;
+		enter(ctx.req, node);
 		if (!node.up) {
 			node.stats.lost++;
 			return refuse(ctx, "down", "lost");
@@ -3380,15 +3418,16 @@ function simulate(design, level) {
 				node: client.i,
 				type: "timeout"
 			});
-			once(`fail:timeout:${req.where}`, "bad", {
+			const at = heldAt(req);
+			once(`fail:timeout:${at}`, "bad", {
 				code: "fail",
 				reason: "timeout",
-				node: req.where
+				node: at
 			});
 			settle(req, {
 				ok: false,
 				reason: "timeout",
-				at: req.where
+				at
 			});
 		});
 		call(client, entry, "req", req, (r) => {
@@ -3449,7 +3488,7 @@ function simulate(design, level) {
 		if (req.t1 < 0) settle(req, {
 			ok: false,
 			reason: "timeout",
-			at: req.where
+			at: heldAt(req)
 		});
 		if (req.kind === "job" && req.ok && req.jobDone == null && !req.jobFail) req.jobFail = "job-stuck";
 	}
