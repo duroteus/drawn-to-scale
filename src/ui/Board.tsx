@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { SHEET, canAdd, freeSpot, resolveWire } from '../engine/design.ts'
 import type { PieceNode } from '../engine/types.ts'
@@ -6,7 +6,7 @@ import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
 import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setProvider } from '../i18n/provider.ts'
-import { clearWireRefusal, connect, designOf, disconnect, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, reviewOf, select, setLayout, undo } from '../state/game.ts'
+import { clearWireRefusal, connect, connectRest, designOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
@@ -245,6 +245,7 @@ export function Board() {
   const levelId = level.id
   const editing = useStore(game, (s) => s.mode === 'edit')
   const selection = useStore(game, (s) => s.selection)
+  const lastWire = useStore(game, (s) => s.lastWire)
   // Olhando o desenho de uma revisão antiga, a faixa dela entra no lugar dos botões da folha.
   const reviewing = useStore(game, (s) => reviewOf(s) !== null)
   const peeked = useStore(game, (s) => s.peek)
@@ -433,6 +434,11 @@ export function Board() {
     return { left: x, top: y }
   }
 
+  // Ligações em lote: com um fio escolhido, tirar os iguais; logo depois de puxar um fio, fazer
+  // a mesma ligação nas outras peças iguais. Uma oferta de cada vez, e nunca no meio de um arrasto.
+  const similar = useMemo(() => (editing && selection?.type === 'wire' ? similarTo(design, selection.id) : []), [editing, selection, design])
+  const rest = useMemo(() => (editing ? restOf(design, lastWire) : null), [editing, design, lastWire])
+
   const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (verdict?.ok ? ' is-ok' : ' is-bad') : ''
   const classes = ['board']
   if (origin) classes.push('is-linking')
@@ -576,6 +582,23 @@ export function Board() {
           </button>
         </div>
       ) : editing && (reviewing ? <ReviewBar /> : <Tools />)}
+      {editing && !origin && !pull && (similar.length > 0 || rest) && (
+        <div className="board__offer">
+          {similar.length > 0 ? (
+            <button type="button" className="btn btn--quiet pressable" onClick={disconnectSimilar}>
+              <Icon name="close" size={15} />
+              {t.board.cutSimilar(similar.length)}
+            </button>
+          ) : (
+            rest && (
+              <button type="button" className="btn btn--quiet pressable" onClick={connectRest}>
+                <Icon name="link" size={15} />
+                {t.board.linkRest(rest.pairs.length, rest.kind)}
+              </button>
+            )
+          )}
+        </div>
+      )}
       {editing && !pull && <p className="board__keys">{t.board.keyboard}</p>}
       {origin && refusal && <p className="board__refusal" role="status">{t.notice(refusal)}</p>}
       {verdict && !verdict.ok && (

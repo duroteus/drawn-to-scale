@@ -1691,6 +1691,11 @@ export const pt: Messages = {
         return 'Só servidor, banco e réplica têm tamanho de máquina.'
       case 'bad-link':
         return 'Este link não leva a nenhuma prancha. O jogo abriu normalmente.'
+      case 'path-swapped':
+        // O que mudou vem primeiro: a linha de voz corta o fim da frase quando não cabe.
+        return n.count > 1
+          ? `Os servidores agora ${n.direct ? 'chamam o serviço de fora direto' : 'passam pelo disjuntor'}: os fios ${n.direct ? 'do disjuntor' : 'diretos'} saíram. Um servidor usa um caminho só.`
+          : `${The(n.piece)} agora ${n.direct ? 'chama o serviço de fora direto' : 'passa pelo disjuntor'}: o fio ${n.direct ? 'do disjuntor' : 'direto'} saiu. Um servidor usa um caminho só.`
     }
   },
 
@@ -1762,6 +1767,11 @@ export const pt: Messages = {
     drawingOnlyHint: 'Esconder os nomes embaixo das peças. Eles aparecem ao passar o mouse ou escolher a peça.',
     wire: (from, to) => `Ligação de ${from} pra ${to}`,
     cut: (from, to) => `Desligar ${from} de ${to}`,
+    linkRest: (count, kind) => {
+      const [one, many] = kind === 'worker' ? ['worker', 'workers'] : ['servidor', 'servidores']
+      return count === 1 ? `Ligar o outro ${one} também` : `Ligar os outros ${count} ${many} também`
+    },
+    cutSimilar: (others) => (others === 1 ? 'Tirar este fio e o outro igual' : `Tirar este fio e os outros ${others} iguais`),
     linkHint: 'Toque na bolinha ou arraste um fio até outra peça.',
     choose: (name, count) => `${name} · ${count} ${count === 1 ? 'opção' : 'opções'}`,
     noTarget: (name) => `${name} · Sem opções de ligação`,

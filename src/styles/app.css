@@ -1305,6 +1305,26 @@ button.cases__row:hover {
   pointer-events: none;
 }
 
+/* A oferta de ligar (ou tirar) de uma vez os fios iguais: um botão embaixo da folha, no
+   lugar em que o aviso de ligação recusada aparece. Some na próxima mudança do desenho. */
+.board__offer {
+  position: absolute;
+  z-index: 6;
+  inset-inline: 10px;
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  animation: ui-swap var(--dur-switch) var(--ease-out);
+}
+
+.board__offer .btn {
+  border-color: var(--ink);
+  box-shadow: var(--elev-sheet);
+  font-size: 13.5px;
+  pointer-events: auto;
+}
+
 /* fios */
 
 .wire__line,

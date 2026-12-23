@@ -130,6 +130,11 @@ export type Notice =
   | { type: 'no-size'; kind: PieceKind }
   /** O link que trouxe o jogador é de uma prancha que não existe. */
   | { type: 'bad-link' }
+  /**
+   * O servidor passou a chamar o serviço de fora por outro caminho, e o fio antigo saiu.
+   * `direct`: agora chama direto (saiu o fio do disjuntor). `count`: em quantos servidores.
+   */
+  | { type: 'path-swapped'; piece: PieceRef; count: number; direct: boolean }
 
 /** O número que resume uma revisão: o requisito principal e quanto ele mediu. */
 export interface Measure {
@@ -305,6 +310,10 @@ export interface Messages extends ChoiceTexts {
     drawingOnlyHint: string
     wire(from: string, to: string): string
     cut(from: string, to: string): string
+    /** O botão que faz, nas outras peças iguais, a ligação que acabou de ser feita. */
+    linkRest(count: number, kind: PieceKind): string
+    /** O botão que tira o fio escolhido e os outros iguais a ele (`others`: quantos são os outros). */
+    cutSimilar(others: number): string
     linkHint: string
     choose: (name: string, count: number) => string
     noTarget: (name: string) => string

@@ -1633,6 +1633,11 @@ export const en: Messages = {
         return 'Only servers, databases and replicas come in sizes.'
       case 'bad-link':
         return "This link doesn't lead to any sheet. The game opened as usual."
+      case 'path-swapped':
+        // What changed comes first: the voice line cuts the end of the sentence when it does not fit.
+        return n.count > 1
+          ? `The servers now ${n.direct ? 'call the outside service directly' : 'go through the breaker'}: the ${n.direct ? 'wires to the breaker' : 'direct wires'} are gone. A server uses one path only.`
+          : `${cap(the(n.piece))} now ${n.direct ? 'calls the outside service directly' : 'goes through the breaker'}: the ${n.direct ? 'wire to the breaker' : 'direct wire'} is gone. A server uses one path only.`
     }
   },
 
@@ -1703,6 +1708,11 @@ export const en: Messages = {
     drawingOnlyHint: 'Hide the names under the parts. They show up when you hover over or pick a part.',
     wire: (from, to) => `Connection from ${from} to ${to}`,
     cut: (from, to) => `Disconnect ${from} from ${to}`,
+    linkRest: (count, kind) => {
+      const [one, many] = kind === 'worker' ? ['worker', 'workers'] : ['server', 'servers']
+      return count === 1 ? `Connect the other ${one} too` : `Connect the other ${count} ${many} too`
+    },
+    cutSimilar: (others) => (others === 1 ? 'Remove this wire and the other one like it' : `Remove this wire and the other ${others} like it`),
     linkHint: 'Tap the dot or drag a wire to another part.',
     choose: (name, count) => `${name} · ${count} ${count === 1 ? 'option' : 'options'}`,
     noTarget: (name) => `${name} · No connections available`,

@@ -1,4 +1,4 @@
-import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, resolveWire, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { CHOICES, canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
@@ -101,6 +101,11 @@ export interface GameState {
   future: Design[]
   /** Peça da lista sob o cursor: a coluna de notas mostra a descrição dela. */
   peek: PieceKind | null
+  /**
+   * O fio que o jogador acabou de puxar. Enquanto o desenho não muda de novo, a folha oferece
+   * fazer a mesma ligação nas outras peças iguais (ver `restOf`).
+   */
+  lastWire: string | null
   /**
    * O jogador abriu na folha o desenho de uma revisão antiga. Vale enquanto ninguém mexer
    * nele (ver `reviewOf`): aí dá pra voltar ao que estava na folha, ou seguir a partir dele.
@@ -229,6 +234,7 @@ function fromSaved(raw: unknown): GameState {
     past: [],
     future: [],
     peek: null,
+    lastWire: null,
     reviewing: null,
   }
   // Progresso salvo apontando pra uma folha trancada: abre na mais adiantada que ele libera.
@@ -435,6 +441,7 @@ function commit(next: Design, selection?: Selection | null): void {
       future: [],
       note: s.note?.notice.type === 'wire-refused' ? null : s.note,
       selection: selection === undefined ? s.selection : selection,
+      lastWire: null,
     }
   })
 }
@@ -532,6 +539,60 @@ export function nudge(id: string, dx: number, dy: number): void {
 }
 
 /** Liga duas peças. Devolve se deu certo; se não deu, o motivo vai pra linha de voz. */
+/** As peças que costumam vir em várias, todas com as mesmas ligações: ligar uma quase sempre quer dizer ligar as outras. */
+const MANY: readonly PieceKind[] = ['server', 'worker']
+
+/**
+ * Um servidor chama o serviço de fora por um caminho só: direto, ou pelo disjuntor. O fio
+ * novo tira o outro, senão sobra na folha um fio que não é usado (com os dois, o servidor
+ * vai pelo disjuntor). Fica aqui, e não nas regras de ligação do motor, porque desenho já
+ * guardado com os dois fios continua valendo.
+ */
+function onePathOut(design: Design, from: string, to: string): Design {
+  const kind = (id: string) => design.nodes.find((n) => n.id === id)?.kind
+  const other = kind(to) === 'breaker' ? 'partner' : kind(to) === 'partner' ? 'breaker' : null
+  if (kind(from) !== 'server' || !other) return design
+  const wires = design.wires.filter((w) => !(w.from === from && kind(w.to) === other))
+  return wires.length === design.wires.length ? design : { nodes: design.nodes, wires }
+}
+
+/**
+ * As ligações iguais à do fio `wireId` que ainda faltam: as outras peças do mesmo tipo da
+ * origem, no mesmo destino (os outros servidores no cache), ou a mesma origem nas outras
+ * peças do tipo do destino (o balanceador nos outros servidores, a fila nos outros workers).
+ */
+export function restOf(design: Design, wireId: string | null): { kind: PieceKind; pairs: [string, string][] } | null {
+  const wire = design.wires.find((w) => w.id === wireId)
+  const from = design.nodes.find((n) => n.id === wire?.from)
+  const to = design.nodes.find((n) => n.id === wire?.to)
+  if (!wire || !from || !to) return null
+  const fits = (a: string, b: string): boolean => {
+    const verdict = resolveWire(design, a, b)
+    return verdict.ok && verdict.from === a
+  }
+  const linked = (a: string, b: string) => design.wires.some((w) => w.from === a && w.to === b)
+  if (MANY.includes(from.kind)) {
+    const pairs = design.nodes.filter((n) => n.kind === from.kind && n.id !== from.id && !linked(n.id, to.id) && fits(n.id, to.id)).map((n): [string, string] => [n.id, to.id])
+    return pairs.length ? { kind: from.kind, pairs } : null
+  }
+  if (MANY.includes(to.kind) && (from.kind === 'lb' || from.kind === 'queue')) {
+    const pairs = design.nodes.filter((n) => n.kind === to.kind && n.id !== to.id && !linked(from.id, n.id) && fits(from.id, n.id)).map((n): [string, string] => [from.id, n.id])
+    return pairs.length ? { kind: to.kind, pairs } : null
+  }
+  return null
+}
+
+/** Os outros fios iguais a este: das outras peças do mesmo tipo pro mesmo destino, ou da mesma origem pras outras peças do tipo do destino. */
+export function similarTo(design: Design, wireId: string | null): string[] {
+  const wire = design.wires.find((w) => w.id === wireId)
+  if (!wire) return []
+  const kind = (id: string) => design.nodes.find((n) => n.id === id)?.kind
+  const [from, to] = [kind(wire.from), kind(wire.to)]
+  if (from && MANY.includes(from)) return design.wires.filter((w) => w.id !== wire.id && w.to === wire.to && kind(w.from) === from).map((w) => w.id)
+  if (to && MANY.includes(to)) return design.wires.filter((w) => w.id !== wire.id && w.from === wire.from && kind(w.to) === to).map((w) => w.id)
+  return []
+}
+
 export function connect(a: string, b: string): boolean {
   const s = game.get()
   if (s.mode !== 'edit') return false
@@ -541,14 +602,56 @@ export function connect(a: string, b: string): boolean {
     say({ type: 'wire-refused', why: verdict.why }, 'bad')
     return false
   }
-  commit(design, s.selection?.type === 'link' ? null : undefined)
+  const next = onePathOut(design, verdict.from, verdict.to)
+  commit(next, s.selection?.type === 'link' ? null : undefined)
+  // Daqui a folha oferece a mesma ligação nas outras peças iguais, até o desenho mudar de novo.
+  game.set((now) => ({ ...now, lastWire: `${verdict.from}>${verdict.to}` }))
+  const piece = (id: string | undefined) => before.nodes.find((n) => n.id === id)
   if (verdict.replaces) {
     // O fio dos usuários trocou de lugar: avisa de onde saiu e pra onde foi.
-    const piece = (id: string | undefined) => before.nodes.find((n) => n.id === id)
     const to = piece(verdict.to)
     if (to) say({ type: 'wire-moved', from: piece(verdict.movedFrom) ?? null, to })
+  } else if (next !== design) {
+    const from = piece(verdict.from)
+    if (from) say({ type: 'path-swapped', piece: from, count: 1, direct: piece(verdict.to)?.kind === 'partner' })
   }
   return true
+}
+
+/** Faz nas outras peças iguais a ligação que acabou de ser feita. Tudo de uma vez: um Desfazer só. */
+export function connectRest(): void {
+  const s = game.get()
+  if (s.mode !== 'edit') return
+  const before = designOf(s)
+  const rest = restOf(before, s.lastWire)
+  if (!rest) return
+  let design = before
+  let swapped = 0
+  let last: [string, string] | null = null
+  for (const [a, b] of rest.pairs) {
+    const step = addWire(design, a, b)
+    if (!step.verdict.ok) continue
+    const next = onePathOut(step.design, step.verdict.from, step.verdict.to)
+    if (next !== step.design) swapped++
+    design = next
+    last = [step.verdict.from, step.verdict.to]
+  }
+  if (!last) return
+  commit(design)
+  if (swapped) {
+    const from = before.nodes.find((n) => n.id === last![0])
+    const direct = before.nodes.find((n) => n.id === last![1])?.kind === 'partner'
+    if (from) say({ type: 'path-swapped', piece: from, count: swapped, direct })
+  }
+}
+
+/** Tira o fio escolhido e os outros iguais a ele. Tudo de uma vez: um Desfazer só. */
+export function disconnectSimilar(): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || s.selection?.type !== 'wire') return
+  const design = designOf(s)
+  const gone = new Set([s.selection.id, ...similarTo(design, s.selection.id)])
+  commit({ nodes: design.nodes, wires: design.wires.filter((w) => !gone.has(w.id)) }, null)
 }
 
 /** Um segundo toque na origem cancela. Uma ligação inválida mantém a origem para tentar de novo. */
