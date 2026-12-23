@@ -1641,6 +1641,11 @@ export const en: Messages = {
     revisions: 'Revisions',
     approved: 'approved',
     rejected: 'rejected',
+    best: 'best',
+    bestRow: 'Best',
+    onSheet: 'on the sheet',
+    points: (points) => `score ${points}`,
+    seeRevision: (n) => (n === null ? 'Open the drawing of your best approval on the sheet' : `Open the drawing of revision ${n} on the sheet`),
   },
 
   detail: {
@@ -1699,8 +1704,21 @@ export const en: Messages = {
     openSheet: (number) => `Open sheet ${number}`,
     nextStage: (number) => `Go to step ${number}`,
     caseDone: 'Interview complete. This design answers the questions that usually come with this case.',
+    bestScore: (points, n) => (n === null ? `Your best score on this sheet is ${points}.` : `Your best score on this sheet is ${points}, in revision ${n}.`),
+    isBestScore: 'This is your best score on this sheet.',
+    bestResult: (medal, cost, n) => {
+      const won = { gold: 'gold medal', silver: 'silver medal', bronze: 'bronze medal' }
+      return `Your best result on this sheet: ${medal ? `${won[medal]}, ` : ''}at ${cost}${n === null ? '' : `, in revision ${n}`}.`
+    },
+    seeBest: 'See that drawing',
     promoted: (from, to) => `${cap(TIER_PHRASE[from])} complete. You've moved up to ${TIER_PHRASE[to]}.`,
     end: 'That was the last sheet. The BreadNow design is delivered.',
+  },
+
+  review: {
+    title: (n) => (n === null ? 'Drawing of your best approval' : `Drawing of revision ${n}`),
+    back: 'Back to my drawing',
+    keep: 'Continue from this one',
   },
 
   parts: {

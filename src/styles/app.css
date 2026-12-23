@@ -459,21 +459,110 @@
   font-weight: 720;
 }
 
-.revisions td:nth-child(n + 3) {
+/* A melhor aprovação: a marca vem logo depois do visto, e a linha ganha um fundo leve. */
+.revisions .is-best th,
+.revisions .is-best td {
+  background: rgb(var(--shade) / 0.05);
+}
+
+.revisions .is-best th {
+  padding-left: 5px;
+}
+
+.revisions em {
+  margin-left: 2px;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.revisions__points {
+  font-weight: 720;
+}
+
+/* Abrir o desenho da revisão na folha: um botão pequeno no fim da linha. */
+.revisions td.revisions__open {
+  width: 30px;
+  padding-right: 3px;
   text-align: right;
+  white-space: nowrap;
 }
 
-.revisions td .icon {
-  margin-right: 4px;
-  vertical-align: -2px;
+.revisions__open button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-hi);
+  color: var(--ink);
+  cursor: pointer;
 }
 
-.revisions .is-fail td:nth-child(2) {
-  color: var(--pencil);
+.revisions__open button:hover {
+  background: #fff;
 }
 
-.revisions .is-pass td:nth-child(2) {
-  color: var(--stamp-ok);
+.revisions td.revisions__open .icon {
+  margin: 0;
+  vertical-align: 0;
+}
+
+/* Apertado: o desenho desta linha é o que está na folha. */
+.revisions__open button[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper-hi);
+  cursor: default;
+}
+
+/* O desenho de uma revisão antiga na folha: a faixa entra no lugar dos botões da folha,
+   diz qual revisão é e como sair dela. */
+.board__review {
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: calc(100% - 20px);
+  padding: 4px 4px 4px 11px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--paper-hi);
+  box-shadow: var(--elev-button);
+  animation: ui-swap var(--dur-switch) var(--ease-out);
+}
+
+.board__review strong {
+  margin-right: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* No celular o nome da revisão fica na linha de cima e os dois botões dividem a de baixo. */
+@media (max-width: 700px) {
+  .board__review {
+    padding: 6px 6px 6px 8px;
+  }
+
+  .board__review strong {
+    flex-basis: 100%;
+    margin: 0 0 2px 3px;
+  }
+
+  .board__review .tool {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: 36px;
+    height: auto;
+    padding: 4px 8px;
+    line-height: 1.2;
+  }
+
+  /* Sem largura pro ícone: o texto do botão já ocupa as duas linhas. */
+  .board__review .tool .icon {
+    display: none;
+  }
 }
 
 .laudo__causes {
@@ -4094,6 +4183,19 @@ button.cases__row:hover {
 .medal-line strong {
   font-size: 15px;
   font-weight: 750;
+}
+
+/* A melhor aprovação da prancha, quando não é o ensaio que está no laudo. */
+.best-line {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.best-line .link {
+  color: var(--ink);
+  font-size: inherit;
 }
 
 /* ───────────── compartilhar ───────────── */

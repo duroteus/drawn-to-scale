@@ -1699,6 +1699,11 @@ export const pt: Messages = {
     revisions: 'Revisões',
     approved: 'aprovado',
     rejected: 'reprovado',
+    best: 'melhor',
+    bestRow: 'Melhor',
+    onSheet: 'na folha',
+    points: (points) => `nota ${points}`,
+    seeRevision: (n) => (n === null ? 'Abrir na folha o desenho da melhor aprovação' : `Abrir na folha o desenho da revisão ${n}`),
   },
 
   detail: {
@@ -1758,8 +1763,21 @@ export const pt: Messages = {
     openSheet: (number) => `Abrir a prancha ${number}`,
     nextStage: (number) => `Seguir pra etapa ${number}`,
     caseDone: 'Entrevista concluída. Esse desenho responde as perguntas que costumam vir com esse caso.',
+    bestScore: (points, n) => (n === null ? `Sua melhor nota nesta prancha é ${points}.` : `Sua melhor nota nesta prancha é ${points}, na revisão ${n}.`),
+    isBestScore: 'É a sua melhor nota nesta prancha.',
+    bestResult: (medal, cost, n) => {
+      const won = { gold: 'medalha de ouro', silver: 'medalha de prata', bronze: 'medalha de bronze' }
+      return `Seu melhor resultado nesta prancha: ${medal ? `${won[medal]}, ` : ''}custando ${cost}${n === null ? '' : `, na revisão ${n}`}.`
+    },
+    seeBest: 'Ver esse desenho',
     promoted: (from, to) => `Nível ${TIERS_PT[from].name.toLowerCase()} concluído. Você subiu pro nível ${TIERS_PT[to].name.toLowerCase()}.`,
     end: 'Era a última prancha. O projeto da PãoJá está entregue.',
+  },
+
+  review: {
+    title: (n) => (n === null ? 'Desenho da sua melhor aprovação' : `Desenho da revisão ${n}`),
+    back: 'Voltar pro meu desenho',
+    keep: 'Continuar a partir deste',
   },
 
   parts: {

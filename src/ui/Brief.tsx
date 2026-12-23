@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import { useT } from '../i18n/index.ts'
-import { game, levelOf, showHint } from '../state/game.ts'
+import { designOf, game, isOnSheet, levelOf, openRevision, reviewOf, showHint } from '../state/game.ts'
+import { revisionRows } from '../state/revisions.ts'
 import { Estimates } from './Estimates.tsx'
 import { useStore } from '../state/store.ts'
 import { Icon } from './Symbol.tsx'
@@ -11,6 +13,14 @@ export function Brief() {
   const level = useStore(game, levelOf)
   const shown = useStore(game, (s) => s.hints[s.levelId] ?? 0)
   const revisions = useStore(game, (s) => s.revisions[s.levelId])
+  const progress = useStore(game, (s) => s.progress[s.levelId])
+  // A linha cujo desenho está na folha não tem o que abrir. O desenho entra aqui só pra
+  // refazer a conta quando ele muda.
+  const design = useStore(game, designOf)
+  const reviewing = useStore(game, (s) => reviewOf(s)?.design ?? null)
+  const rows = useMemo(() => revisionRows(revisions ?? [], progress), [revisions, progress])
+  const designOfRow = (open: number | 'best' | null) => (open === 'best' ? progress?.best : (revisions ?? []).find((r) => r.n === open)?.design) ?? null
+  const scored = level.kind === 'advanced'
   const t = useT()
   const text = t.levels[level.id]
   const left = text.hints.length - shown
@@ -65,24 +75,50 @@ export function Brief() {
         )}
       </section>
 
-      {revisions && revisions.length > 0 && (
+      {rows.length > 0 && (
         <section className="revisions" aria-labelledby="revisions-title">
           <h2 id="revisions-title">{t.brief.revisions}</h2>
           <table>
             <tbody>
-              {revisions.map((r) => (
-                <tr key={r.n} className={r.passed ? 'is-pass' : 'is-fail'}>
-                  <th scope="row" className="num">
-                    R{r.n}
-                  </th>
-                  <td>
-                    <Icon name={r.passed ? 'check' : 'cross'} size={13} />
-                    {r.passed ? t.brief.approved : t.brief.rejected}
-                  </td>
-                  <td className="num">{r.main ? t.requirement.summary(r.main) : ''}</td>
-                  <td className="num">{t.format.money(r.cost)}</td>
-                </tr>
-              ))}
+              {rows.map((r) => {
+                const saved = designOfRow(r.open)
+                // `design` e `reviewing` mudam junto com a folha: é o que refaz esta conta.
+                const onSheet = !!saved && !!design && (saved === reviewing || isOnSheet(game.get(), saved))
+                return (
+                  <tr key={r.n ?? 'best'} className={`${r.passed ? 'is-pass' : 'is-fail'}${r.best ? ' is-best' : ''}${onSheet ? ' is-on-sheet' : ''}`}>
+                    <th scope="row" className="num">
+                      {r.n === null ? t.brief.bestRow : `R${r.n}`}
+                    </th>
+                    <td>
+                      <Icon name={r.passed ? 'check' : 'cross'} size={13} />
+                      <span className="sr-only">{r.passed ? t.brief.approved : t.brief.rejected}</span>
+                      {r.best && r.n !== null && <em>{t.brief.best}</em>}
+                    </td>
+                    {/* No modo avançado o que resume a aprovação é a nota. Sem ela (reprovou, ou é
+                        revisão guardada antes de a nota entrar aqui), fica o que foi medido. */}
+                    <td className="num">{t.format.money(r.cost)}</td>
+                    <td className={`num${scored && r.points !== null ? ' revisions__points' : ''}`}>
+                      {scored && r.points !== null ? t.brief.points(t.format.number(r.points)) : r.main ? t.requirement.summary(r.main) : ''}
+                    </td>
+                    <td className="revisions__open">
+                      {r.open !== null && (
+                        // Apertado: é o desenho que está na folha.
+                        <button
+                          type="button"
+                          className="pressable"
+                          aria-pressed={onSheet}
+                          disabled={onSheet}
+                          title={onSheet ? t.brief.onSheet : t.brief.seeRevision(r.n)}
+                          onClick={() => openRevision(r.open!)}
+                        >
+                          <Icon name="eye" size={15} />
+                          <span className="sr-only">{onSheet ? t.brief.onSheet : t.brief.seeRevision(r.n)}</span>
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </section>

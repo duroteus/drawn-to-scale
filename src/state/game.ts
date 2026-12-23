@@ -30,6 +30,13 @@ export interface Revision {
   /** O requisito principal e quanto ele mediu. Falta nas revisões guardadas por versões antigas. */
   main: Measure | null
   cost: number
+  /** Modo avançado: a nota desta revisão, quando ela aprovou. */
+  points?: number
+  /**
+   * O desenho que foi ensaiado, pra abrir de novo na folha. Fica só neste navegador: na
+   * conta vai só o da melhor aprovação (`Progress.best`), que o progresso tem limite de tamanho.
+   */
+  design?: Design
 }
 
 export interface Progress {
@@ -41,6 +48,16 @@ export interface Progress {
   bestPoints?: number
   /** O desenho da melhor aprovação. É o que vai pra galeria quando o jogador entra. */
   best?: Design
+  /** Em que revisão saiu a melhor aprovação. Falta no que foi guardado antes, ou veio de outro aparelho. */
+  bestRev?: number
+}
+
+/** O desenho de uma revisão aberto na folha, e o que estava nela antes. */
+export interface Reviewing {
+  /** O número da revisão. `null` é a melhor aprovação, quando não se sabe em que revisão foi. */
+  n: number | null
+  design: Design
+  back: Design
 }
 
 /** A linha de voz embaixo do desenho: avisos de ligação, dicas de uso. */
@@ -84,6 +101,11 @@ export interface GameState {
   future: Design[]
   /** Peça da lista sob o cursor: a coluna de notas mostra a descrição dela. */
   peek: PieceKind | null
+  /**
+   * O jogador abriu na folha o desenho de uma revisão antiga. Vale enquanto ninguém mexer
+   * nele (ver `reviewOf`): aí dá pra voltar ao que estava na folha, ou seguir a partir dele.
+   */
+  reviewing: Reviewing | null
 }
 
 const KEY = 'prancheta:v1'
@@ -94,6 +116,19 @@ const MEASURES: Requirement['type'][] = ['success', 'fresh', 'p95', 'jobs', 'bud
  * As revisões guardadas no navegador, conferidas campo a campo. Versões antigas do jogo
  * guardavam o resumo como frase pronta em português: essas ficam sem o resumo.
  */
+/** O desenho de uma revisão guardada, se ele ainda serve pra prancha de hoje. */
+function savedDesign(levelId: string, raw: unknown): Design | null {
+  const level = SHEETS.find((l) => l.id === levelId)
+  if (!level || !raw) return null
+  try {
+    // `restore` volta pro começo da prancha quando algo não bate: a diferença denuncia.
+    const design = restore(raw, level)
+    return fingerprint(design) === fingerprint(raw as Design) ? design : null
+  } catch {
+    return null
+  }
+}
+
 function revisionsFrom(saved: unknown): Record<string, Revision[]> {
   const out: Record<string, Revision[]> = {}
   if (!saved || typeof saved !== 'object') return out
@@ -103,7 +138,8 @@ function revisionsFrom(saved: unknown): Record<string, Revision[]> {
       if (!r || typeof r.n !== 'number' || typeof r.passed !== 'boolean' || typeof r.cost !== 'number') return []
       const m = r.main
       const main = m && MEASURES.includes(m.type) && typeof m.value === 'number' ? { type: m.type, value: m.value } : null
-      return [{ n: r.n, passed: r.passed, main, cost: r.cost }]
+      const design = savedDesign(id, r.design)
+      return [{ n: r.n, passed: r.passed, main, cost: r.cost, ...(Number.isFinite(r.points) ? { points: r.points } : {}), ...(design ? { design } : {}) }]
     })
   }
   return out
@@ -193,6 +229,7 @@ function fromSaved(raw: unknown): GameState {
     past: [],
     future: [],
     peek: null,
+    reviewing: null,
   }
   // Progresso salvo apontando pra uma folha trancada: abre na mais adiantada que ele libera.
   const level = levelById(levelId)
@@ -207,8 +244,25 @@ setOnDone(reveal)
 
 /** A parte do estado que fica guardada entre visitas. */
 function snapshot(s: GameState): Saved {
-  const { levelId, designs, progress, revisions, hints, estimates, unlockAll, invited, speed } = s.practiceReturn?.state ?? s
+  const base = s.practiceReturn?.state ?? s
+  const { levelId, progress, revisions, hints, estimates, unlockAll, invited, speed } = base
+  // Olhando uma revisão antiga, o que fica guardado é o desenho do jogador, não o que ele está olhando.
+  const review = reviewOf(base)
+  const designs = review ? { ...base.designs, [designKey(levelOf(base))]: review.back } : base.designs
   return { levelId, designs, progress, revisions, hints, estimates, unlockAll, invited, speed, rev: SAVE_REV }
+}
+
+/** O que sobe pra conta: tudo, menos o desenho de cada revisão (o progresso lá tem limite de tamanho). */
+export function forAccount(saved: Saved): Saved {
+  const revisions: Saved['revisions'] = {}
+  for (const [id, list] of Object.entries(saved.revisions)) {
+    revisions[id] = list.map((r) => {
+      if (!r || typeof r !== 'object' || !('design' in r)) return r
+      const { design: _, ...rest } = r as Revision
+      return rest
+    })
+  }
+  return { ...saved, revisions }
 }
 
 /** O desenho de uma prancha (ou de um caso) ainda está como ela começa? */
@@ -239,7 +293,7 @@ onSignIn(async () => {
       }
     }
   }
-  synced = await pushSave(snapshot(game.get()))
+  synced = await pushSave(forAccount(snapshot(game.get())))
   // Só o que a galeria ainda não tem desta conta, e poucas de cada vez (ver online/pending.ts).
   void sendPending(Object.entries(snapshot(game.get()).progress).flatMap(([levelId, p]): [string, Design][] => (p.passed && p.best ? [[levelId, p.best]] : [])))
 })
@@ -249,7 +303,7 @@ let pushTimer: ReturnType<typeof setTimeout> | undefined
 function pushLater(): void {
   if (!synced || !online.get().player) return
   clearTimeout(pushTimer)
-  pushTimer = setTimeout(() => void pushSave(snapshot(game.get())), 4000)
+  pushTimer = setTimeout(() => void pushSave(forAccount(snapshot(game.get()))), 4000)
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -273,6 +327,17 @@ game.subscribe(() => {
 
 export const levelOf = (s: GameState): GameLevel => levelById(s.levelId)
 export const designOf = (s: GameState): Design => s.designs[designKey(levelOf(s))]
+
+/** O desenho é o que está na folha? (As mesmas peças, ligações e escolhas; a posição não conta.) */
+export function isOnSheet(s: GameState, design: Design): boolean {
+  const current = designOf(s)
+  return design === current || signature(design) === signature(current)
+}
+
+/** A revisão que o jogador está olhando na folha. Mexeu no desenho, deixou de ser ela. */
+export function reviewOf(s: GameState): Reviewing | null {
+  return s.reviewing && s.mode === 'edit' && designOf(s) === s.reviewing.design ? s.reviewing : null
+}
 
 /** A primeira folha de cada trilha está sempre aberta; as outras, depois de aprovar a anterior. */
 /** O modo avançado está aberto? Abre quando todas as pranchas do projeto estão aprovadas. */
@@ -632,7 +697,7 @@ export function runSheet(): void {
   const result = runTest(design, levelOf(s))
   // O relógio começa antes: quem redesenha por causa do novo estado já lê a duração certa.
   startClock(result)
-  game.set({ ...s, mode: 'play', result, resultDesign: design, watching: null, revealed: false, selection: null, note: null, peek: null })
+  game.set({ ...s, mode: 'play', result, resultDesign: design, watching: null, revealed: false, selection: null, note: null, peek: null, reviewing: null })
 }
 
 /** Reproduz um ensaio já calculado, inclusive a partir do desenho. Não cria outra revisão.
@@ -653,16 +718,18 @@ export function reveal(): void {
   const list = s.revisions[s.levelId] ?? []
   // O que resume a tentativa: quantos pedidos foram atendidos (ou, sem esse requisito, o primeiro).
   const main = verdict.checks.find((c) => c.req.type === 'success') ?? verdict.checks[0]
+  const was = s.progress[s.levelId]
+  const level = levelOf(s)
+  // Modo avançado: o que se guarda é a aprovação de maior nota. Nas outras, a mais barata.
+  const points = level.kind === 'advanced' ? pointsOf(level, verdict) : null
   const revision: Revision = {
     n: (list[list.length - 1]?.n ?? 0) + 1,
     passed: verdict.passed,
     main: main ? { type: main.req.type, value: main.value } : null,
     cost: verdict.cost,
+    ...(verdict.passed && points ? { points: points.total } : {}),
+    ...(s.resultDesign ? { design: s.resultDesign } : {}),
   }
-  const was = s.progress[s.levelId]
-  const level = levelOf(s)
-  // Modo avançado: o que se guarda é a aprovação de maior nota. Nas outras, a mais barata.
-  const points = level.kind === 'advanced' ? pointsOf(level, verdict) : null
   const success = successOf(s.result)
   // Nas pranchas comuns fica a aprovação de medalha melhor e, empatando, a mais barata.
   const better =
@@ -672,12 +739,12 @@ export function reveal(): void {
   if (verdict.passed && points) {
     progress =
       points.total > (was?.bestPoints ?? -1) || !was?.best
-        ? { passed: true, bestCost: verdict.cost, bestPoints: points.total, best: s.resultDesign ?? undefined }
+        ? { passed: true, bestCost: verdict.cost, bestPoints: points.total, best: s.resultDesign ?? undefined, bestRev: revision.n }
         : { ...was, passed: true }
   } else if (verdict.passed) {
     progress =
       better || !was?.best
-        ? { passed: true, bestCost: verdict.cost, bestSuccess: success, best: s.resultDesign ?? undefined }
+        ? { passed: true, bestCost: verdict.cost, bestSuccess: success, best: s.resultDesign ?? undefined, bestRev: revision.n }
         : { ...was, passed: true }
   }
   // Aprovou: vai pra galeria (se o jogador entrou; senão, fica guardado pra quando entrar).
@@ -697,12 +764,65 @@ export function backToDrawing(): void {
   game.set((s) => (s.mode === 'edit' ? s : { ...s, mode: 'edit', selection: null, watching: null }))
 }
 
+// ───────────── revisões ─────────────
+
+/**
+ * Põe na folha o desenho de uma revisão guardada (`'best'` é o da melhor aprovação). O que
+ * estava na folha fica guardado: dá pra voltar a ele (`leaveRevision`) ou seguir a partir do
+ * que abriu (`keepRevision`, ou é só mexer nele). Abrir outra revisão em seguida não perde o
+ * desenho original.
+ */
+export function openRevision(which: number | 'best'): void {
+  backToDrawing()
+  const s = game.get()
+  const progress = s.progress[s.levelId]
+  const revision = which === 'best' ? undefined : s.revisions[s.levelId]?.find((r) => r.n === which)
+  const design = which === 'best' ? progress?.best : revision?.design
+  if (!design) return
+  const review = reviewOf(s)
+  const back = review ? review.back : designOf(s)
+  // É o desenho que já está na folha: não há o que abrir.
+  if (!review && signature(design) === signature(back)) return
+  game.set({
+    ...s,
+    designs: { ...s.designs, [designKey(levelOf(s))]: design },
+    // Um Desfazer também volta ao desenho original, uma vez só.
+    past: review ? s.past : [...s.past.slice(-60), back],
+    future: [],
+    selection: null,
+    note: null,
+    reviewing: { n: which === 'best' ? (progress?.bestRev ?? null) : which, design, back },
+  })
+}
+
+/** Segue a partir do desenho da revisão aberta: ele passa a ser o desenho da prancha. */
+export function keepRevision(): void {
+  game.set((s) => (s.reviewing ? { ...s, reviewing: null } : s))
+}
+
+/** Volta ao desenho que estava na folha antes de abrir a revisão. */
+export function leaveRevision(): void {
+  game.set((s) => {
+    const review = reviewOf(s)
+    if (!review) return s.reviewing ? { ...s, reviewing: null } : s
+    return {
+      ...s,
+      designs: { ...s.designs, [designKey(levelOf(s))]: review.back },
+      past: s.past[s.past.length - 1] === review.back ? s.past.slice(0, -1) : s.past,
+      future: [],
+      selection: null,
+      reviewing: null,
+    }
+  })
+}
+
 // ───────────── navegação ─────────────
 
 export function openSheet(levelId: string): void {
-  const s = game.get()
   const level = SHEETS.find((l) => l.id === levelId)
-  if (!level || !isUnlocked(s, level) || level.id === s.levelId) return
+  if (!level || !isUnlocked(game.get(), level) || level.id === game.get().levelId) return
+  // Quem só estava olhando uma revisão antiga deixa a prancha com o desenho que era dela.
+  leaveRevision()
   // Sair no meio de um ensaio ainda conta como uma revisão da prancha que ficou pra trás.
   reveal()
   stopClock()

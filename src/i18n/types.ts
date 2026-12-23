@@ -361,6 +361,15 @@ export interface Messages extends ChoiceTexts {
     revisions: string
     approved: string
     rejected: string
+    /** A marca da melhor aprovação na lista de revisões. */
+    best: string
+    /** O que fica no lugar do número quando não se sabe em que revisão saiu a melhor aprovação. */
+    bestRow: string
+    /** O desenho desta linha é o que está na folha. */
+    onSheet: string
+    seeRevision(n: number | null): string
+    /** A nota de uma revisão, na lista. */
+    points(points: string): string
   }
 
   detail: {
@@ -430,6 +439,18 @@ export interface Messages extends ChoiceTexts {
     /** Fechou a última etapa da entrevista. */
     caseDone: string
     end: string
+    /** A melhor nota da prancha e a revisão em que saiu (`null`: não se sabe qual). */
+    bestScore(points: string, n: number | null): string
+    isBestScore: string
+    bestResult(medal: Medal | null, cost: string, n: number | null): string
+    seeBest: string
+  }
+
+  /** A faixa na folha enquanto o jogador olha o desenho de uma revisão antiga. */
+  review: {
+    title(n: number | null): string
+    back: string
+    keep: string
   }
 
   parts: {

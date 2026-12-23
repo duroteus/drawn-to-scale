@@ -6,7 +6,7 @@ import type { LevelId } from '../game/levels.ts'
 export interface Saved {
   levelId: string
   designs: Record<string, Design>
-  progress: Record<string, { passed: boolean; bestCost?: number; bestSuccess?: number; bestPoints?: number; best?: Design }>
+  progress: Record<string, { passed: boolean; bestCost?: number; bestSuccess?: number; bestPoints?: number; best?: Design; bestRev?: number }>
   revisions: Record<string, unknown[]>
   hints: Record<string, number>
   estimates: Record<string, number>
@@ -125,6 +125,8 @@ export function mergeSaves(local: Saved, remote: Saved, isBlank: (key: string, d
           ...(best.bestSuccess != null ? { bestSuccess: best.bestSuccess } : {}),
           ...(best.bestPoints != null ? { bestPoints: best.bestPoints } : {}),
           best: best.best,
+          // O número da revisão só vale junto com as revisões deste aparelho, que são as que ficam.
+          ...(best === mine && mine.bestRev != null ? { bestRev: mine.bestRev } : {}),
         }
       : { passed }
   }

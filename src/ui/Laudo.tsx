@@ -3,7 +3,7 @@ import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
 import { closeVerdict } from '../state/verdict.ts'
-import { backToDrawing, furthestOpen, game, isUnlocked, levelOf, nextLevel, openSheet, shownRun, shownVerdict, watchCase } from '../state/game.ts'
+import { backToDrawing, furthestOpen, game, isUnlocked, levelOf, nextLevel, openRevision, openSheet, shownRun, shownVerdict, watchCase } from '../state/game.ts'
 import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { Hero } from './art.tsx'
@@ -14,7 +14,8 @@ import { Icon } from './Symbol.tsx'
 import { LEVELS } from '../game/levels.ts'
 import { pathOf } from '../game/paths.ts'
 import { SITE } from '../links.ts'
-import { goldOf, medalOf } from '../game/medals.ts'
+import { compareApproved, goldOf, medalOf } from '../game/medals.ts'
+import type { LevelId } from '../game/levels.ts'
 import { successOf } from '../game/score.ts'
 import { ShareButton } from './Share.tsx'
 import { pointsOf } from '../game/points.ts'
@@ -124,6 +125,8 @@ export function Laudo() {
   const level = useStore(game, levelOf)
   const practice = useStore(game, (s) => !!s.practiceReturn)
   const next = useStore(game, nextLevel)
+  const progress = useStore(game, (s) => s.progress[s.levelId])
+  const attempts = useStore(game, (s) => s.revisions[s.levelId]?.length ?? 0)
   const t = useT()
   if (!result || !design || !run || !shown) return null
 
@@ -156,6 +159,36 @@ export function Laudo() {
       })}
     />
   )
+
+  // A melhor aprovação da prancha. Quando não é este ensaio, o laudo diz qual foi e abre o desenho dela.
+  let bestLine = null
+  if (!practice && progress?.passed && progress.bestCost != null) {
+    const seeBest = progress.best && (
+      <button
+        type="button"
+        className="link pressable"
+        onClick={() => {
+          closeVerdict()
+          openRevision('best')
+        }}
+      >
+        {t.report.seeBest}
+      </button>
+    )
+    const rev = progress.bestRev ?? null
+    if (level.kind === 'advanced') {
+      if (progress.bestPoints != null) {
+        const isBest = verdict.passed && !!points && points.total >= progress.bestPoints
+        if (!isBest) bestLine = <p className="best-line">{t.report.bestScore(t.format.number(progress.bestPoints), rev)} {seeBest}</p>
+        // Na primeira aprovação a frase não diz nada: só aparece quando há com o que comparar.
+        else if (attempts > 1) bestLine = <p className="best-line">{t.report.isBestScore}</p>
+      }
+    } else {
+      const mine = { cost: progress.bestCost, success: progress.bestSuccess ?? 1 }
+      const isBest = verdict.passed && compareApproved(level.id as LevelId, { cost: verdict.cost, success: successOf(result) }, mine) <= 0
+      if (!isBest) bestLine = <p className="best-line">{t.report.bestResult(medalOf(level.id, mine.cost, mine.success), t.format.money(mine.cost), rev)} {seeBest}</p>
+    }
+  }
 
   const end = verdict.passed && !next && level.kind === 'project' && (
     <div className="laudo__end">
@@ -228,6 +261,7 @@ export function Laudo() {
             {share}
           </div>
         )}
+        {bestLine}
         {/* A medalha do modo avançado sai da posição entre as soluções enviadas (só pra quem entrou). */}
         {points && <RankLine levelId={level.id} />}
 

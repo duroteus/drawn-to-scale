@@ -6,7 +6,7 @@ import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
 import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setProvider } from '../i18n/provider.ts'
-import { clearWireRefusal, connect, designOf, disconnect, game, levelOf, pickEndpoint, redo, resetSheet, select, setLayout, undo } from '../state/game.ts'
+import { clearWireRefusal, connect, designOf, disconnect, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, reviewOf, select, setLayout, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
@@ -162,6 +162,25 @@ function NamesPicker({ phone }: { phone: boolean }) {
   )
 }
 
+/** A faixa de quem está olhando o desenho de uma revisão antiga: voltar ao seu, ou seguir deste. */
+function ReviewBar() {
+  const review = useStore(game, reviewOf)
+  const t = useT()
+  if (!review) return null
+  return (
+    <div className="board__tools board__review" role="group" aria-label={t.review.title(review.n)}>
+      <strong role="status">{t.review.title(review.n)}</strong>
+      <button type="button" className="tool tool--text pressable" onClick={leaveRevision}>
+        <Icon name="undo" size={15} />
+        {t.review.back}
+      </button>
+      <button type="button" className="tool tool--text pressable" onClick={keepRevision}>
+        {t.review.keep}
+      </button>
+    </div>
+  )
+}
+
 function Tools() {
   const phone = useStore(screenSize, (v) => v === 'phone')
   const canUndo = useStore(game, (s) => s.past.length > 0)
@@ -226,6 +245,8 @@ export function Board() {
   const levelId = level.id
   const editing = useStore(game, (s) => s.mode === 'edit')
   const selection = useStore(game, (s) => s.selection)
+  // Olhando o desenho de uma revisão antiga, a faixa dela entra no lugar dos botões da folha.
+  const reviewing = useStore(game, (s) => reviewOf(s) !== null)
   const peeked = useStore(game, (s) => s.peek)
   // O fio em que a peça na mão entra se for solta agora.
   const splice = useStore(spliceAt, (v) => v)
@@ -554,7 +575,7 @@ export function Board() {
             {t.board.cancelLink}
           </button>
         </div>
-      ) : editing && <Tools />}
+      ) : editing && (reviewing ? <ReviewBar /> : <Tools />)}
       {editing && !pull && <p className="board__keys">{t.board.keyboard}</p>}
       {origin && refusal && <p className="board__refusal" role="status">{t.notice(refusal)}</p>}
       {verdict && !verdict.ok && (

@@ -93,6 +93,7 @@ const ICONS = {
     </>
   ),
   report: <path d="M5 3h10l4 4v14H5zM14 3v5h5M8.5 12h7M8.5 16h5" />,
+  eye: <path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12zM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z" />,
   list: <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
 } satisfies Record<string, ReactNode>
 

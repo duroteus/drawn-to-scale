@@ -81,6 +81,16 @@ describe('prancha do modo avançado', () => {
     const merged = mergeSaves(local, remote)
     expect(merged.progress.laboratorio).toEqual({ passed: true, bestCost: 630, bestPoints: 46.2, best: drawn('rapida') })
   })
+
+  it('o número da revisão da melhor aprovação só fica quando ela é a deste aparelho', () => {
+    // As revisões que ficam são as daqui: um número vindo da conta apontaria pra revisão errada.
+    const mine = { passed: true, bestCost: 630, bestPoints: 46.2, best: drawn('rapida'), bestRev: 4 }
+    const theirs = { passed: true, bestCost: 520, bestPoints: 40.7, best: drawn('barata'), bestRev: 9 }
+    const here = mergeSaves(save({ progress: { laboratorio: mine }, revisions: { laboratorio: [{}] } }), save({ progress: { laboratorio: theirs }, revisions: { laboratorio: [{}] } }))
+    expect(here.progress.laboratorio.bestRev).toBe(4)
+    const there = mergeSaves(save({ progress: { laboratorio: theirs }, revisions: { laboratorio: [{}] } }), save({ progress: { laboratorio: mine }, revisions: { laboratorio: [{}] } }))
+    expect(there.progress.laboratorio).toEqual({ passed: true, bestCost: 630, bestPoints: 46.2, best: drawn('rapida') })
+  })
 })
 
 describe('prancha redesenhada', () => {
