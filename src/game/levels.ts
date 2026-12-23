@@ -28,7 +28,7 @@ export const PROJECT_IDS = [
 ] as const
 
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
-export const CASE_IDS = ['encurtador', 'notificacoes', 'video'] as const
+export const CASE_IDS = ['encurtador', 'notificacoes', 'video', 'loja'] as const
 
 export type CaseId = (typeof CASE_IDS)[number]
 
@@ -43,6 +43,9 @@ export const STAGE_IDS = [
   'video-1',
   'video-2',
   'video-3',
+  'loja-1',
+  'loja-2',
+  'loja-3',
 ] as const
 
 /**
@@ -490,6 +493,30 @@ const VIDEOS = { count: 60, skew: 1 }
 /** Os envios de sempre, e aos 12 s uma onda: 4 por segundo durante 4 segundos. */
 const UPLOADS: [number, number][] = [[0, 0.3], [12, 0.3], [12, 4], [16, 4], [16, 0.3], [24, 0.3]]
 
+/**
+ * A loja é o caso grande: a última etapa só fecha com todos os tipos de peça na folha. Ela
+ * começa com os usuários e o serviço de pagamento, que é de fora (com ele na folha, toda
+ * compra depende dele, em todas as etapas). As máquinas não mudam de tamanho: o que se treina
+ * aqui é o papel de cada peça, e com seis servidores no estoque não sobra capacidade pra
+ * trocar uma peça por máquina a mais.
+ */
+const STORE = {
+  preset: design([p('client', 1, 40, 240), p('partner', 1, 960, 20)], []),
+  // Um worker a mais do que o desenho completo usa: é o que o orçamento da última etapa deixa de fora.
+  inventory: { cdn: 1, limiter: 1, lb: 1, server: 6, cache: 1, db: 1, replica: 1, queue: 1, worker: 4, breaker: 1 },
+  resize: false,
+} satisfies Pick<Level, 'preset' | 'inventory' | 'resize'>
+/** As páginas de produto: os poucos produtos da promoção concentram quase todos os acessos. */
+const PRODUCTS = { count: 30, skew: 1.2 }
+/** As buscas: cada pessoa procura uma coisa, e quase nenhuma se repete. O cache não ajuda. */
+const SEARCHES = { count: 400, skew: 0 }
+/** As fotos dos produtos. */
+const SHOTS = { count: 50, skew: 1 }
+/** A promoção: o movimento sobe dos 6 aos 10 s e fica lá até o fim. */
+const sale = (before: number, during: number): [number, number][] => [[0, before], [6, before], [10, during], [28, during]]
+/** As notas fiscais de todas as vendas (as do site e as das lojas), e aos 11 s o lote que estava parado, durante 4 segundos. */
+const invoices = (steady: number, batch: number): [number, number][] => [[0, steady], [11, steady], [11, batch], [15, batch], [15, steady], [28, steady]]
+
 export const CASES: Record<CaseId, CaseStage[]> = {
   encurtador: [
     {
@@ -759,6 +786,118 @@ export const CASES: Record<CaseId, CaseStage[]> = {
       ],
     },
   ],
+  loja: [
+    {
+      // O básico: três tipos de pedido, três caminhos. A foto vai pela CDN, a compra passa
+      // pelo pagamento, e a consulta vai ao banco.
+      ...STORE,
+      kind: 'case',
+      case: 'loja',
+      id: 'loja-1',
+      number: 1,
+      seed: 211,
+      duration: 24,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: [[0, 2], [6, 2], [10, 4], [24, 4]], keys: PRODUCTS },
+          { kind: 'static', rate: [[0, 3], [6, 3], [10, 6], [24, 6]], keys: SHOTS },
+          { kind: 'write', rate: [[0, 0.5], [6, 0.5], [10, 0.8], [24, 0.8]] },
+          { kind: 'read', rate: [[0, 1], [6, 1], [10, 2], [24, 2]], keys: SEARCHES },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 6, tone: 'calm' },
+        { from: 6, to: 24, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        // Compra que cai num servidor sem fio pro parceiro se perde ali: isso reprova, nas três etapas.
+        { type: 'partner', min: 1 },
+        // Justo: com R$ 10 de folga, trocar a CDN por um cache passaria na sorte.
+        { type: 'budget', max: 590 },
+      ],
+    },
+    {
+      // A promoção: o movimento dobra. A página de produto se repete (cache), e a nota fiscal é
+      // demorada e chega num lote (fila e workers). A réplica fica pra última etapa, quando as
+      // buscas crescem: assim sobra novidade pro fim.
+      ...STORE,
+      kind: 'case',
+      case: 'loja',
+      id: 'loja-2',
+      number: 2,
+      seed: 217,
+      duration: 28,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: sale(3, 8), keys: PRODUCTS },
+          { kind: 'static', rate: sale(3, 10), keys: SHOTS },
+          { kind: 'write', rate: sale(0.5, 1) },
+          { kind: 'read', rate: sale(2, 3.5), keys: SEARCHES },
+          { kind: 'job', rate: invoices(0.8, 3.5) },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 6, tone: 'calm' },
+        { from: 6, to: 11, tone: 'peak' },
+        { from: 11, to: 15, tone: 'chaos' },
+        { from: 15, to: 28, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'partner', min: 1 },
+        { type: 'jobs', min: 0.95 },
+        // Com a fila, o servidor anota a nota e responde (uns 2 s). Emitindo ele mesmo, o usuário
+        // espera a nota ficar pronta (quase 5 s): um servidor fora da fila não poupa um worker.
+        { type: 'p95', max: 4000, kinds: ['job'] },
+        { type: 'budget', max: 1040 },
+      ],
+    },
+    {
+      // Tudo junto: o maior dia do ano. O movimento passa o da promoção (mais um servidor e mais
+      // um worker), as buscas crescem e o cache não segura (réplica), um robô raspa os preços
+      // (limitador) e o pagamento trava no meio (disjuntor). Com os doze tipos de peça na
+      // folha, nenhum sobra: sem qualquer um deles, o desenho reprova.
+      ...STORE,
+      kind: 'case',
+      case: 'loja',
+      id: 'loja-3',
+      number: 3,
+      seed: 223,
+      duration: 28,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: sale(3, 10), keys: PRODUCTS },
+          { kind: 'static', rate: sale(3, 10), keys: SHOTS },
+          { kind: 'write', rate: sale(0.5, 1.2) },
+          { kind: 'read', rate: sale(2, 5), keys: SEARCHES },
+          { kind: 'job', rate: invoices(1.2, 4) },
+          { kind: 'read', rate: [[0, 0], [7, 0], [8, 12], [28, 12]], keys: SEARCHES, bot: true },
+        ],
+      },
+      events: [{ at: 13, type: 'slow', target: { id: 'partner-1' }, recoverAfter: 5 }],
+      phases: [
+        { from: 0, to: 8, tone: 'calm' },
+        { from: 8, to: 13, tone: 'peak' },
+        { from: 13, to: 18, tone: 'chaos' },
+        { from: 18, to: 28, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.97, kinds: ['read', 'static'] },
+        { type: 'success', min: 0.5, kinds: ['write'] },
+        // Sem isto, deixar um servidor sem o fio do parceiro o livra da espera e dispensa o disjuntor.
+        { type: 'partner', min: 1 },
+        { type: 'jobs', min: 0.95 },
+        { type: 'p95', max: 4000, kinds: ['job'] },
+        { type: 'budget', max: 1490 },
+      ],
+    },
+  ],
 }
 
 /**
@@ -792,6 +931,12 @@ export const ESTIMATES: Record<CaseId, Estimate[]> = {
     { id: 'views', answer: 40e6 / DAY, tolerance: 2 },
     { id: 'uploads', answer: 1.3e6 / DAY, tolerance: 2 },
     { id: 'storage', answer: (1.3e6 * 50) / 1e6, tolerance: 2 },
+  ],
+  // 20 milhões de consultas por dia; a promoção triplica o movimento; 2 milhões de produtos, com 5 fotos de 0,4 MB cada (em TB).
+  loja: [
+    { id: 'reads', answer: 20e6 / DAY, tolerance: 2 },
+    { id: 'peak', answer: (3 * 20e6) / DAY, tolerance: 2 },
+    { id: 'photos', answer: (2e6 * 5 * 0.4) / 1e6, tolerance: 2 },
   ],
 }
 

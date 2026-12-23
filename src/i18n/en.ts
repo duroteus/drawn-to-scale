@@ -5,7 +5,7 @@ import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { PROVIDER_NAME, aliasOf, masked, provider } from './provider.ts'
-import { cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
+import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -102,7 +102,7 @@ const plain: Record<PieceKind, PieceText> = {
     label: 'Worker',
     name: 'Worker',
     does: 'Pulls tasks from the queue and processes them at its own pace. When done, it saves the result to the database.',
-    facts: () => [`Processes ${worker.slots} tasks at a time`, `Each task takes ${seconds(worker.jobMs)}`],
+    facts: () => [`Processes ${worker.slots} tasks at a time`, `Each task takes about ${seconds(WORKER_TASK_MS)}, counting the write to the database`],
   },
   limiter: {
     label: 'Limiter',
@@ -256,7 +256,7 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} took over from the primary database and started accepting ${requests.write.many}.`
     case 'cache-warm':
       return at(ev.node).kind === 'cdn'
-        ? `${The(at(ev.node))} now holds the ${requests.static.many}: more than half of the requests never reach the servers.`
+        ? `${The(at(ev.node))} now holds the ${requests.static.many}: more than half of them never reach the servers.`
         : `${The(at(ev.node))} warmed up: more than half of the ${requests.read.many} never reach the database.`
     case 'backlog': {
       const node = at(ev.node)
@@ -546,7 +546,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
         return 'The task was accepted, but it was still being processed when the test ended. More work came in than could be finished in time.'
       }
       return design.wires.some((w) => w.from === node.id)
-        ? `Tasks came into the queue faster than the workers could handle. ${scope.machines ? 'Each worker processes one task per core at a time' : `Each worker does ${worker.slots} at a time and takes ${secs(worker.jobMs)} on each`}: whatever was left in the queue when the test ended was never processed.`
+        ? `Tasks came into the queue faster than the workers could handle. ${scope.machines ? 'Each worker processes one task per core at a time' : `Each worker does ${worker.slots} at a time and takes about ${secs(WORKER_TASK_MS)} on each, counting the write to the database`}: whatever was left in the queue when the test ended was never processed.`
         : 'The queue only holds the tasks: the workers connected to it do the processing. With no worker, the tasks sit there until the end.'
     case 'no-handler':
       return "This part doesn't know what to do with this kind of request."
@@ -590,6 +590,16 @@ function relieveServer(node: PieceNode, design: Design, scope: Scope): { fix: st
   if (scope.flooded && worth('limiter', node, design, scope)) {
     needs.push('limiter')
     less.push('a limiter cuts the excess requests from a single address before they reach it')
+  }
+  // No bigger machine and every server in stock already drawn: "more slots" is not a way out.
+  // What is left is taking work off the server.
+  if (!node.locked && scope.has('resize') !== 'here' && !scope.room('server')) {
+    const stuck = 'There is no way to add slots: every server on this sheet is already in the drawing.'
+    // With nothing to take off it, what is left is finding out why the slots are not freed.
+    const fix = less.length
+      ? `${stuck} To avoid it, take work off the server: ${format.list(less)}.`
+      : `${stuck} Look at what is holding its slots: a request waiting for another part to answer keeps the slot the whole time.`
+    return { fix, needs: needs.filter((n) => n !== 'resize' && n !== 'lb') }
   }
   const more = node.locked ? SHARE_LOAD : `To avoid it, give the server more ${scope.machines ? 'cores' : 'slots'}: a bigger machine, or more servers behind a load balancer.`
   return { fix: less.length ? `${more} Taking work off the server helps too: ${format.list(less)}.` : more, needs }
@@ -1136,6 +1146,63 @@ const levels: Record<LevelId, LevelText> = {
       body: 'The CDN and the cache reduce the load, but they do not replace the servers: whatever is not stored still needs someone to serve it. Redundancy is the usual math, done with one machine down. With two servers, a crash takes half the capacity; with four, a quarter. In the interview, this is the natural close: after showing the system is fast, show it stays up when a part fails.',
     },
   },
+  'loja-1': {
+    title: 'The basics',
+    ask: 'Design an online store.',
+    story: [
+      'The question: design an online store. People open a product page, run searches, look at the photos and buy.',
+      'There are about 20 million lookups a day. A payment partner, run by another company, charges the card: the server calls the partner and, once it confirms, saves the order. It is already on the sheet.',
+    ],
+    scenario: `Traffic climbs to 300 lookups, 300 photos and 40 orders per second. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 300 photos become ${300 / INTERVIEW_SCALE}.`,
+    phases: ['Morning', 'Busy store'],
+    hints: [
+      'There are three paths. A lookup reads from the database. A photo is a file that does not change. An order only closes after the payment partner confirms.',
+      'A photo is a static file: the CDN delivers it without taking up a server. Connect the users to it, and it to the load balancer.',
+      'To sell, every server needs two wires: one to the database and one to the partner. Without the second, no order goes through.',
+    ],
+    lesson: {
+      title: 'Three requests, three paths',
+      body: 'A store looks like one system, but each kind of request weighs on a different place. A photo is a file that does not change: the CDN keeps it and, from the second time on, delivers it without taking up a server. A lookup reads from the database. An order is the only one that depends on someone outside: the payment partner, which you do not control. In an interview, separating the paths right at the start already shows where each problem will appear when traffic climbs.',
+    },
+  },
+  'loja-2': {
+    title: 'The sale',
+    ask: 'What about the day of the sale?',
+    story: [
+      'Follow-up question: the store announces a sale, and traffic doubles in a few seconds. Nearly everyone opens the pages of the same products.',
+      'The same system issues the invoice for every sale, from the site and from the shops, and issuing an invoice takes a while. In the middle of the sale, a batch of invoices that was on hold comes in all at once. The design is the one from the previous stage. Does it hold?',
+    ],
+    scenario: `Traffic climbs to 575 lookups, 500 photos, 50 orders and 40 invoices per second. At 11 s the batch comes in: 175 invoices per second for 4 seconds (${175 / INTERVIEW_SCALE} in the test).`,
+    phases: ['Before the sale', 'The sale opened', 'Batch of invoices', 'Sale under way'],
+    hints: [
+      'With twice the traffic, three servers are not enough: the sale needs five. And a product page repeats: a Cache keeps the ready answer and takes that weight off the servers and the database.',
+      'An invoice is slow work, and the batch arrives all together. A Queue holds the invoices and the Workers issue them at their own pace, without holding a server slot.',
+      'Connect every server to the cache and to the queue. A server left out of the queue keeps issuing the invoice itself, and its user waits for the invoice to be ready.',
+    ],
+    lesson: {
+      title: 'What repeats and what takes long',
+      body: 'Growing is not just adding servers. What repeats goes to the cache: the answer is ready and never reaches the database. What is slow and nobody needs to wait for goes to the queue: the server writes it down, answers, and the workers do it at their own pace. These are two different problems, and the part for one does not solve the other: a cache does not issue an invoice, a queue does not speed up a lookup. In an interview, show which request squeezes which part: that is what justifies every box in the design.',
+    },
+  },
+  'loja-3': {
+    title: 'All at once',
+    ask: 'What if everything goes wrong on the same day?',
+    story: [
+      'Last question: it is the biggest day of the year. Traffic goes past the sale, and everyone is hunting for deals: searches grow, and each one is different from the next. On the same day, two things go wrong. A competitor sets up a bot to copy the prices: it runs searches without stopping, all from the same address. And the payment partner gets slow for a few seconds.',
+      'The bot is not a customer: its requests do not count. While the partner is slow, orders will fail, and there is no way around that. What must not happen is the whole store going down with them.',
+    ],
+    scenario: `Traffic climbs to 750 lookups (250 of them searches), 500 photos, 60 orders and 60 invoices per second, with a batch of 200 invoices per second at 11 s. At 8 s the bot arrives: another 600 searches per second, from a single address (${600 / INTERVIEW_SCALE} in the test). From 13 to 18 s, the payment partner is slow.`,
+    phases: ['The sale opens', 'The bot arrived', 'Partner slow', 'Partner back'],
+    hints: [
+      'Run the design from the previous stage and read the report: there are three problems at once. Start with the bigger traffic: it needs one more server and one more worker. And a search does not repeat, so the cache does not help: a Replica shares the reads with the database. Connect the database to it, and each server to both.',
+      `The bot's requests are the ones with a little antenna. A Rate limiter lets only ${limiter.cap} per second through from each address. It sits between the CDN and the load balancer: connect the CDN to it, and it to the load balancer.`,
+      `With the partner slow, every order holds a slot while it waits. A Circuit breaker waits only ${seconds(RESILIENCE.wait)} and gives up: connect each server to it, and it to the partner, in place of the direct wires.`,
+    ],
+    lesson: {
+      title: 'Each defense answers one failure',
+      body: 'A big system is not one idea: it is a stack of answers, each for one problem. The CDN and the cache keep what repeats. The replica shares the reads. The queue absorbs the burst. The limiter refuses whoever abuses. The breaker keeps slowness outside from becoming yours. Take any one away and the others do not cover the gap. In an interview, this is the close: say what each part of the design is for and what would happen without it.',
+    },
+  },
 
   // ───────────── advanced mode ─────────────
 
@@ -1431,6 +1498,39 @@ const cases: Record<CaseId, CaseText> = {
       },
     },
   },
+  loja: {
+    title: 'Store on sale day',
+    about: 'An online store on the day of a big sale. Each kind of request takes its own path, and the last stage only works with every kind of part on the sheet.',
+    requests: {},
+    given: [
+      ['20 million', 'lookups a day'],
+      ['3 times', 'the normal traffic, on the biggest day of the year'],
+      ['2 million', 'products, with 5 photos each'],
+      ['0.4 MB', 'per photo'],
+      ['86,400', 'seconds in a day'],
+      ['1 million', 'MB in 1 TB'],
+    ],
+    estimates: {
+      reads: {
+        question: 'How many lookups per second on a normal day?',
+        unit: 'per second',
+        how: 'Lookups per day ÷ seconds in a day.',
+        explain: '20 million a day ÷ 86,400 seconds comes to roughly 230 per second. That is an ordinary day, and nearly all of it is product pages and searches.',
+      },
+      peak: {
+        question: 'And at the peak of the biggest day of the year?',
+        unit: 'per second',
+        how: 'The traffic of a normal day × 3.',
+        explain: 'Roughly 230 per second × 3 comes to nearly 700 per second. That is the number the system is sized for, and not the daily average.',
+      },
+      photos: {
+        question: 'How much space do the photos of every product take?',
+        unit: 'TB',
+        how: 'Products × photos per product × MB per photo. At the end, convert MB to TB.',
+        explain: '2 million × 5 × 0.4 MB comes to 4 million MB: about 4 TB. Files like these do not live in the database or go through a server on every visit: the CDN delivers them.',
+      },
+    },
+  },
 }
 
 // ───────────── tudo junto ─────────────
@@ -1480,18 +1580,27 @@ export const en: Messages = {
     label(req, requests) {
       switch (req.type) {
         case 'success':
-          return `${rate(req.min)} of ${req.kinds?.length === 1 ? requests[req.kinds[0]].many : 'requests'} served`
+          return `${rate(req.min)} of ${req.kinds?.length ? req.kinds.map((k) => requests[k].many).join(' and ') : 'requests'} served`
         case 'p95':
           return req.kinds?.length === 1 ? `95% of ${requests[req.kinds[0]].many} answered within ${seconds(req.max)}` : `95% of replies within ${seconds(req.max)}`
         case 'fresh':
           return `${rate(req.min)} of ${requests.read.many} up to date`
         case 'jobs':
           return req.min >= 1 ? `Every ${requests.job.one} done by the end` : `${rate(req.min)} of ${requests.job.many} done`
+        case 'partner':
+          return `Every ${requests.write.one} goes through the ${pieces.partner.name}`
         case 'budget':
           return `Cost at most ${money(req.max)} a month`
       }
     },
-    note: (req) => (req.type === 'budget' ? 'cost of all parts on the sheet' : req.type === 'fresh' ? 'the rest can be expired copies' : null),
+    note: (req) =>
+      req.type === 'budget'
+        ? 'cost of all parts on the sheet'
+        : req.type === 'fresh'
+          ? 'the rest can be expired copies'
+          : req.type === 'partner'
+            ? 'over a direct wire or through a circuit breaker'
+            : null,
     value: (type, value) => requirementValue(format, type, value),
     summary: ({ type, value }) => (type === 'success' ? `${rate(value)} served` : type === 'fresh' ? `${rate(value)} up to date` : requirementValue(format, type, value)),
   },

@@ -895,7 +895,8 @@ export function simulate(design: Design, level: Level): SimRun {
       reply(ctx, r)
     }
     const relay = (keep: boolean): void => {
-      const origin = node.out.find((o) => (o.to.kind === 'lb' || o.to.kind === 'server') && o.to.visibleUp)
+      // A origem pode estar atrás do limitador: o que a CDN não tem guardado passa por ele.
+      const origin = node.out.find((o) => (o.to.kind === 'lb' || o.to.kind === 'server' || o.to.kind === 'limiter') && o.to.visibleUp)
       if (!origin) return done(fail(node, 'cdn-no-origin'))
       call(node, origin, 'req', req, (r) => {
         if (ctx.dead) return

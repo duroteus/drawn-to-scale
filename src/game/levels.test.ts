@@ -3,8 +3,8 @@ import { resolveWire } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import type { Design, Level, SimResult } from '../engine/types.ts'
 import { SHEETS, levelById } from './levels.ts'
-import { Draft, capstone, notifier, shortener, skeleton, solve, videoSite } from './solutions.ts'
-import type { CapstoneOptions } from './solutions.ts'
+import { Draft, capstone, notifier, shortener, skeleton, solve, store, videoSite } from './solutions.ts'
+import type { CapstoneOptions, StoreOptions } from './solutions.ts'
 
 /**
  * Estes testes são a garantia de que o jogo é justo: toda prancha reprova como vem,
@@ -613,6 +613,145 @@ describe('entrevista: upload de vídeo', () => {
 
   it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
     const steps = ['video-1', 'video-2', 'video-3'].map((id) => solve(levelById(id)))
+    for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
+  })
+})
+
+describe('entrevista: loja em promoção', () => {
+  it('1: sem CDN, as fotos ocupam os servidores, e mais um servidor não cabe no orçamento', () => {
+    expect(failed(attempt('loja-1', (d) => store(d, 1, { cdn: false })).res)).toEqual(['success'])
+    expect(failed(attempt('loja-1', (d) => store(d, 1, { cdn: false, servers: 4 })).res)).toEqual(['budget'])
+  })
+
+  it('1: dois servidores não dão conta do dia cheio', () => {
+    expect(failed(attempt('loja-1', (d) => store(d, 1, { servers: 2 })).res)).toEqual(['success'])
+  })
+
+  it('2: o desenho da etapa 1 não aguenta a promoção', () => {
+    expect(failed(attempt('loja-2', (d) => store(d, 1)).res)).toEqual(expect.arrayContaining(['success']))
+  })
+
+  it('2: sem cache, sem fila, sem CDN ou com um servidor a menos, reprova, e não é questão de sorte', () => {
+    const level = levelById('loja-2')
+    const without: [string, StoreOptions][] = [['cache', { cache: false }], ['fila', { queue: false }], ['CDN', { cdn: false }], ['quinto servidor', { servers: 4 }]]
+    for (const [what, o] of without) {
+      const draft = new Draft(level)
+      store(draft, 2, o)
+      for (let seed = 1; seed <= 12; seed++) expect(runTest(draft.design, { ...level, seed }).verdict.passed, `sem ${what}, semente ${seed}`).toBe(false)
+      expect(runTest(draft.design, level).verdict.passed, `sem ${what}`).toBe(false)
+    }
+  })
+
+  it('2: trocar o cache por mais um servidor não cabe no orçamento', () => {
+    expect(failed(attempt('loja-2', (d) => store(d, 2, { cache: false, servers: 6 })).res)).toContain('budget')
+  })
+
+  it('2: um worker só não emite o lote de notas a tempo', () => {
+    expect(failed(attempt('loja-2', (d) => store(d, 2, { workers: 1 })).res)).toEqual(['jobs'])
+  })
+
+  it('2: a réplica ainda não entra: é a novidade da última etapa, quando as buscas crescem', () => {
+    expect(solve(levelById('loja-2')).nodes.some((n) => n.kind === 'replica')).toBe(false)
+    expect(solve(levelById('loja-3')).nodes.some((n) => n.kind === 'replica')).toBe(true)
+  })
+
+  it('da etapa 2 pra 3 entram cinco peças e três tipos novos', () => {
+    const [before, after] = ['loja-2', 'loja-3'].map((id) => solve(levelById(id)).nodes)
+    expect(after.length - before.length).toBe(5)
+    const kinds = (nodes: typeof before) => new Set(nodes.map((n) => n.kind))
+    expect([...kinds(after)].filter((k) => !kinds(before).has(k)).sort()).toEqual(['breaker', 'limiter', 'replica'])
+  })
+
+  it('3: o desenho da promoção, sem as duas defesas, reprova com o robô e o parceiro lento', () => {
+    expect(attempt('loja-3', (d) => store(d, 2)).res.verdict.passed).toBe(false)
+  })
+
+  it('3: sem limitador, as buscas do robô lotam os servidores', () => {
+    const { res, design } = attempt('loja-3', (d) => store(d, 3, { limiter: false }))
+    expect(res.verdict.passed).toBe(false)
+    expect(topCause(res, design)).toMatch(/^overload@server/)
+  })
+
+  it('3: sem disjuntor, as compras presas no parceiro tiram a vaga das consultas', () => {
+    const { res } = attempt('loja-3', (d) => store(d, 3, { breaker: false }))
+    expect(failed(res)).toContain('success')
+    expect(res.verdict.checks[0].pass).toBe(false)
+  })
+
+  it('3: a última etapa usa os doze tipos de peça, e sem qualquer um deles reprova', () => {
+    const design = solve(levelById('loja-3'))
+    expect(new Set(design.nodes.map((n) => n.kind)).size).toBe(12)
+    const without: [string, StoreOptions][] = [
+      ['CDN', { cdn: false }],
+      ['limitador', { limiter: false }],
+      ['disjuntor', { breaker: false }],
+      ['cache', { cache: false }],
+      ['réplica', { replica: false }],
+      ['fila', { queue: false }],
+      ['sexto servidor', { servers: 5 }],
+      ['terceiro worker', { workers: 2 }],
+    ]
+    for (const [what, o] of without) expect(attempt('loja-3', (d) => store(d, 3, o)).res.verdict.passed, `sem ${what}`).toBe(false)
+  })
+
+  it('3: tirar uma peça não é questão de sorte: reprova em qualquer semente', () => {
+    const level = levelById('loja-3')
+    const without: StoreOptions[] = [{ cdn: false }, { limiter: false }, { breaker: false }, { cache: false }, { replica: false }, { queue: false }, { servers: 5 }]
+    for (const o of without) {
+      const draft = new Draft(level)
+      store(draft, 3, o)
+      for (let seed = 1; seed <= 12; seed++) expect(runTest(draft.design, { ...level, seed }).verdict.passed, `${JSON.stringify(o)} na semente ${seed}`).toBe(false)
+    }
+  })
+
+  it('3: um servidor sem o fio do parceiro não dispensa o disjuntor: toda compra tem que passar pelo parceiro', () => {
+    // Sem o fio, o servidor não fica preso esperando o pagamento e sobra pras consultas. Mas a
+    // compra que cai nele se perde: é isso que o requisito não deixa passar, seja qual for o servidor.
+    for (let n = 1; n <= 6; n++) {
+      const { res, design } = attempt('loja-3', (d) => {
+        store(d, 3, { breaker: false })
+        d.unwire(`server-${n}`, 'partner-1')
+      })
+      expect(failed(res), `servidor ${n}`).toContain('partner')
+      expect(res.verdict.causes[0].reason).toBe('no-partner')
+      expect(design.nodes[res.verdict.causes[0].node].id).toBe(`server-${n}`)
+    }
+  })
+
+  it('1: o mesmo vale desde a primeira etapa', () => {
+    const { res } = attempt('loja-1', (d) => {
+      store(d, 1)
+      d.unwire('server-3', 'partner-1')
+    })
+    expect(failed(res)).toContain('partner')
+  })
+
+  it('2 e 3: um servidor fora da fila não poupa um worker: a nota que ele mesmo emite demora a responder', () => {
+    // Um worker a menos que a referência de cada etapa, e um servidor emitindo as notas dele.
+    for (const [id, step, servers] of [['loja-2', 2, 5], ['loja-3', 3, 6]] as const) {
+      for (let n = 1; n <= servers; n++) {
+        const { res } = attempt(id, (d) => {
+          store(d, step, { workers: step - 1 })
+          d.unwire(`server-${n}`, 'queue-1')
+        })
+        expect(failed(res), `${id}, servidor ${n}`).toContain('p95')
+      }
+    }
+  })
+
+  it('2 e 3: a nota fiscal responde rápido com a fila: a referência fica longe do limite em qualquer semente', () => {
+    for (const id of ['loja-2', 'loja-3']) {
+      const level = levelById(id)
+      const design = solve(level)
+      for (let seed = 1; seed <= 12; seed++) {
+        const time = runTest(design, { ...level, seed }).verdict.checks.find((c) => c.req.type === 'p95')!
+        expect(time.value, `${id}, semente ${seed}`).toBeLessThan(3300)
+      }
+    }
+  })
+
+  it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
+    const steps = ['loja-1', 'loja-2', 'loja-3'].map((id) => solve(levelById(id)))
     for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
   })
 })

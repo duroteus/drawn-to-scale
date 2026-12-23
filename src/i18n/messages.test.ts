@@ -53,7 +53,7 @@ const everything: Design = {
 const at = (kind: PieceKind) => KIND_ORDER.indexOf(kind)
 
 /** Uma prancha de mentira: tudo no mesmo lugar (`reach`), mandando os tipos de pedido dados. */
-const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind), machines: false, flooded: false })
+const scope = (reach: Reach, ...sent: string[]): Scope => ({ has: () => reach, sends: (kind) => sent.includes(kind), machines: false, flooded: false, room: () => true })
 /** A mesma coisa numa prancha do modo avançado. */
 const machines = (reach: Reach, ...sent: string[]): Scope => ({ ...scope(reach, ...sent), machines: true })
 const SCOPES: Scope[] = [
@@ -314,6 +314,7 @@ describe('os dois idiomas', () => {
         // GB e TB são a mesma sigla nas duas.
         'cases.notificacoes.estimates.storage.unit',
         'cases.video.estimates.storage.unit',
+        'cases.loja.estimates.photos.unit',
         'tiers.tutorial.name',
         // "Check-in" é check-in nas duas.
         'advanced.embarque.requests.write.one',
@@ -710,7 +711,7 @@ describe('português', () => {
     expect(pt.explain(cause('db-down', 1, 2), onlyReplica, scope('here'))).toContain('o Servidor A está ligado só na réplica')
     expect(pt.explain(cause('db-down', 5, 2), alone, scope('here'))).toContain('tenta 3 vezes e desiste')
     expect(pt.explain(cause('job-stuck', 4, 3, true), alone, scope('here'))).toContain('Sem nenhum worker')
-    expect(pt.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Cada worker faz 2 de cada vez e leva 2,5 segundos em cada uma')
+    expect(pt.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Cada worker faz 2 de cada vez e leva uns 3,5 segundos em cada uma, contando a gravação no banco')
     expect(pt.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('ainda estava sendo processada')
     expect(pt.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('guarda até 80 tarefas')
   })
@@ -800,9 +801,24 @@ describe('português', () => {
     expect(pt.advise(cause('down', 2, 5), alone, reads).fix).toContain('Dá pra diminuir: com uma réplica ligada no banco e nos servidores')
   })
 
+  it('com todos os servidores já na folha e sem máquina maior, manda tirar trabalho, e não pôr mais servidores', () => {
+    const { alone } = hinted
+    const full: Scope = { has: (item) => (item === 'resize' ? 'never' : 'here'), sends: (kind) => kind === 'read', machines: false, flooded: false, room: (kind) => kind !== 'server' }
+    for (const [lang, start] of [[pt, 'Não há como dar mais vagas: todos os servidores desta prancha já estão na folha.'], [en, 'There is no way to add slots: every server on this sheet is already in the drawing.']] as const) {
+      const tip = lang.advise(cause('overload', 1, 9), alone, full)
+      expect(tip.fix.startsWith(start)).toBe(true)
+      expect(tip.fix).not.toMatch(/mais servidores|more servers|máquina maior|bigger machine/)
+      expect(tip.fix).toMatch(/cache/)
+      // Não sobra aviso sobre balanceador nem tamanho: isso não é mais o conselho.
+      expect(tip.note ?? '').toBe('')
+    }
+    // Com servidor sobrando no estoque, o conselho de sempre continua.
+    expect(pt.advise(cause('overload', 1, 9), alone, { ...full, room: () => true }).fix).toMatch(/^Pra evitar, dá pra dar mais vagas ao servidor/)
+  })
+
   it('avisa quando a saída é uma peça que a prancha não tem', () => {
     const { alone } = hinted
-    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false, flooded: false })
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false, flooded: false, room: () => true })
     expect(pt.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
       'O Cache não está nesta prancha. Mais adiante no jogo aparecem situações em que você vai poder usar essa peça.',
     )
@@ -1034,7 +1050,7 @@ describe('inglês', () => {
     expect(en.explain(cause('db-down', 1, 2), onlyReplica, scope('here'))).toContain('Server A is connected to the replica alone')
     expect(en.explain(cause('db-down', 5, 2), alone, scope('here'))).toContain('tries 3 times and gives up')
     expect(en.explain(cause('job-stuck', 4, 3, true), alone, scope('here'))).toContain('With no worker')
-    expect(en.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Each worker does 2 at a time and takes 2.5 seconds on each')
+    expect(en.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Each worker does 2 at a time and takes about 3.5 seconds on each, counting the write to the database')
     expect(en.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('still being processed')
     expect(en.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('holds up to 80 tasks')
   })
@@ -1120,7 +1136,7 @@ describe('inglês', () => {
 
   it('says so when the way out is a part the sheet does not have', () => {
     const { alone } = hinted
-    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false, flooded: false })
+    const only = (...here: string[]): Scope => ({ has: (item) => (here.includes(item) ? 'here' : 'later'), sends: (kind) => kind === 'read', machines: false, flooded: false, room: () => true })
     expect(en.advise(cause('overload', 1, 9), alone, only('resize', 'lb')).note).toBe(
       "The Cache isn't on this sheet. Later in the game you'll find situations where you can use this part.",
     )

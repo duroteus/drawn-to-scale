@@ -81,8 +81,9 @@ describe('quem lê o laudo', () => {
         const design = sheet.toDesign(build)
         for (const cause of result.causes) {
           const { fix } = game.pt.advise(cause, design, game.scopeOf(level, design))
-          // "Não dá pra zerar", sem nada depois que diminua a perda.
-          if (nothing.includes(cause.reason) || understands(fix) || /já diminui a perda|a troca leva esse tempo|não tem desvio/.test(fix)) continue
+          // "Não dá pra zerar", sem nada depois que diminua a perda. Ou o servidor lotou com o estoque
+          // todo na folha e nada pra tirar dele: a saída está no conselho de outra causa.
+          if (nothing.includes(cause.reason) || understands(fix) || /já diminui a perda|a troca leva esse tempo|não tem desvio|o que está segurando as vagas/.test(fix)) continue
           missed.add(`${cause.reason}: ${fix}`)
         }
       }

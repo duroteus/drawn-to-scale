@@ -5,7 +5,7 @@ import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { aliasOf, masked, provider } from './provider.ts'
-import { cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
+import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -89,7 +89,7 @@ const plain: Record<PieceKind, PieceText> = {
     label: 'Worker',
     name: 'Worker',
     does: 'Puxa tarefas da fila e processa no ritmo dele. No fim, grava o resultado no banco.',
-    facts: () => [`Processa ${worker.slots} tarefas por vez`, `Cada tarefa leva ${seconds(worker.jobMs)}`],
+    facts: () => [`Processa ${worker.slots} tarefas por vez`, `Cada tarefa leva uns ${seconds(WORKER_TASK_MS)}, contando a gravação no banco`],
   },
   limiter: {
     label: 'Limitador',
@@ -283,7 +283,7 @@ function event(ev: SimEvent, design: Design, { phases, requests }: SheetWords): 
       return `${The(at(ev.node))} assumiu o lugar do banco principal e passou a aceitar ${requests.write.many}.`
     case 'cache-warm':
       return at(ev.node).kind === 'cdn'
-        ? `${The(at(ev.node))} já guardou ${thePlural(requests.static)}: mais da metade dos pedidos nem chega aos servidores.`
+        ? `${The(at(ev.node))} já guardou ${thePlural(requests.static)}: mais da metade ${requests.static.female ? 'delas' : 'deles'} nem chega aos servidores.`
         : `${The(at(ev.node))} esquentou: mais da metade ${ofThePlural(requests.read)} já nem chega ao banco.`
     case 'backlog': {
       const node = at(ev.node)
@@ -583,7 +583,7 @@ function explain(c: Cause, design: Design, scope: Scope): string {
         return 'A tarefa foi aceita, mas ainda estava sendo processada quando o ensaio acabou. Chegou mais trabalho do que dava pra terminar a tempo.'
       }
       return design.wires.some((w) => w.from === node.id)
-        ? `As tarefas entraram na fila mais rápido do que os workers deram conta. ${scope.machines ? 'Cada worker processa uma tarefa por núcleo de cada vez' : `Cada worker faz ${worker.slots} de cada vez e leva ${secs(worker.jobMs)} em cada uma`}: o que sobrou na fila no fim do ensaio não foi processado.`
+        ? `As tarefas entraram na fila mais rápido do que os workers deram conta. ${scope.machines ? 'Cada worker processa uma tarefa por núcleo de cada vez' : `Cada worker faz ${worker.slots} de cada vez e leva uns ${secs(WORKER_TASK_MS)} em cada uma, contando a gravação no banco`}: o que sobrou na fila no fim do ensaio não foi processado.`
         : 'A fila só guarda as tarefas: quem processa são os workers ligados nela. Sem nenhum worker, elas ficam paradas até o fim.'
     case 'no-handler':
       return 'Essa peça não sabe o que fazer com esse tipo de pedido.'
@@ -630,6 +630,16 @@ function relieveServer(node: PieceNode, design: Design, scope: Scope): { fix: st
   if (scope.flooded && worth('limiter', node, design, scope)) {
     needs.push('limiter')
     less.push('um limitador corta o excesso de pedidos de um mesmo endereço antes de chegarem nele')
+  }
+  // Sem máquina maior e com todos os servidores do estoque já na folha, "mais vagas" não é uma
+  // saída: o que resta é tirar trabalho dele.
+  if (!node.locked && scope.has('resize') !== 'here' && !scope.room('server')) {
+    const stuck = 'Não há como dar mais vagas: todos os servidores desta prancha já estão na folha.'
+    // Sem nada pra tirar dele, o que sobra é olhar por que as vagas não se soltam.
+    const fix = less.length
+      ? `${stuck} Pra evitar, tire trabalho dele: ${format.list(less)}.`
+      : `${stuck} Olhe o que está segurando as vagas dele: um pedido que espera outra peça responder ocupa a vaga o tempo todo.`
+    return { fix, needs: needs.filter((n) => n !== 'resize' && n !== 'lb') }
   }
   const more = node.locked ? SHARE_LOAD : `Pra evitar, dá pra dar mais ${scope.machines ? 'núcleos' : 'vagas'} ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.`
   return { fix: less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more, needs }
@@ -1186,6 +1196,63 @@ const levels: Record<LevelId, LevelText> = {
       body: 'CDN e cache diminuem a carga, mas não substituem os servidores: o que não está guardado ainda precisa de alguém que atenda. Redundância é a conta de sempre, feita com uma máquina a menos. Com dois servidores, uma queda leva metade da capacidade; com quatro, um quarto. Na entrevista, esse é o fecho natural: depois de mostrar que o sistema é rápido, mostre que ele continua de pé quando uma peça falha.',
     },
   },
+  'loja-1': {
+    title: 'O básico',
+    ask: 'Projete uma loja online.',
+    story: [
+      'A pergunta: projete uma loja online. As pessoas abrem a página de um produto, fazem buscas, veem as fotos e compram.',
+      'São uns 20 milhões de consultas por dia. Quem cobra o cartão é um parceiro de pagamento, de outra empresa: o servidor chama o parceiro e, quando ele confirma, grava a compra. Ele já está na folha.',
+    ],
+    scenario: `O movimento sobe até 300 consultas, 300 fotos e 40 compras por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 300 fotos viram ${300 / INTERVIEW_SCALE}.`,
+    phases: ['Manhã', 'Loja cheia'],
+    hints: [
+      'São três caminhos. A consulta lê do banco. A foto é um arquivo que não muda. A compra só fecha depois que o parceiro de pagamento confirma.',
+      'A foto é arquivo estático: a CDN entrega sem ocupar servidor. Ligue os usuários nela, e ela no balanceador.',
+      'Pra vender, todo servidor precisa de dois fios: um pro banco e um pro parceiro. Sem o segundo, nenhuma compra passa.',
+    ],
+    lesson: {
+      title: 'Três pedidos, três caminhos',
+      body: 'Uma loja parece um sistema só, mas cada tipo de pedido pesa num lugar. A foto é arquivo que não muda: a CDN guarda e, da segunda vez em diante, entrega sem ocupar servidor. A consulta lê do banco. A compra é a única que depende de alguém de fora: o parceiro de pagamento, que você não controla. Na entrevista, separar os caminhos logo no começo já mostra onde cada problema vai aparecer quando o movimento subir.',
+    },
+  },
+  'loja-2': {
+    title: 'A promoção',
+    ask: 'E no dia da promoção?',
+    story: [
+      'Pergunta de seguimento: a loja anuncia uma promoção, e o movimento dobra em poucos segundos. Quase todo mundo abre as páginas dos mesmos produtos.',
+      'O mesmo sistema emite a nota fiscal de todas as vendas, as do site e as das lojas, e emitir uma nota demora. No meio da promoção entra de uma vez um lote de notas que estava parado. O desenho é o da etapa anterior. Ele aguenta?',
+    ],
+    scenario: `O movimento sobe até 575 consultas, 500 fotos, 50 compras e 40 notas fiscais por segundo. Aos 11 s entra o lote: 175 notas por segundo durante 4 segundos (3,5 no ensaio).`,
+    phases: ['Antes da promoção', 'A promoção abriu', 'Lote de notas', 'Promoção no ar'],
+    hints: [
+      'Com o dobro do movimento, três servidores não bastam: a promoção pede cinco. E a página de produto se repete: um Cache guarda a resposta pronta e tira esse peso dos servidores e do banco.',
+      'A nota fiscal é trabalho demorado, e o lote chega todo junto. Uma Fila guarda as notas e os Workers emitem no ritmo deles, sem prender vaga de servidor.',
+      'Ligue todos os servidores no cache e na fila. O servidor que fica fora da fila continua emitindo a nota ele mesmo, e o usuário dele espera a nota ficar pronta.',
+    ],
+    lesson: {
+      title: 'O que se repete e o que demora',
+      body: 'Crescer não é só pôr mais servidor. O que se repete vai pro cache: a resposta fica pronta e nem chega ao banco. O que demora e ninguém precisa esperar vai pra fila: o servidor anota, responde, e os workers fazem no ritmo deles. São dois problemas diferentes, e a peça de um não resolve o outro: cache não emite nota, fila não acelera consulta. Na entrevista, mostre qual pedido aperta qual peça: é isso que justifica cada caixa do desenho.',
+    },
+  },
+  'loja-3': {
+    title: 'Tudo junto',
+    ask: 'E se tudo der errado no mesmo dia?',
+    story: [
+      'Última pergunta: é o maior dia do ano. O movimento passa o da promoção, e todo mundo sai procurando oferta: as buscas crescem, e cada uma é diferente da outra. No mesmo dia, duas coisas dão errado. Um concorrente põe um robô pra copiar os preços: ele faz buscas sem parar, tudo do mesmo endereço. E o parceiro de pagamento fica lento por alguns segundos.',
+      'O robô não é cliente: os pedidos dele não entram na conta. Enquanto o parceiro estiver lento, as compras vão falhar, e isso não tem jeito. O que não pode é a loja inteira sair do ar junto.',
+    ],
+    scenario: `O movimento sobe até 750 consultas (250 delas, buscas), 500 fotos, 60 compras e 60 notas fiscais por segundo, com um lote de 200 notas por segundo aos 11 s. Aos 8 s o robô chega: mais 600 buscas por segundo, de um endereço só (${600 / INTERVIEW_SCALE} no ensaio). Dos 13 aos 18 s, o parceiro de pagamento fica lento.`,
+    phases: ['A promoção abre', 'O robô chegou', 'Parceiro lento', 'Parceiro de volta'],
+    hints: [
+      'Rode o desenho da etapa anterior e leia o laudo: são três problemas juntos. Comece pelo movimento maior: ele pede mais um servidor e mais um worker. E a busca não se repete, então o cache não ajuda: uma Réplica divide as leituras com o banco. Ligue o banco nela, e cada servidor nos dois.',
+      `Os pedidos do robô são os que têm uma anteninha. Um Limitador de taxa deixa passar só ${limiter.cap} por segundo de cada endereço. Ele fica entre a CDN e o balanceador: ligue a CDN nele, e ele no balanceador.`,
+      `Com o parceiro lento, cada compra prende uma vaga esperando. Um Disjuntor espera só ${seconds(RESILIENCE.wait)} e desiste: ligue cada servidor nele, e ele no parceiro, no lugar dos fios diretos.`,
+    ],
+    lesson: {
+      title: 'Cada defesa responde a uma falha',
+      body: 'Um sistema grande não é uma ideia só: é uma pilha de respostas, cada uma pra um problema. A CDN e o cache guardam o que se repete. A réplica divide a leitura. A fila absorve a rajada. O limitador recusa quem abusa. O disjuntor não deixa a lentidão de fora virar a sua. Tire qualquer uma e as outras não cobrem o buraco. Na entrevista, esse é o fecho: dizer pra que serve cada peça do desenho e o que aconteceria sem ela.',
+    },
+  },
 
   // ───────────── modo avançado ─────────────
 
@@ -1481,6 +1548,39 @@ const cases: Record<CaseId, CaseText> = {
       },
     },
   },
+  loja: {
+    title: 'Loja em promoção',
+    about: 'Uma loja online no dia da promoção. Cada tipo de pedido tem o seu caminho, e a última etapa só fecha com todos os tipos de peça na folha.',
+    requests: {},
+    given: [
+      ['20 milhões', 'de consultas por dia'],
+      ['3 vezes', 'o movimento normal, no maior dia do ano'],
+      ['2 milhões', 'de produtos, com 5 fotos cada'],
+      ['0,4 MB', 'por foto'],
+      ['86.400', 'segundos por dia'],
+      ['1 milhão', 'de MB em 1 TB'],
+    ],
+    estimates: {
+      reads: {
+        question: 'Quantas consultas por segundo, num dia normal?',
+        unit: 'por segundo',
+        how: 'Consultas por dia ÷ segundos de um dia.',
+        explain: '20 milhões por dia ÷ 86.400 segundos dá uns 230 por segundo. É o movimento de um dia comum, e quase tudo é página de produto e busca.',
+      },
+      peak: {
+        question: 'E no pico do maior dia do ano?',
+        unit: 'por segundo',
+        how: 'O movimento de um dia normal × 3.',
+        explain: 'Uns 230 por segundo × 3 dá perto de 700 por segundo. É pra esse número que o sistema se dimensiona, e não pra média do dia.',
+      },
+      photos: {
+        question: 'Quanto espaço ocupam as fotos de todos os produtos?',
+        unit: 'TB',
+        how: 'Produtos × fotos por produto × MB por foto. No fim, passe de MB pra TB.',
+        explain: '2 milhões × 5 × 0,4 MB dá 4 milhões de MB: uns 4 TB. Arquivo assim não fica no banco nem passa pelo servidor a cada visita: quem entrega é a CDN.',
+      },
+    },
+  },
 }
 
 // ───────────── tamanhos e níveis ─────────────
@@ -1528,9 +1628,10 @@ export const pt: Messages = {
     label(req, requests) {
       switch (req.type) {
         case 'success': {
-          const w = req.kinds?.length === 1 ? requests[req.kinds[0]] : null
-          const what = w ? `${ofThePlural(w)} ${agree(w, 'atendid')}` : 'dos pedidos atendidos'
-          return `${rate(req.min)} ${what}`
+          const ws = (req.kinds ?? []).map((k) => requests[k])
+          if (!ws.length) return `${rate(req.min)} dos pedidos atendidos`
+          // Mais de um tipo: "das consultas e das fotos atendidas". Um masculino no meio leva o plural pro masculino.
+          return `${rate(req.min)} ${ws.map(ofThePlural).join(' e ')} ${ws.every((w) => w.female) ? 'atendidas' : 'atendidos'}`
         }
         case 'p95': {
           const w = req.kinds?.length === 1 ? requests[req.kinds[0]] : null
@@ -1542,12 +1643,21 @@ export const pt: Messages = {
           return req.min >= 1
             ? `${cap(agree(requests.job, 'tod'))} ${thePlural(requests.job)} ${agree(requests.job, 'pront')} até o fim`
             : `${rate(req.min)} ${ofThePlural(requests.job)} ${agree(requests.job, 'pront')}`
+        case 'partner':
+          return `${cap(agree(requests.write, 'tod', false))} ${requests.write.one} passa pelo ${pieces.partner.name}`
         case 'budget':
           return `Custar até ${money(req.max)} por mês`
       }
     },
     // O custo sobe a cada peça que entra na folha: sem dizer o que é a conta, parece um número solto.
-    note: (req) => (req.type === 'budget' ? 'soma do custo das peças na folha' : req.type === 'fresh' ? 'o resto pode ser cópia vencida do cache' : null),
+    note: (req) =>
+      req.type === 'budget'
+        ? 'soma do custo das peças na folha'
+        : req.type === 'fresh'
+          ? 'o resto pode ser cópia vencida do cache'
+          : req.type === 'partner'
+            ? 'por um fio direto ou por um disjuntor'
+            : null,
     value: (type, value) => requirementValue(format, type, value),
     summary: ({ type, value }) => (type === 'success' ? `${rate(value)} atendidos` : type === 'fresh' ? `${rate(value)} em dia` : requirementValue(format, type, value)),
   },

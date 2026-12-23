@@ -88,6 +88,21 @@ describe('o robô', () => {
     expect(codes(run)).toContain('limiting')
   })
 
+  it('com a CDN na frente dele, o que ela não tem guardado passa pelo limitador até a origem', () => {
+    // Os usuários só conhecem um endereço: com CDN e limitador, o caminho é CDN, limitador, balanceador.
+    const fronted = design(
+      [node('client'), node('cdn'), node('limiter'), node('lb'), ...servers, node('db')],
+      [['client-1', 'cdn-1'], ['cdn-1', 'limiter-1'], ['limiter-1', 'lb-1'], ...servers.flatMap((s): [string, string][] => [['lb-1', s.id], [s.id, 'db-1']])],
+    )
+    const mixed = sheet([HUMANS, { kind: 'static', rate: [[0, 3]], keys: { count: 5, skew: 0 } }, BOT])
+    const run = simulate(fronted, mixed)
+    expect(run.reqs.some((r) => r.reason === 'cdn-no-origin')).toBe(false)
+    expect(evaluate(run, fronted, mixed).passed).toBe(true)
+    // O robô continua cortado ali, e as fotos que a CDN já tem nem chegam nele.
+    expect(run.reqs.filter((r) => r.bot && r.reason === 'limited').length).toBeGreaterThan(100)
+    expect(run.stats[at(fronted, 'cdn-1')].hits).toBeGreaterThan(40)
+  })
+
   it('nenhum pedido de cliente é cortado, por mais que cheguem', () => {
     const busy = sheet([{ kind: 'read', rate: [[0, 8]] }])
     const run = simulate(guarded, busy)
@@ -135,6 +150,29 @@ describe('o serviço de fora e o disjuntor', () => {
     expect(share(run, 'write')).toBe(0)
     expect(share(run, 'read')).toBe(1)
     expect(run.reqs.find((r) => r.kind === 'write')?.reason).toBe('no-partner')
+  })
+
+  it('o requisito de toda gravação passar pelo serviço reprova quando um servidor fica sem o fio', () => {
+    // Um servidor ligado e o outro não: metade das gravações cai no que não sabe cobrar e se perde ali.
+    const half = design([node('client'), node('lb'), ...servers, node('db'), node('partner')], [...base, [servers[0].id, 'partner-1']])
+    const level: Level = { ...sheet(TRAFFIC, STALL), requirements: [{ type: 'success', min: 0.3 }, { type: 'partner', min: 1 }] }
+    const run = simulate(half, level)
+    const verdict = evaluate(run, half, level)
+    const [, routed] = verdict.checks
+    expect(routed.value).toBeGreaterThan(0.4)
+    expect(routed.value).toBeLessThan(0.6)
+    expect(routed.pass).toBe(false)
+    expect(verdict.passed).toBe(false)
+    // É a causa que explica a reprovação, então vem na frente das outras perdas.
+    expect(verdict.causes[0]).toMatchObject({ reason: 'no-partner', node: at(half, servers[1].id) })
+
+    // Com o fio em todos (direto ou pelo disjuntor), todas têm caminho, mesmo as que o serviço
+    // lento fez demorar e as que o disjuntor recusou.
+    for (const drawn of [direct, guarded]) {
+      const whole = evaluate(simulate(drawn, level), drawn, level).checks[1]
+      expect(whole.value).toBe(1)
+      expect(whole.pass).toBe(true)
+    }
   })
 
   it('serviço lento, sem disjuntor: as vagas dos servidores enchem e as leituras caem junto', () => {

@@ -57,6 +57,9 @@ export const GOLD: Record<Exclude<LevelId, AdvancedId>, Gold> = {
   'video-1': { cost: 660, success: 0.99 },
   'video-2': { cost: 720, success: 0.99 },
   'video-3': { cost: 940, success: 0.99 },
+  'loja-1': { cost: 590, success: 0.99 },
+  'loja-2': { cost: 1040, success: 0.99 },
+  'loja-3': { cost: 1490 },
 }
 
 /** Até quanto acima do custo do ouro ainda é prata. */

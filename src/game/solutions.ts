@@ -263,6 +263,9 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   'video-1': (d) => videoSite(d, 1),
   'video-2': (d) => videoSite(d, 2),
   'video-3': (d) => videoSite(d, 3),
+  'loja-1': (d) => store(d, 1),
+  'loja-2': (d) => store(d, 2),
+  'loja-3': (d) => store(d, 3),
 }
 
 /**
@@ -305,6 +308,76 @@ export function notifier(d: Draft, step: number, o: { servers?: number; workers?
   for (let i = 0; i < workers; i++) {
     const w = d.add('worker', 840 + (i % 2) * 140, 240 + Math.floor(i / 2) * 120)
     d.wire(queue, w).wire(w, db)
+  }
+}
+
+/**
+ * A loja, o caso grande. Etapa 1: balanceador, três servidores, banco e CDN, com as compras
+ * indo direto ao serviço de pagamento. Etapa 2 (a promoção): cinco servidores, cache pras
+ * páginas que se repetem, fila e dois workers pras notas fiscais. Etapa 3 (tudo junto): mais
+ * um servidor e um worker pro movimento maior, réplica pras buscas, limitador na entrada,
+ * entre a CDN e o balanceador, e disjuntor entre os servidores e o pagamento. São os doze
+ * tipos de peça, dezenove na folha.
+ */
+export interface StoreOptions {
+  servers?: number
+  workers?: number
+  cdn?: boolean
+  limiter?: boolean
+  breaker?: boolean
+  cache?: boolean
+  replica?: boolean
+  queue?: boolean
+}
+
+export function store(d: Draft, step: number, o: StoreOptions = {}): void {
+  const PAYMENT = 'partner-1'
+  // Em camadas, da esquerda pra direita: a entrada numa linha só, os servidores em duas colunas
+  // desencontradas, o que eles chamam numa coluna (disjuntor, cache, banco, réplica e fila) e,
+  // no canto, o parceiro e os workers.
+  const spots: [number, number][] = [[560, 40], [560, 220], [560, 400], [690, 130], [690, 310], [690, 480]]
+  const lb = d.add('lb', 430, 240)
+  const servers = spots.slice(0, o.servers ?? [3, 5, 6][step - 1]).map(([x, y]) => d.add('server', x, y))
+  const db = d.add('db', 830, 240)
+  // A entrada: usuários, CDN, limitador (na última etapa) e balanceador, nessa ordem. O que a
+  // CDN não tem guardado passa pelo limitador antes de chegar ao balanceador.
+  let entry = USERS
+  if (o.cdn ?? true) {
+    const cdn = d.add('cdn', 170, 240)
+    d.wire(entry, cdn)
+    entry = cdn
+  }
+  if (o.limiter ?? step >= 3) {
+    const limiter = d.add('limiter', 300, 240)
+    d.wire(entry, limiter)
+    entry = limiter
+  }
+  d.wire(entry, lb)
+  // A compra depende do pagamento: os servidores chamam direto ou, na última etapa, pelo disjuntor.
+  let pay = PAYMENT
+  if (o.breaker ?? step >= 3) {
+    pay = d.add('breaker', 830, 40)
+    d.wire(pay, PAYMENT)
+  }
+  for (const s of servers) d.wire(lb, s).wire(s, db).wire(s, pay)
+  if (step < 2) return
+  if (o.cache ?? true) {
+    const cache = d.add('cache', 830, 130)
+    for (const s of servers) d.wire(s, cache)
+  }
+  if (o.replica ?? step >= 3) {
+    const replica = d.add('replica', 830, 350)
+    d.wire(db, replica)
+    for (const s of servers) d.wire(s, replica)
+  }
+  if (o.queue ?? true) {
+    const queue = d.add('queue', 830, 460)
+    for (const s of servers) d.wire(s, queue)
+    const places: [number, number][] = [[960, 240], [960, 350], [960, 460]]
+    for (const [x, y] of places.slice(0, o.workers ?? (step >= 3 ? 3 : 2))) {
+      const worker = d.add('worker', x, y)
+      d.wire(queue, worker).wire(worker, db)
+    }
   }
 }
 

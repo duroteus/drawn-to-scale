@@ -1,3 +1,4 @@
+import { SPECS, hopMs } from '../engine/pieces.ts'
 import type { Design, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
 import type { Scope } from '../game/scope.ts'
 import type { Locale } from './detect.ts'
@@ -6,6 +7,14 @@ import type { Format, PieceRef, PieceStateId, PieceText } from './types.ts'
 /** O que os idiomas têm em comum: como arredondar um número não muda com a língua. */
 
 export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/**
+ * Quanto tempo uma tarefa prende a vaga de um worker, nas pranchas de tamanho fixo: o trabalho
+ * em si, mais buscar a tarefa na fila e gravar o resultado no banco. É por este número que se
+ * conta quantas tarefas por segundo um worker dá conta, e não só pelo tempo de trabalho.
+ * Arredondado pra baixo, de meio em meio segundo, pra caber numa frase ("uns 3,5 s").
+ */
+export const WORKER_TASK_MS = Math.floor((SPECS.worker.jobMs + hopMs('queue', 'worker') + 2 * hopMs('worker', 'db') + SPECS.db.writeMs) / 500) * 500
 
 /**
  * Lê as contas da entrevista. O idioma decide casos ambíguos como "2.400".
@@ -121,6 +130,7 @@ export function requirementValue(format: Format, type: Requirement['type'], valu
     case 'success':
     case 'fresh':
     case 'jobs':
+    case 'partner':
       return format.rate(value)
     case 'p95':
       // Pra cima: 2,51 s tem que aparecer como acima de 2,5 s.

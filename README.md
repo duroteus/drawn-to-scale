@@ -6,7 +6,7 @@
 
 A system design game. Each level (a _sheet_) brings a client request, a set of parts and a load test. Build an architecture, run the test and watch requests travel through the drawing.
 
-[11 project sheets](#the-sheets) · [3 interviews](#interviews) · [7 advanced challenges](#advanced-mode)
+[11 project sheets](#the-sheets) · [4 interviews](#interviews) · [7 advanced challenges](#advanced-mode)
 
 ![On the Front-page news sheet, the only server filled up and started refusing requests](docs/ensaio-en.jpg)
 
@@ -68,7 +68,7 @@ Monthly costs for S, M and L are $100 / 220 / 500 per server, $200 / 440 / 1,000
 
 ## Interviews
 
-All three interviews are available from the sheet index. Build a design with the available parts and budget. Passing a step opens the next one with the same drawing and a new problem. Each simulated request stands for 50 real requests (`INTERVIEW_SCALE`).
+All four interviews are available from the sheet index. Build a design with the available parts and budget. Passing a step opens the next one with the same drawing and a new problem. Each simulated request stands for 50 real requests (`INTERVIEW_SCALE`).
 
 In the first step, **Do the math** opens an optional, ungraded exercise. Use the figures in the brief to estimate traffic and storage. **How do I work this out?** gives a hint. Enter one or more answers and choose **Check**. Anything from half to twice the reference value counts. Expand the feedback to see the calculation or choose **Review the math** to return later.
 
@@ -79,6 +79,7 @@ In the first step, **Do the math** opens an optional, ungraded exercise. Use the
 | URL shortener | The basics (load balancer and stateless servers) · A link went viral (cache and hot key) · The database went down (replica and failover) |
 | Notifications | The basics (slow work goes to the queue) · The campaign (the queue absorbs the peak) · A worker went down (the task goes back to the queue) |
 | Video upload | The basics (CDN to watch, queue to upload) · A video went viral (CDN and cache) · A server went down (room to lose one) |
+| Store on sale day | The basics (three requests, three paths) · The sale (cache for what repeats, queue for what takes long) · All at once (replica, rate limiter and circuit breaker: the last step needs all twelve kinds of part) |
 
 ## Advanced mode
 

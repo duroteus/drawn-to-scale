@@ -110,7 +110,7 @@ export interface GameState {
 
 const KEY = 'prancheta:v1'
 const SPEEDS = [0.5, 1, 2, 4]
-const MEASURES: Requirement['type'][] = ['success', 'fresh', 'p95', 'jobs', 'budget']
+const MEASURES: Requirement['type'][] = ['success', 'fresh', 'p95', 'jobs', 'partner', 'budget']
 
 /**
  * As revisões guardadas no navegador, conferidas campo a campo. Versões antigas do jogo

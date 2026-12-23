@@ -43,6 +43,8 @@ function measured(game: Game, req: Requirement, value: number): string {
       return `${format.rate(value)} em dia`
     case 'jobs':
       return `${format.rate(value)} das tarefas prontas`
+    case 'partner':
+      return `${format.rate(value)} das gravações com caminho pro parceiro`
     case 'p95':
       return `${format.seconds(Math.round(value / 10) * 10)}${of}`
     case 'budget':

@@ -78,11 +78,16 @@ function check(req: Requirement, run: SimRun, cost: number): Check {
     return { req, value, pass: value >= req.min, series }
   }
 
-  if (req.type === 'success' || req.type === 'fresh') {
+  if (req.type === 'success' || req.type === 'fresh' || req.type === 'partner') {
     // Das respostas, só a consulta pode sair de uma cópia. A que não veio já pesa nos pedidos atendidos.
     const fresh = req.type === 'fresh'
-    const pool = run.reqs.filter((r) => (fresh ? r.ok && matches(r, ['read']) : matches(r, req.kinds))).sort((a, b) => a.t1 - b.t1)
-    const good = (r: ReqRec): boolean => (fresh ? !r.old : r.ok)
+    // Das gravações, as que tinham por onde chegar ao serviço de fora. A que ele demorou a
+    // atender, ou que o disjuntor recusou, tinha: só conta a que caiu num servidor sem o fio.
+    const routed = req.type === 'partner'
+    const pool = run.reqs
+      .filter((r) => (req.type === 'success' ? matches(r, req.kinds) : fresh ? r.ok && matches(r, ['read']) : matches(r, ['write'])))
+      .sort((a, b) => a.t1 - b.t1)
+    const good = (r: ReqRec): boolean => (fresh ? !r.old : routed ? r.reason !== 'no-partner' : r.ok)
     let i = 0
     let ok = 0
     for (let f = 0; f < frames.count; f++) {
@@ -220,6 +225,9 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
   }
   const late = all.filter((c) => SERVED.includes(c.reason))
   const lost = all.filter((c) => !SERVED.includes(c.reason))
+  // Reprovou porque nem toda gravação tinha caminho até o serviço de fora: o servidor sem o fio
+  // é a causa que explica, mesmo tendo levado menos pedidos que as outras.
+  if (checks.some((c) => !c.pass && c.req.type === 'partner')) lost.sort((a, b) => Number(b.reason === 'no-partner') - Number(a.reason === 'no-partner'))
   // Só o tempo reprovou: a demora vem na frente, e a perda, que coube, depois. Se a perda também
   // reprova, ela continua na frente, e a demora ganha uma linha logo em seguida: costuma ser a
   // mesma peça que não dá conta.
@@ -227,7 +235,7 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
   return [...lost.slice(0, 1), ...late.slice(0, 1), ...lost.slice(1), ...late.slice(1)]
 }
 
-const lossFails = (checks: Check[]): boolean => checks.some((c) => !c.pass && (c.req.type === 'success' || c.req.type === 'jobs'))
+const lossFails = (checks: Check[]): boolean => checks.some((c) => !c.pass && (c.req.type === 'success' || c.req.type === 'jobs' || c.req.type === 'partner'))
 
 /** O que se perdeu num ensaio reprovado por outra coisa: nada, o que a prancha tolera, ou o bastante pra reprovar também. */
 export type LossBeside = 'none' | 'tolerated' | 'failed'

@@ -198,6 +198,12 @@ export type Requirement =
   /** Das respostas, quantas não saíram de uma cópia vencida do cache. */
   | { type: 'fresh'; min: number }
   | { type: 'jobs'; min: number }
+  /**
+   * Das gravações, quantas tinham caminho até o serviço de fora (direto ou pelo disjuntor). A
+   * que cai num servidor sem esse fio se perde ali mesmo: com `min: 1`, um servidor que não
+   * sabe cobrar reprova o projeto, em vez de virar um jeito de escapar da espera pelo serviço.
+   */
+  | { type: 'partner'; min: number }
   | { type: 'budget'; max: number }
 
 /**

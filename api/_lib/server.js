@@ -6,7 +6,8 @@ import pg from "pg";
 var CASE_IDS = [
 	"encurtador",
 	"notificacoes",
-	"video"
+	"video",
+	"loja"
 ];
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
 function p(kind, n, x, y, tag = "", size = 1) {
@@ -792,6 +793,60 @@ var UPLOADS = [
 	[16, .3],
 	[24, .3]
 ];
+/**
+* A loja é o caso grande: a última etapa só fecha com todos os tipos de peça na folha. Ela
+* começa com os usuários e o serviço de pagamento, que é de fora (com ele na folha, toda
+* compra depende dele, em todas as etapas). As máquinas não mudam de tamanho: o que se treina
+* aqui é o papel de cada peça, e com seis servidores no estoque não sobra capacidade pra
+* trocar uma peça por máquina a mais.
+*/
+var STORE = {
+	preset: design([p("client", 1, 40, 240), p("partner", 1, 960, 20)], []),
+	inventory: {
+		cdn: 1,
+		limiter: 1,
+		lb: 1,
+		server: 6,
+		cache: 1,
+		db: 1,
+		replica: 1,
+		queue: 1,
+		worker: 4,
+		breaker: 1
+	},
+	resize: false
+};
+/** As páginas de produto: os poucos produtos da promoção concentram quase todos os acessos. */
+var PRODUCTS = {
+	count: 30,
+	skew: 1.2
+};
+/** As buscas: cada pessoa procura uma coisa, e quase nenhuma se repete. O cache não ajuda. */
+var SEARCHES = {
+	count: 400,
+	skew: 0
+};
+/** As fotos dos produtos. */
+var SHOTS = {
+	count: 50,
+	skew: 1
+};
+/** A promoção: o movimento sobe dos 6 aos 10 s e fica lá até o fim. */
+var sale = (before, during) => [
+	[0, before],
+	[6, before],
+	[10, during],
+	[28, during]
+];
+/** As notas fiscais de todas as vendas (as do site e as das lojas), e aos 11 s o lote que estava parado, durante 4 segundos. */
+var invoices = (steady, batch) => [
+	[0, steady],
+	[11, steady],
+	[11, batch],
+	[15, batch],
+	[15, steady],
+	[28, steady]
+];
 var CASES = {
 	encurtador: [
 		{
@@ -1320,6 +1375,267 @@ var CASES = {
 				{
 					type: "budget",
 					max: 940
+				}
+			]
+		}
+	],
+	loja: [
+		{
+			...STORE,
+			kind: "case",
+			case: "loja",
+			id: "loja-1",
+			number: 1,
+			seed: 211,
+			duration: 24,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "read",
+					rate: [
+						[0, 2],
+						[6, 2],
+						[10, 4],
+						[24, 4]
+					],
+					keys: PRODUCTS
+				},
+				{
+					kind: "static",
+					rate: [
+						[0, 3],
+						[6, 3],
+						[10, 6],
+						[24, 6]
+					],
+					keys: SHOTS
+				},
+				{
+					kind: "write",
+					rate: [
+						[0, .5],
+						[6, .5],
+						[10, .8],
+						[24, .8]
+					]
+				},
+				{
+					kind: "read",
+					rate: [
+						[0, 1],
+						[6, 1],
+						[10, 2],
+						[24, 2]
+					],
+					keys: SEARCHES
+				}
+			] },
+			events: [],
+			phases: [{
+				from: 0,
+				to: 6,
+				tone: "calm"
+			}, {
+				from: 6,
+				to: 24,
+				tone: "peak"
+			}],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "partner",
+					min: 1
+				},
+				{
+					type: "budget",
+					max: 590
+				}
+			]
+		},
+		{
+			...STORE,
+			kind: "case",
+			case: "loja",
+			id: "loja-2",
+			number: 2,
+			seed: 217,
+			duration: 28,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "read",
+					rate: sale(3, 8),
+					keys: PRODUCTS
+				},
+				{
+					kind: "static",
+					rate: sale(3, 10),
+					keys: SHOTS
+				},
+				{
+					kind: "write",
+					rate: sale(.5, 1)
+				},
+				{
+					kind: "read",
+					rate: sale(2, 3.5),
+					keys: SEARCHES
+				},
+				{
+					kind: "job",
+					rate: invoices(.8, 3.5)
+				}
+			] },
+			events: [],
+			phases: [
+				{
+					from: 0,
+					to: 6,
+					tone: "calm"
+				},
+				{
+					from: 6,
+					to: 11,
+					tone: "peak"
+				},
+				{
+					from: 11,
+					to: 15,
+					tone: "chaos"
+				},
+				{
+					from: 15,
+					to: 28,
+					tone: "peak"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "partner",
+					min: 1
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 4e3,
+					kinds: ["job"]
+				},
+				{
+					type: "budget",
+					max: 1040
+				}
+			]
+		},
+		{
+			...STORE,
+			kind: "case",
+			case: "loja",
+			id: "loja-3",
+			number: 3,
+			seed: 223,
+			duration: 28,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "read",
+					rate: sale(3, 10),
+					keys: PRODUCTS
+				},
+				{
+					kind: "static",
+					rate: sale(3, 10),
+					keys: SHOTS
+				},
+				{
+					kind: "write",
+					rate: sale(.5, 1.2)
+				},
+				{
+					kind: "read",
+					rate: sale(2, 5),
+					keys: SEARCHES
+				},
+				{
+					kind: "job",
+					rate: invoices(1.2, 4)
+				},
+				{
+					kind: "read",
+					rate: [
+						[0, 0],
+						[7, 0],
+						[8, 12],
+						[28, 12]
+					],
+					keys: SEARCHES,
+					bot: true
+				}
+			] },
+			events: [{
+				at: 13,
+				type: "slow",
+				target: { id: "partner-1" },
+				recoverAfter: 5
+			}],
+			phases: [
+				{
+					from: 0,
+					to: 8,
+					tone: "calm"
+				},
+				{
+					from: 8,
+					to: 13,
+					tone: "peak"
+				},
+				{
+					from: 13,
+					to: 18,
+					tone: "chaos"
+				},
+				{
+					from: 18,
+					to: 28,
+					tone: "peak"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .97,
+					kinds: ["read", "static"]
+				},
+				{
+					type: "success",
+					min: .5,
+					kinds: ["write"]
+				},
+				{
+					type: "partner",
+					min: 1
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 4e3,
+					kinds: ["job"]
+				},
+				{
+					type: "budget",
+					max: 1490
 				}
 			]
 		}
@@ -3435,7 +3751,7 @@ function simulate(design, level) {
 			reply(ctx, r);
 		};
 		const relay = (keep) => {
-			const origin = node.out.find((o) => (o.to.kind === "lb" || o.to.kind === "server") && o.to.visibleUp);
+			const origin = node.out.find((o) => (o.to.kind === "lb" || o.to.kind === "server" || o.to.kind === "limiter") && o.to.visibleUp);
 			if (!origin) return done(fail(node, "cdn-no-origin"));
 			call(node, origin, "req", req, (r) => {
 				if (ctx.dead) return;
@@ -3996,10 +4312,11 @@ function check(req, run, cost) {
 			series
 		};
 	}
-	if (req.type === "success" || req.type === "fresh") {
+	if (req.type === "success" || req.type === "fresh" || req.type === "partner") {
 		const fresh = req.type === "fresh";
-		const pool = run.reqs.filter((r) => fresh ? r.ok && matches(r, ["read"]) : matches(r, req.kinds)).sort((a, b) => a.t1 - b.t1);
-		const good = (r) => fresh ? !r.old : r.ok;
+		const routed = req.type === "partner";
+		const pool = run.reqs.filter((r) => req.type === "success" ? matches(r, req.kinds) : fresh ? r.ok && matches(r, ["read"]) : matches(r, ["write"])).sort((a, b) => a.t1 - b.t1);
+		const good = (r) => fresh ? !r.old : routed ? r.reason !== "no-partner" : r.ok;
 		let i = 0;
 		let ok = 0;
 		for (let f = 0; f < frames.count; f++) {
@@ -4169,6 +4486,7 @@ function causes(run, design, level, checks) {
 	}
 	const late = all.filter((c) => SERVED.includes(c.reason));
 	const lost = all.filter((c) => !SERVED.includes(c.reason));
+	if (checks.some((c) => !c.pass && c.req.type === "partner")) lost.sort((a, b) => Number(b.reason === "no-partner") - Number(a.reason === "no-partner"));
 	if (!lossFails(checks)) return [...late, ...lost];
 	return [
 		...lost.slice(0, 1),
@@ -4177,7 +4495,7 @@ function causes(run, design, level, checks) {
 		...late.slice(1)
 	];
 }
-var lossFails = (checks) => checks.some((c) => !c.pass && (c.req.type === "success" || c.req.type === "jobs"));
+var lossFails = (checks) => checks.some((c) => !c.pass && (c.req.type === "success" || c.req.type === "jobs" || c.req.type === "partner"));
 function evaluate(run, design, level) {
 	const cost = costOf(design, level);
 	const checks = level.requirements.map((r) => check(r, run, cost));
@@ -4328,7 +4646,16 @@ var GOLD = {
 	"video-3": {
 		cost: 940,
 		success: .99
-	}
+	},
+	"loja-1": {
+		cost: 590,
+		success: .99
+	},
+	"loja-2": {
+		cost: 1040,
+		success: .99
+	},
+	"loja-3": { cost: 1490 }
 };
 /** O que o ouro pede numa folha. As do modo avançado não têm: lá a régua são as soluções enviadas. */
 function goldOf(levelId) {
@@ -4775,7 +5102,10 @@ var SOLUTIONS = {
 	"notificacoes-3": (d) => notifier(d, 3),
 	"video-1": (d) => videoSite(d, 1),
 	"video-2": (d) => videoSite(d, 2),
-	"video-3": (d) => videoSite(d, 3)
+	"video-3": (d) => videoSite(d, 3),
+	"loja-1": (d) => store(d, 1),
+	"loja-2": (d) => store(d, 2),
+	"loja-3": (d) => store(d, 3)
 };
 /**
 * O encurtador de links até a etapa `step`, como alguém que respondeu cada pergunta na
@@ -4816,6 +5146,64 @@ function notifier(d, step, o = {}) {
 	for (let i = 0; i < workers; i++) {
 		const w = d.add("worker", 840 + i % 2 * 140, 240 + Math.floor(i / 2) * 120);
 		d.wire(queue, w).wire(w, db);
+	}
+}
+function store(d, step, o = {}) {
+	const PAYMENT = "partner-1";
+	const spots = [
+		[560, 40],
+		[560, 220],
+		[560, 400],
+		[690, 130],
+		[690, 310],
+		[690, 480]
+	];
+	const lb = d.add("lb", 430, 240);
+	const servers = spots.slice(0, o.servers ?? [
+		3,
+		5,
+		6
+	][step - 1]).map(([x, y]) => d.add("server", x, y));
+	const db = d.add("db", 830, 240);
+	let entry = USERS;
+	if (o.cdn ?? true) {
+		const cdn = d.add("cdn", 170, 240);
+		d.wire(entry, cdn);
+		entry = cdn;
+	}
+	if (o.limiter ?? step >= 3) {
+		const limiter = d.add("limiter", 300, 240);
+		d.wire(entry, limiter);
+		entry = limiter;
+	}
+	d.wire(entry, lb);
+	let pay = PAYMENT;
+	if (o.breaker ?? step >= 3) {
+		pay = d.add("breaker", 830, 40);
+		d.wire(pay, PAYMENT);
+	}
+	for (const s of servers) d.wire(lb, s).wire(s, db).wire(s, pay);
+	if (step < 2) return;
+	if (o.cache ?? true) {
+		const cache = d.add("cache", 830, 130);
+		for (const s of servers) d.wire(s, cache);
+	}
+	if (o.replica ?? step >= 3) {
+		const replica = d.add("replica", 830, 350);
+		d.wire(db, replica);
+		for (const s of servers) d.wire(s, replica);
+	}
+	if (o.queue ?? true) {
+		const queue = d.add("queue", 830, 460);
+		for (const s of servers) d.wire(s, queue);
+		for (const [x, y] of [
+			[960, 240],
+			[960, 350],
+			[960, 460]
+		].slice(0, o.workers ?? (step >= 3 ? 3 : 2))) {
+			const worker = d.add("worker", x, y);
+			d.wire(queue, worker).wire(worker, db);
+		}
 	}
 }
 /**

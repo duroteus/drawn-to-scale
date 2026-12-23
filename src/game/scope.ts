@@ -1,3 +1,4 @@
+import { canAdd } from '../engine/design.ts'
 import type { Design, Level, PieceKind, ReqKind } from '../engine/types.ts'
 import { trackOf } from './levels.ts'
 import type { GameLevel } from './levels.ts'
@@ -20,6 +21,8 @@ export interface Scope {
   machines: boolean
   /** Tem robô mandando pedidos no ensaio: é quando um limitador de taxa faz sentido. */
   flooded: boolean
+  /** Ainda dá pra pôr mais uma peça deste tipo? Com o estoque todo na folha, "mais servidores" não é saída. */
+  room(kind: PieceKind): boolean
 }
 
 function offers(level: Level, drawn: Design, item: Remedy): boolean {
@@ -41,5 +44,6 @@ export function scopeOf(level: GameLevel, design: Design): Scope {
     sends: (kind) => streams.some((s) => s.kind === kind),
     machines: level.packets !== undefined,
     flooded: streams.some((s) => s.bot === true),
+    room: (kind) => canAdd(design, level, kind),
   }
 }
