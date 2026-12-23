@@ -10,10 +10,14 @@ import type { Box, Place } from './hint.ts'
  * É desenhado direto na página, em posição fixa, e não onde o trecho está. Assim não é
  * cortado pela folha nem pela coluna que rola, e não encolhe junto com o zoom da prancha.
  * `anchor` devolve onde o trecho está na tela agora; o cartão se encosta nele.
+ *
+ * Dentro de uma janela aberta (o laudo), o cartão é filho dela e sobe pra camada de cima
+ * da página: desenhado fora, ficaria atrás da janela e sem clique. `near` diz de onde ele saiu.
  */
 export function HintCard({
   id,
   anchor,
+  near,
   order,
   onClose,
   role = 'tooltip',
@@ -22,6 +26,8 @@ export function HintCard({
 }: {
   id: string
   anchor: () => Box | null
+  /** O trecho (ou botão) que abriu o cartão: se estiver numa janela, o cartão abre dentro dela. */
+  near?: () => Element | null
   /** Os lados do trecho em que o cartão pode ficar, por ordem de preferência. */
   order?: readonly Place[]
   onClose: () => void
@@ -31,6 +37,18 @@ export function HintCard({
   children: ReactNode
 }) {
   const card = useRef<HTMLDivElement | null>(null)
+  const host = near?.()?.closest('dialog') ?? null
+
+  // Na camada de cima, a posição volta a ser a da tela, e a janela não corta o cartão.
+  useLayoutEffect(() => {
+    const el = card.current
+    if (!el || !host || typeof el.showPopover !== 'function') return
+    try {
+      el.showPopover()
+    } catch {
+      // Sem a camada de cima, o cartão fica dentro da janela mesmo.
+    }
+  }, [host])
 
   // Sem lista de dependências de propósito: reposiciona a cada desenho, que é quando o
   // trecho ou o texto podem ter mudado.
@@ -58,10 +76,10 @@ export function HintCard({
   })
 
   return createPortal(
-    <div ref={card} id={id} role={role} className={`hint ${className}`.trim()}>
+    <div ref={card} id={id} role={role} className={`hint ${className}`.trim()} popover={host ? 'manual' : undefined}>
       {children}
     </div>,
-    document.body,
+    host ?? document.body,
   )
 }
 
@@ -107,7 +125,7 @@ export function Hint({ tag: Tag = 'span', className, tip, children }: { tag?: 's
     >
       {children}
       {open && (
-        <HintCard id={id} anchor={() => anchor.current?.getBoundingClientRect() ?? null} onClose={() => setOpen(false)}>
+        <HintCard id={id} anchor={() => anchor.current?.getBoundingClientRect() ?? null} near={() => anchor.current} onClose={() => setOpen(false)}>
           {tip}
         </HintCard>
       )}

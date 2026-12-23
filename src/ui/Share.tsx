@@ -93,6 +93,7 @@ export function ShareButton({ text, url = SITE, compact = false }: { text: strin
           role="dialog"
           className="share__card"
           anchor={() => button.current?.getBoundingClientRect() ?? null}
+          near={() => button.current}
           order={compact ? ['below', 'left', 'above'] : ['above', 'below']}
           onClose={() => setOpen(false)}
         >

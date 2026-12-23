@@ -4461,3 +4461,138 @@ button.cases__row:hover {
 :is(.piece-sheet, .piece-dialog) .detail__title {
   padding-right: 44px;
 }
+
+/* ───────────── laudo em janela (fim do ensaio) ───────────── */
+
+.verdict {
+  max-width: min(604px, 94vw);
+}
+
+/* A folha não rola inteira: só o meio rola, e o rodapé com os botões fica sempre à vista.
+   Os 48px são a folga que o diálogo guarda em volta, pra sombra da folha. */
+.verdict .index__sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(94dvh - 48px);
+  padding: 20px 24px 18px;
+}
+
+.verdict .index__head {
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+/* Em cima: cada requisito com o número que deu e, do lado, o carimbo batido. */
+.verdict__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 20px;
+  align-items: center;
+  padding-bottom: 14px;
+}
+
+.verdict__top .needs__list {
+  margin-top: 0;
+}
+
+.verdict .stamp {
+  width: 176px;
+  margin: 4px 4px 8px 0;
+}
+
+/* O meio: o que aconteceu e, aprovando, o que se ganhou. A folga do lado é pro contorno
+   do bilhete da lição não ser cortado pela rolagem. */
+.verdict__body {
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0 8px 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.verdict__body > .laudo {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.verdict__body > .laudo h2 {
+  margin-bottom: 5px;
+}
+
+.verdict__body > .laudo p {
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.verdict__body > .laudo--outcome {
+  margin-top: 12px;
+}
+
+/* A linha fina já separa: o primeiro bloco não precisa da folga que tem na coluna. */
+.verdict__body > .laudo--outcome > :first-child {
+  margin-top: 0;
+}
+
+/* Reprovado não tem o que mostrar aqui: sem isto, sobraria uma linha solta. */
+.verdict__body > .laudo--outcome:empty {
+  display: none;
+}
+
+.verdict__foot {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+/* Os dois botões de apoio ficam à esquerda. O passo principal vai sozinho pra direita, maior. */
+.verdict__foot .laudo__actions {
+  align-items: center;
+  margin-top: 0;
+}
+
+.verdict__foot .laudo__actions > .btn {
+  flex: 0 1 auto;
+}
+
+.verdict__foot .laudo__actions > .btn--main {
+  min-width: 196px;
+  margin-left: auto;
+  padding: 9px 20px;
+  font-size: 15.5px;
+}
+
+/* A dica de uma linha do laudo e o cartão de compartilhar, abertos de dentro da janela:
+   sobem pra camada de cima da página e continuam sendo posicionados pela tela. */
+.hint[popover] {
+  inset: auto;
+  margin: 0;
+  overflow: visible;
+}
+
+@media (max-width: 520px) {
+  .verdict .index__sheet {
+    max-height: calc(94dvh - 29px);
+    padding: 14px;
+  }
+
+  /* Sem largura pros dois lado a lado: o carimbo desce, batido à direita. */
+  .verdict__top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .verdict .stamp {
+    width: 150px;
+    margin: 2px 2px 4px auto;
+  }
+
+  /* No celular o passo principal ocupa a linha de baixo inteira, perto do polegar. */
+  .verdict__foot .laudo__actions > .btn {
+    flex: 1 1 0;
+  }
+
+  .verdict__foot .laudo__actions > .btn--main {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}

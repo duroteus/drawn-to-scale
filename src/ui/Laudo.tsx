@@ -86,8 +86,12 @@ function Cases({ live }: { live: boolean }) {
  * No fim do ensaio ele vem em duas partes, com o diário no meio: primeiro o que
  * aconteceu (`summary`), depois o diário, que é o detalhe disso, e por último o desfecho
  * (`outcome`): medalha, lição e os botões do que fazer agora, que fecham a leitura.
+ *
+ * Na janela que abre quando o ensaio termina (`Verdict`), o desfecho vem separado: o que
+ * se ganhou (`result`) rola junto com o resto, e os botões (`actions`) ficam no rodapé,
+ * sempre à vista.
  */
-export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'summary' | 'outcome' }) {
+export function Laudo({ compact = false, part, windowed = false }: { compact?: boolean; part?: 'summary' | 'outcome' | 'result' | 'actions'; windowed?: boolean }) {
   const result = useStore(game, (s) => s.result)
   // A lista das causas é a do ensaio que está na tela. O desfecho é sempre o do oficial.
   const run = useStore(game, shownRun)
@@ -116,15 +120,51 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
   // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
   const idle = design.nodes.filter((n, i) => n.kind !== 'client' && run.stats[i].received === 0)
 
-  const summary = part !== 'outcome'
-  const outcome = part !== 'summary' && !compact
+  const summary = part === undefined || part === 'summary'
+  // O desfecho tem duas metades: o que se ganhou e os botões. Na coluna vêm juntas.
+  const outcome = !compact && (part === undefined || part === 'outcome' || part === 'result')
+  const actions = !compact && (part === undefined || part === 'outcome' || part === 'actions')
+  // Na janela, a coluna (por trás) mostra o mesmo laudo: cada título com o seu id.
+  const titleId = windowed ? 'verdict-what' : 'laudo-title'
+
+  /** Fim do jogo: o desenho e a frase de despedida. Na janela, sobe pro corpo e sai do rodapé. */
+  const end = verdict.passed && !next && level.kind === 'project' && (
+    <div className="laudo__end">
+      <Hero width={210} />
+      <p>{t.report.end}</p>
+    </div>
+  )
+  // Quem chegou por um link e aprovou com a seguinte trancada volta pra ordem dele.
+  const onward =
+    verdict.passed && locked && !practice ? (
+      <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(furthestOpen(game.get(), LEVELS[0]).id)}>
+        {t.report.openSheet(furthestOpen(game.get(), LEVELS[0]).number)}
+      </button>
+    ) : verdict.passed && next && !locked && (!practice || next.id === 'maquina-maior') ? (
+      <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(next.id)}>
+        {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
+      </button>
+    ) : null
+  // Voltar ao desenho é o passo principal quando reprovou. Na janela, também quando não há pra onde seguir.
+  const mainBack = !verdict.passed || (part === 'actions' && !onward)
+  const back = (
+    <button type="button" className={`btn pressable ${mainBack ? 'btn--main' : 'btn--quiet'}`} onClick={backToDrawing}>
+      {t.bench.back}
+    </button>
+  )
+  const again = (
+    <button type="button" className="btn btn--quiet pressable" onClick={replay}>
+      {t.bench.again}
+    </button>
+  )
 
   const Wrap = summary ? 'section' : 'div'
+  const kind = summary ? 'laudo' : part === 'actions' ? 'laudo laudo--actions' : 'laudo laudo--outcome'
   return (
-    <Wrap className={summary ? 'laudo' : 'laudo laudo--outcome'} aria-labelledby={summary ? 'laudo-title' : undefined}>
+    <Wrap className={kind} aria-labelledby={summary ? titleId : undefined}>
       {summary && (
         <>
-      <h2 id="laudo-title">{compact ? t.report.last : t.report.title}</h2>
+      <h2 id={titleId}>{compact ? t.report.last : t.report.title}</h2>
       <Cases live={!compact} />
       {causes.length === 0 || slow === 'none' || old === 'none' ? (
         <>
@@ -221,30 +261,25 @@ export function Laudo({ compact = false, part }: { compact?: boolean; part?: 'su
       {/* No fim do jogo (última prancha ou entrevista concluída), o convite pra apoiar. */}
       {outcome && verdict.passed && !next && <Support />}
 
-      {outcome && (
+      {part === 'result' && end}
+
+      {actions && (
         <div className="laudo__actions">
-          {verdict.passed && locked && !practice && (
-            <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(furthestOpen(game.get(), LEVELS[0]).id)}>
-              {t.report.openSheet(furthestOpen(game.get(), LEVELS[0]).number)}
-            </button>
+          {part === 'actions' ? (
+            // No rodapé da janela, o passo principal fica por último: à direita, onde o olho termina.
+            <>
+              {again}
+              {back}
+              {onward}
+            </>
+          ) : (
+            <>
+              {onward}
+              {end}
+              {back}
+              {again}
+            </>
           )}
-          {verdict.passed && next && !locked && (!practice || next.id === 'maquina-maior') && (
-            <button type="button" className="btn btn--main pressable laudo__next" onClick={() => openSheet(next.id)}>
-              {next.kind === 'case' ? t.report.nextStage(next.number) : t.report.openSheet(next.number)}
-            </button>
-          )}
-          {verdict.passed && !next && level.kind === 'project' && (
-            <div className="laudo__end">
-              <Hero width={210} />
-              <p>{t.report.end}</p>
-            </div>
-          )}
-          <button type="button" className={`btn pressable ${verdict.passed ? 'btn--quiet' : 'btn--main'}`} onClick={backToDrawing}>
-            {t.bench.back}
-          </button>
-          <button type="button" className="btn btn--quiet pressable" onClick={replay}>
-            {t.bench.again}
-          </button>
         </div>
       )}
     </Wrap>

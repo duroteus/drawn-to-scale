@@ -17,6 +17,7 @@ import { Tutorial } from './ui/Tutorial.tsx'
 import { WelcomeDialog } from './ui/Welcome.tsx'
 import { SheetIndex } from './ui/SheetIndex.tsx'
 import { TitleBlock } from './ui/TitleBlock.tsx'
+import { VerdictDialog } from './ui/Verdict.tsx'
 
 /** Atalhos de teclado. Não interferem quando o foco está num botão ou campo. */
 function useShortcuts() {
@@ -96,6 +97,7 @@ export default function App() {
       </div>
       <PieceSheet />
       <SheetIndex />
+      <VerdictDialog />
       <SolutionsDialog />
       <Datasheet />
       <Intro />
