@@ -291,13 +291,13 @@ export function isUnlocked(s: GameState, level: GameLevel): boolean {
 
 const signatures = new WeakMap<Design, string>()
 
-/** As peças (com o tamanho de cada uma) e as ligações de um desenho, sem as posições. */
+/** Guarda a assinatura enquanto o desenho for o mesmo, sem recalcular a cada interação. */
 function signature(design: Design): string {
   let sig = signatures.get(design)
   if (sig === undefined) {
-    const nodes = design.nodes.map((n) => `${n.id}:${sizeOf(n)}${n.machine ?? ''}`).sort().join(',')
-    const wires = design.wires.map((w) => w.id).sort().join(',')
-    sig = `${nodes}|${wires}`
+    // A galeria ignora a ordem. A reprodução usa os índices das peças e dos fios
+    // gravados no ensaio, e a ordem dos fios também pode mudar o rodízio.
+    sig = JSON.stringify([fingerprint(design), design.nodes.map((n) => n.id), design.wires.map((w) => w.id)])
     signatures.set(design, sig)
   }
   return sig
@@ -305,13 +305,18 @@ function signature(design: Design): string {
 
 /**
  * O laudo ainda vale pro desenho que está na folha? Mover peças não muda o resultado
- * do ensaio. Acrescentar, tirar, religar ou trocar o tamanho muda, e aí as anotações
+ * do ensaio. Acrescentar, tirar, religar ou reconfigurar uma peça muda, e aí as anotações
  * do revisor somem.
  */
 export function resultIsCurrent(s: GameState): boolean {
   if (!s.result || !s.resultDesign) return false
   const design = designOf(s)
   return design === s.resultDesign || signature(design) === signature(s.resultDesign)
+}
+
+/** O laudo só fica disponível depois da primeira reprodução e enquanto o desenho ainda vale. */
+export function hasReport(s: GameState): boolean {
+  return s.revealed && resultIsCurrent(s)
 }
 
 /** O ensaio que está na tela: o oficial, ou o que o jogador abriu na lista do laudo. */
@@ -630,13 +635,14 @@ export function runSheet(): void {
   game.set({ ...s, mode: 'play', result, resultDesign: design, watching: null, revealed: false, selection: null, note: null, peek: null })
 }
 
-/** Com o laudo na mão, assiste ao ensaio em que caiu outra peça. O carimbo e a nota não mudam. */
-export function watchCase(index: number): void {
+/** Reproduz um ensaio já calculado, inclusive a partir do desenho. Não cria outra revisão.
+ * Sem índice, repete o ensaio oficial. O carimbo e a nota não mudam ao assistir a outro caso. */
+export function watchCase(index: number | null): void {
   const s = game.get()
-  const chosen = s.result?.cases?.all[index]
-  if (!chosen || s.mode !== 'play' || !s.revealed) return
-  startClock(chosen.run)
-  game.set({ ...s, watching: index })
+  const run = index === null ? s.result : s.result?.cases?.all[index]?.run
+  if (!run || !hasReport(s)) return
+  startClock(run)
+  game.set({ ...s, mode: 'play', watching: index, selection: null, note: null, peek: null })
 }
 
 /** O laudo sai: registra a revisão e, se passou, libera a próxima prancha. */

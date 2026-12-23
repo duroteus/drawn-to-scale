@@ -6,14 +6,14 @@ import type { Requirement } from '../engine/types.ts'
 import { ADVANCED, CASES, LEVELS } from '../game/levels.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { clockView } from '../state/clock.ts'
-import { designOf, game, levelOf, resultIsCurrent } from '../state/game.ts'
+import { designOf, game, hasReport, levelOf } from '../state/game.ts'
 import { screenSize } from '../state/narrow.ts'
 import { tutorial } from '../state/tutorial.ts'
 import { useStore } from '../state/store.ts'
+import { openVerdict } from '../state/verdict.ts'
 import { Brief } from './Brief.tsx'
 import { KindDetail, PieceDetail } from './Detail.tsx'
 import { Diary } from './Diary.tsx'
-import { Laudo } from './Laudo.tsx'
 import { Stamp, Tick } from './Stamp.tsx'
 import { Icon } from './Symbol.tsx'
 
@@ -24,19 +24,12 @@ function Requirements() {
   const design = useStore(game, designOf)
   const playing = useStore(game, (s) => s.mode === 'play')
   const result = useStore(game, (s) => s.result)
-  const current = useStore(game, resultIsCurrent)
-  const revision = useStore(game, (s) => {
-    const list = s.revisions[s.levelId]
-    return list?.length ? list[list.length - 1].n : 0
-  })
-  const out = useStore(game, (s) => s.revealed)
+  const revealed = useStore(game, hasReport)
   const frame = useStore(clockView, (v) => v.frame)
   const t = useT()
   const show = t.requirement.value
 
   const cost = costOf(design, level)
-  // O laudo aparece no fim da reprodução, e continua valendo enquanto o desenho for o mesmo.
-  const revealed = result !== null && (playing ? out : current)
 
   function row(req: Requirement, i: number): { value: string | null; state: RowState } {
     if (result && revealed) {
@@ -82,24 +75,22 @@ function Requirements() {
           )
         })}
       </ul>
-      {result && revealed && <Stamp key={revision} passed={result.verdict.passed} revision={revision} />}
     </section>
   )
 }
 
 /**
- * No celular, a parte de baixo das notas (o que fazer, as dicas, o laudo) abre e fecha
+ * No celular, a parte de baixo das notas (o pedido, as dicas ou o diário) abre e fecha
  * num botão. Ela começa aberta: é a primeira coisa que a pessoa precisa ler. Quando a
  * pessoa rola até a folha chegar no topo da tela, ela fecha sozinha, uma vez só, e a
  * rolagem é compensada no mesmo instante: o que sumiu estava fora da vista, então a folha
  * fica parada onde estava. Daí em diante, só o botão abre e fecha. No computador o botão
  * não aparece e a parte de baixo fica sempre à vista.
  */
-function NotesPanel({ title, report, children }: { title: string; report: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(() => report || !tutorial.get())
+function NotesPanel({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(() => !tutorial.get())
   const toggle = useRef<HTMLButtonElement | null>(null)
-  // Fecha sozinho só uma vez. Com o laudo aberto, não: a pessoa está lendo o resultado.
-  const auto = useRef(!report)
+  const auto = useRef(true)
 
   useEffect(() => {
     if (!auto.current) return
@@ -141,7 +132,7 @@ function NotesPanel({ title, report, children }: { title: string; report: boolea
   )
 }
 
-/** A coluna de notas da prancha: o que o cliente quer, o que o projeto precisa cumprir e o laudo. */
+/** A coluna de notas da prancha: o que o cliente quer, o que o projeto precisa cumprir e o diário. */
 export function Notes() {
   const guiding = useStore(tutorial, (v) => v !== null)
   const level = useStore(game, levelOf)
@@ -151,16 +142,16 @@ export function Notes() {
     return chosen?.type === 'piece' ? designOf(s).nodes.find((node) => node.id === chosen.id) : null
   })
   // Fora do computador, os detalhes da peça abrem por cima da tela (PieceSheet), e a
-  // coluna de notas continua com o pedido, o diário ou o laudo.
+  // coluna de notas continua com o pedido ou o diário.
   const narrow = useStore(screenSize, (v) => v !== 'wide')
   const peeked = useStore(game, (s) => s.peek)
-  const current = useStore(game, resultIsCurrent)
-  const revealed = useStore(game, (s) => s.revealed)
+  const report = useStore(game, (s) => hasReport(s) ? s.result : null)
+  const revision = useStore(game, (s) => s.revisions[s.levelId]?.at(-1)?.n ?? 0)
   const t = useT()
   const text = t.levels[level.id]
 
   // `view` identifica o que a parte de baixo mostra. Quando muda, ela é remontada e a
-  // rolagem volta pro topo: o laudo aparece inteiro, não no meio do diário.
+  // rolagem volta pro topo. O diário continua na mesma posição quando o laudo abre.
   let title: string
   let view: string
   let body
@@ -169,16 +160,9 @@ export function Notes() {
     view = `piece:${selected.id}`
     body = <PieceDetail id={selected.id} />
   } else if (playing) {
-    title = revealed ? t.notes.report : t.diary.title
-    view = revealed ? 'laudo' : 'diary'
-    body = (
-      <>
-        {/* O que aconteceu, o diário (o detalhe disso) e só então o desfecho, com os botões no fim. */}
-        {revealed && <Laudo part="summary" />}
-        <Diary follow={!revealed} />
-        {revealed && <Laudo part="outcome" />}
-      </>
-    )
+    title = t.diary.title
+    view = 'diary'
+    body = <Diary follow={!report} />
   } else if (peeked) {
     title = t.notes.detail(t.pieces[peeked].name)
     view = 'kind'
@@ -186,12 +170,7 @@ export function Notes() {
   } else {
     title = t.notes.brief
     view = 'brief'
-    body = (
-      <>
-        {current && <Laudo compact />}
-        <Brief />
-      </>
-    )
+    body = <Brief />
   }
 
   return (
@@ -217,7 +196,24 @@ export function Notes() {
         </header>
         <Requirements />
       </div>
-      <NotesPanel key={`${level.id}:${playing && revealed}:${guiding}`} title={title} report={playing && revealed}>
+      {report && (
+        <div className="notes__report">
+          <Stamp key={revision} passed={report.verdict.passed} revision={revision} />
+          <button
+            type="button"
+            className="btn btn--quiet pressable"
+            aria-haspopup="dialog"
+            onClick={(e) => {
+              // O diálogo devolve o foco a este botão ao fechar, inclusive no Safari.
+              e.currentTarget.focus({ preventScroll: true })
+              openVerdict()
+            }}
+          >
+            <Icon name="report" size={17} />{t.notes.report}
+          </button>
+        </div>
+      )}
+      <NotesPanel key={`${level.id}:${guiding}`} title={title}>
         <div id="notes-body" className="notes__body" key={view}>
           {body}
         </div>

@@ -312,11 +312,28 @@
   color: var(--pencil);
 }
 
-/* O carimbo do revisor, batido meio torto embaixo dos requisitos. */
+/* A revisão fica junto das metas, mesmo ao rolar o diário ou editar uma peça. */
+.notes__report {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 18px 6px;
+}
+
+.notes__report .btn {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+/* O carimbo maior aparece uma só vez, na janela. */
 .stamp {
-  width: 160px;
-  /* Embaixo, a folga do giro: o canto do carimbo não invade o texto que rola. */
-  margin: 4px 2px 14px auto;
+  width: 120px;
+  flex-shrink: 1;
+  min-width: 0;
+  margin: 2px;
   color: var(--pencil);
   opacity: 0.92;
   transform: rotate(-6deg);
@@ -344,6 +361,15 @@
   font-size: 10.5px;
   font-weight: 620;
   letter-spacing: 0.03em;
+}
+
+/* Em tamanho pequeno o desgaste da tinta apaga as letras da revisão. */
+.notes__report .stamp g {
+  filter: none;
+}
+
+.notes__report .stamp__rev {
+  font-size: 14px;
 }
 
 /* As dicas são parágrafos inteiros: a letra do revisor, só que mais assentada.
@@ -592,29 +618,6 @@ button.cases__row:hover {
   font-size: 15px;
 }
 
-.laudo__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-/* O desfecho vem depois do diário: a mesma linha fina que separa as outras partes da coluna. */
-.laudo--outcome {
-  margin-top: 14px;
-  border-top: 1px solid var(--rule-soft);
-}
-
-/* Os botões esticam até fechar a linha: nenhum fica sozinho com um vão do lado. */
-.laudo__actions > .btn {
-  flex: 1 1 auto;
-}
-
-/* Seguir pra próxima folha é o passo principal: ocupa a linha inteira, e os outros dois dividem a de baixo. */
-.laudo__actions > .laudo__next {
-  flex-basis: 100%;
-}
-
 .laudo__end {
   flex-basis: 100%;
   font-weight: 650;
@@ -631,30 +634,120 @@ button.cases__row:hover {
   margin: 0 0 6px -8px;
 }
 
+/* A régua do diário usa a mesma ordem e as mesmas cores dos instantes na bancada. */
+.notes__body:has(.diary) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+  overflow: hidden;
+}
+
+.diary {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.diary__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+
+.diary__list {
+  --mark-y: 16px;
+  position: relative;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+  mask-image: linear-gradient(transparent, #000 7px);
+}
+
+.diary__case {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.diary__item {
+  --event: var(--ink-2);
+}
+
+.diary__item--bad {
+  --event: var(--pencil);
+}
+
+.diary__item--good {
+  --event: var(--stamp-ok);
+}
+
+.diary__item--warn {
+  --event: var(--warn-ink);
+}
+
 .diary__item button {
+  position: relative;
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 9px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 23px;
   width: 100%;
-  padding: 4px 4px 4px 2px;
+  min-height: 36px;
+  padding: 6px 4px;
   border: 0;
-  border-left: 2px solid transparent;
   background: none;
   text-align: left;
   cursor: pointer;
 }
 
-.diary__item button:hover {
-  background: var(--paper-deep);
+.diary__item button::before,
+.diary__item button::after {
+  content: '';
+  position: absolute;
+  left: 59px;
 }
 
+.diary__item button::before {
+  inset-block: 0;
+  width: 1px;
+  background: var(--rule);
+}
+
+.diary__item:first-child button::before {
+  top: var(--mark-y);
+}
+
+.diary__item:last-child button::before {
+  bottom: calc(100% - var(--mark-y));
+}
+
+.diary__item button::after {
+  top: calc(var(--mark-y) - 4px);
+  margin-left: -4px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--event);
+  border-radius: 50%;
+  background: var(--paper-hi);
+}
+
+.diary__item button:hover,
 .diary__item[aria-current='true'] button {
-  border-left-color: var(--ink);
-  background: var(--paper-deep);
+  background: rgb(var(--shade) / 0.055);
+}
+
+.diary__item button:focus-visible {
+  outline-offset: -2px;
+}
+
+.diary__item[aria-current='true'] button::after {
+  background: var(--event);
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--event);
 }
 
 .diary__item.is-ahead {
-  opacity: 0.38;
+  opacity: 0.65;
 }
 
 .diary__time {
@@ -662,14 +755,11 @@ button.cases__row:hover {
   color: var(--ink-2);
   font-size: 12px;
   text-align: right;
+  white-space: nowrap;
 }
 
-.diary__item--bad .diary__text {
-  color: var(--pencil);
-}
-
-.diary__item--good .diary__text {
-  color: var(--stamp-ok);
+.diary__item:not(.diary__item--info) .diary__text {
+  color: var(--event);
 }
 
 .detail__title {
@@ -1318,65 +1408,140 @@ button.cases__row:hover {
 }
 
 /* A chave do "só desenho", ligada: preenchida, como um botão apertado. */
-.tool--toggle[aria-pressed='true'] {
+.tool.tool--toggle[aria-pressed='true'],
+.tool.names-picker__toggle[aria-expanded='true'] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--paper-hi);
 }
 
-/* A máscara de nomes: uma chave como a de idioma, na mesma caixa dos botões da folha. */
-.names {
-  display: inline-flex;
-  gap: 1px;
-  align-items: center;
-  width: auto;
-  padding: 0 3px 0 9px;
-  cursor: default;
+/* A escolha dos nomes ocupa um só lugar na barra. A lista se apoia na própria barra,
+   fora da parte da prancheta que desliza para os lados. */
+.names-picker__toggle {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  width: 72px;
+  font-size: 12.5px;
+  font-weight: 640;
 }
 
-.names__caption {
-  margin-right: 6px;
+/* Fora do celular cabe a legenda na frente da escolha: "Nomes: AWS". A lista desce presa
+   à esquerda do botão, que não sai do lugar quando a escolha muda de tamanho. */
+.names-picker--full {
+  position: relative;
+}
+
+.names-picker--full .names-picker__toggle {
+  gap: 5px;
+  width: auto;
+  padding: 0 6px 0 9px;
+}
+
+.names-picker__caption {
   color: var(--ink-2);
-  font-size: 12.5px;
   font-weight: 580;
 }
 
-.names button {
-  height: 22px;
-  padding: 0 7px;
+.names-picker__toggle[aria-expanded='true'] .names-picker__caption {
+  color: inherit;
+  opacity: 0.78;
+}
+
+.names-picker--full .names-picker__list {
+  right: auto;
+  left: 0;
+}
+
+/* Com mouse as linhas não precisam da altura de um dedo, e a lista cobre menos da folha. */
+@media (hover: hover) and (pointer: fine) {
+  .names-picker--full .names-picker__list button {
+    min-height: 36px;
+  }
+}
+
+.names-picker__toggle .icon {
+  transform: rotate(90deg);
+  transition: transform var(--dur-switch) var(--ease-out);
+}
+
+.names-picker__toggle[aria-expanded='true'] .icon {
+  transform: rotate(-90deg);
+}
+
+.names-picker__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 265px;
+  padding: 0 8px 8px;
+  background: linear-gradient(155deg, var(--paper-hi), var(--paper));
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  box-shadow: var(--elev-sheet);
+  animation: ui-swap var(--dur-switch) var(--ease-out);
+}
+
+.names-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+}
+
+.names-picker__list button {
+  display: grid;
+  grid-template-columns: 18px auto 1fr;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 2px;
+  border-top: 1px solid var(--rule-soft);
   background: none;
-  font-size: 12px;
-  font-weight: 620;
-  letter-spacing: 0.02em;
+  text-align: left;
+  font-weight: 650;
   cursor: pointer;
 }
 
-.names button[aria-checked='true'] {
-  background: var(--ink);
-  color: #fff;
-  font-weight: 720;
+.names-picker__list button[aria-pressed='true'] {
+  background: var(--paper-deep);
+  box-shadow: inset 3px 0 var(--ink);
 }
 
-/* Em tela estreita não cabe tudo numa linha: a palavra sai, e a chave desce pra linha de baixo. */
-@media (max-width: 700px) {
-  .board__tools {
-    flex-wrap: wrap;
-    max-width: calc(100% - 20px);
-  }
+.names-picker__list span {
+  display: flex;
+}
 
-  .names {
-    padding-left: 3px;
-  }
+.names-picker__list small {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 480;
+  text-align: right;
+}
 
-  .names__caption {
+.names-picker__note {
+  padding: 8px 10px 2px;
+  border-top: 1px solid var(--rule-soft);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 420px) {
+  .board__tools:has(.names-picker) .tool--text .icon {
+    display: none;
+  }
+}
+
+@media (max-width: 365px) {
+  .board__tools:has(.names-picker) .tool--reset span {
     display: none;
   }
 
-  .names button {
-    height: 24px;
-    padding: 0 9px;
+  .board__tools:has(.names-picker) .tool--reset .icon {
+    display: block;
   }
 }
 
@@ -3234,6 +3399,33 @@ button.cases__row:hover {
   }
 }
 
+/* No tablet o laudo fica acima do diário, mesmo quando as metas precisam rolar. */
+@media (min-width: 701px) and (max-width: 900px) {
+  .notes {
+    display: grid;
+    grid-template-columns: 42% minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .notes__top {
+    grid-row: 1 / -1;
+  }
+
+  .notes__report {
+    padding: 9px 14px 0;
+    border-left: 1px solid var(--rule-soft);
+  }
+
+  .notes__body {
+    grid-row: 1 / -1;
+    grid-column: 2;
+  }
+
+  .notes__report ~ .notes__body {
+    grid-row: 2;
+  }
+}
+
 @media (max-width: 700px) {
   .page__desk {
     padding: 6px;
@@ -3314,10 +3506,26 @@ button.cases__row:hover {
     border-left: 0;
   }
 
-  /* O laudo termina nos botões de revisão e de próxima prancha. Deixe a
-     página rolar até eles, sem outra barra de rolagem no meio do texto. */
-  .notes__body:has(.laudo--outcome) {
-    height: auto;
+  /* O nome do diário já está no botão que o abre. */
+  .diary h2 {
+    display: none;
+  }
+
+  .notes__report {
+    padding: 8px 14px 14px;
+  }
+
+  .notes__report .btn {
+    min-height: 44px;
+  }
+
+  .diary__list {
+    --mark-y: 19px;
+  }
+
+  .diary__item button {
+    min-height: 44px;
+    padding-block: 9px;
   }
 
   .board {
@@ -3575,7 +3783,7 @@ button.cases__row:hover {
   }
 
   .notes__top {
-    max-height: 68%;
+    max-height: min(68%, calc(100% - 180px));
     overflow-y: auto;
     padding-top: 14px;
   }
@@ -3860,11 +4068,62 @@ button.cases__row:hover {
 
 /* ───────────── compartilhar ───────────── */
 
-/* No laudo, logo depois da medalha: discreto, à direita, pra não competir com a lição. */
-.share-line {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
+/* No laudo ele mora no canto do quadro da medalha (ou da nota), na linha do título: um link
+   discreto, sem moldura, que não tira largura do texto. */
+.medal-line:has(> .share) {
+  position: relative;
+}
+
+.medal-line > .share {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  gap: 5px;
+  padding: 2px 5px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.medal-line > .share svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A área de toque é maior que o desenho. */
+.medal-line > .share::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+
+.medal-line > .share:hover,
+.medal-line > .share[aria-expanded='true'] {
+  background: rgb(255 255 255 / 0.75);
+  color: var(--ink);
+}
+
+/* No celular o nome da medalha precisa da linha: fica só o ícone (o nome segue pro leitor de tela). */
+@media (max-width: 520px) {
+  .medal-line > .share span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .medal-line > .share svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .medal-line > .share::after {
+    inset: -12px;
+  }
 }
 
 /* O cartão com os jeitos de compartilhar: o mesmo papel da dica, com botões. */
@@ -4547,8 +4806,10 @@ button.cases__row:hover {
 
 /* Os dois botões de apoio ficam à esquerda. O passo principal vai sozinho pra direita, maior. */
 .verdict__foot .laudo__actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  margin-top: 0;
+  gap: 8px;
 }
 
 .verdict__foot .laudo__actions > .btn {

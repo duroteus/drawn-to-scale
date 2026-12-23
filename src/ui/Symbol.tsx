@@ -92,6 +92,7 @@ const ICONS = {
       <path d="M15.2 15.2L21 21" />
     </>
   ),
+  report: <path d="M5 3h10l4 4v14H5zM14 3v5h5M8.5 12h7M8.5 16h5" />,
   list: <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
 } satisfies Record<string, ReactNode>
 

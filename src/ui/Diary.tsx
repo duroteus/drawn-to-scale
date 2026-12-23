@@ -12,6 +12,10 @@ import { useStore } from '../state/store.ts'
 export function Diary({ follow }: { follow: boolean }) {
   const result = useStore(game, shownRun)
   const design = useStore(game, (s) => s.resultDesign)
+  const scenario = useStore(game, (s) => {
+    const cases = s.result?.cases
+    return cases && cases.all.length > 1 && s.revealed ? cases.all[s.watching ?? cases.worst] : null
+  })
   const now = useStore(clockView, (v) => v.event)
   const level = useStore(game, levelOf)
   const list = useRef<HTMLOListElement>(null)
@@ -19,26 +23,33 @@ export function Diary({ follow }: { follow: boolean }) {
   const words = wordsOf(t, level)
 
   useEffect(() => {
-    if (!follow) return
-    const el = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
-    // Só as notas acompanham a reprodução. Rolar a página tiraria o desenho de vista.
-    const panel = el?.closest<HTMLElement>('.notes__body')
-    if (!el || !panel || !panel.clientHeight) return
-    const row = el.getBoundingClientRect()
-    const box = panel.getBoundingClientRect()
-    if (row.bottom > box.bottom) panel.scrollTop += row.bottom - box.bottom
-    else if (row.top < box.top) panel.scrollTop += row.top - box.top
-  }, [now, follow])
+    const panel = list.current
+    const el = panel?.querySelector<HTMLElement>('[aria-current="true"]')
+    if (!el || !panel) return
+    // Ao abrir as notas no celular ou mudar de instante, só a lista rola. Assim o
+    // nome do cenário continua à vista e a página não tira o desenho do lugar.
+    const observer = new ResizeObserver(() => {
+      if (!panel.clientHeight) return
+      const bottom = el.offsetTop + el.offsetHeight
+      if (bottom > panel.scrollTop + panel.clientHeight) panel.scrollTop = bottom - panel.clientHeight
+      else if (el.offsetTop < panel.scrollTop) panel.scrollTop = el.offsetTop
+    })
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [now, follow, result])
 
   if (!result || !design) return null
 
   return (
     <section className="diary" aria-labelledby="diary-title">
-      <h2 id="diary-title">{t.diary.title}</h2>
+      <header className="diary__head">
+        <h2 id="diary-title">{t.diary.title}</h2>
+        {scenario && <p className="diary__case">{t.diary.watch(design.nodes[scenario.node])}</p>}
+      </header>
       <ol ref={list} className="diary__list">
         {(follow ? result.events.slice(0, now + 1) : result.events).map((ev, i) => (
           <li key={i} className={`diary__item diary__item--${ev.tone}${i > now ? ' is-ahead' : ''}`} aria-current={i === now}>
-            <button type="button" onClick={() => seek(ev.t)}>
+            <button type="button" title={t.diary.seek} onClick={() => seek(ev.t)}>
               <span className="diary__time num">{t.format.clockTime(ev.t)}</span>
               <span className="diary__text">{t.event(ev, design, words)}</span>
             </button>

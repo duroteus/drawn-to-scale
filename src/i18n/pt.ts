@@ -1640,6 +1640,8 @@ export const pt: Messages = {
     names: 'Nomes',
     namesHint: 'Mostrar as peças com o nome que cada serviço tem na AWS, no Google Cloud ou na Azure. Só o nome muda.',
     namesPlain: 'Padrão',
+    namesTitle: 'Nomes das peças',
+    serverExample: plain.server.label,
     alias(kind) {
       const chosen = provider.get()
       if (!chosen || !aliasOf(kind, 'pt')) return null
@@ -1661,7 +1663,7 @@ export const pt: Messages = {
 
   notes: {
     brief: 'Pedido e dicas',
-    report: 'Laudo do ensaio',
+    report: 'Ver laudo',
     detail: (name) => `Detalhes de ${name}`,
     region: 'Notas da prancha',
     sheet: (number, total, tier) => `Prancha ${number} de ${total}, nível ${TIERS_PT[tier].name.toLowerCase()}`,
@@ -1721,11 +1723,14 @@ export const pt: Messages = {
     sizes: (entries) => `Tamanhos: ${format.list(entries)}.`,
   },
 
-  diary: { title: 'Diário do ensaio' },
+  diary: {
+    title: 'Diário do ensaio',
+    watch: (piece) => `Falha ${inThe(piece)}`,
+    seek: 'Ir para este instante',
+  },
 
   report: {
     title: 'O que aconteceu',
-    last: 'No último ensaio',
     allServed: (total) => `Nenhum pedido se perdeu: os ${total} foram atendidos.`,
     overBudget: (cost, max) => `Mas o projeto custa ${cost} por mês, e o orçamento é de ${max}. Falta achar o que dá pra tirar ou diminuir sem deixar de atender.`,
     lost: (lost, total) => `${count(lost, 'pedido se perdeu', 'pedidos se perderam')} de ${total}.`,

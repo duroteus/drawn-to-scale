@@ -1583,6 +1583,8 @@ export const en: Messages = {
     names: 'Names',
     namesHint: 'Show the parts under the name each service has on AWS, Google Cloud or Azure. Only the name changes.',
     namesPlain: 'Default',
+    namesTitle: 'Part names',
+    serverExample: plain.server.label,
     alias(kind) {
       const chosen = provider.get()
       if (!chosen || !aliasOf(kind, 'en')) return null
@@ -1603,7 +1605,7 @@ export const en: Messages = {
 
   notes: {
     brief: 'Request and hints',
-    report: 'Test report',
+    report: 'View report',
     detail: (name) => `Details for ${name}`,
     region: 'Sheet notes',
     sheet: (number, total, tier) => `Sheet ${number} of ${total}, ${TIER_PHRASE[tier]}`,
@@ -1662,11 +1664,14 @@ export const en: Messages = {
     sizes: (entries) => `Sizes: ${format.list(entries)}.`,
   },
 
-  diary: { title: 'Test log' },
+  diary: {
+    title: 'Test log',
+    watch: (piece) => `Failure on ${the(piece)}`,
+    seek: 'Jump to this moment',
+  },
 
   report: {
     title: 'What happened',
-    last: 'In the last test',
     allServed: (total) => `No requests were lost: all ${total} were served.`,
     overBudget: (cost, max) => `But the design costs ${cost} a month, and the budget is ${max}. What is left is finding what can be removed or made smaller without losing requests.`,
     lost: (lost, total) => `${lost} of ${total} requests ${lost === 1 ? 'was' : 'were'} lost.`,

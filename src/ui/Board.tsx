@@ -5,7 +5,7 @@ import type { PieceNode } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
-import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, chosenProvider, setProvider } from '../i18n/provider.ts'
+import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setProvider } from '../i18n/provider.ts'
 import { clearWireRefusal, connect, designOf, disconnect, game, levelOf, pickEndpoint, redo, resetSheet, select, setLayout, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
@@ -18,7 +18,7 @@ import type { Pt } from './geometry.ts'
 import { Markup } from './Markup.tsx'
 import { Packets } from './Packets.tsx'
 import { Piece } from './Piece.tsx'
-import { TAP, detailFor } from '../state/narrow.ts'
+import { TAP, detailFor, screenSize } from '../state/narrow.ts'
 
 /** Um fio sendo puxado de uma peça até o cursor. */
 interface Pull {
@@ -56,11 +56,117 @@ function useFit(): [RefObject<HTMLDivElement | null>, Fit] {
   return [ref, fit]
 }
 
+/** A escolha dos nomes ocupa um só lugar na barra: o botão diz a escolha, e a lista aberta
+ * mostra o mesmo servidor com o nome que ele ganha em cada provedor. Com mouse ela abre só de
+ * passar por cima e fecha quando o cursor sai. No toque e no teclado, abre e fecha no botão. */
+function NamesPicker({ phone }: { phone: boolean }) {
+  const t = useT()
+  const mask = useStore(chosenProvider, (v) => v)
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  /** O atraso do mouse: abrir espera um instante (quem só cruza a barra não abre nada) e
+   * fechar espera outro (dá tempo de atravessar a folga entre o botão e a lista). */
+  const timer = useRef<number | undefined>(undefined)
+  /** Aberta pelo cursor: o clique que vem em seguida não pode fechar o que acabou de abrir. */
+  const hovered = useRef(false)
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => {
+      if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('focusin', away)
+    return () => {
+      document.removeEventListener('pointerdown', away, true)
+      document.removeEventListener('focusin', away)
+    }
+  }, [open])
+
+  function close() {
+    setOpen(false)
+    button.current?.focus({ preventScroll: true })
+  }
+
+  function hover(e: ReactPointerEvent, over: boolean) {
+    if (e.pointerType !== 'mouse') return
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      hovered.current = over
+      setOpen(over)
+    }, over ? 110 : 240)
+  }
+
+  function navigate(e: KeyboardEvent<HTMLDivElement>) {
+    if (!open) return
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      close()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      e.stopPropagation()
+      const options = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.names-picker__list button')]
+      const index = options.findIndex((item) => item === e.target)
+      const next = e.key === 'ArrowDown' ? index + 1 : index <= 0 ? options.length - 1 : index - 1
+      options[next % options.length].focus({ preventScroll: true })
+    }
+  }
+
+  const choice = mask ? PROVIDER_SHORT[mask] : t.board.namesPlain
+
+  return (
+    <div className={`names-picker${phone ? '' : ' names-picker--full'}`} ref={root} onKeyDown={navigate} onPointerEnter={(e) => hover(e, true)} onPointerLeave={(e) => hover(e, false)}>
+      <button ref={button} type="button" className="tool pressable names-picker__toggle"
+        aria-expanded={open} aria-controls={open ? 'names-options' : undefined}
+        aria-label={`${t.board.namesTitle}, ${choice}`}
+        onClick={(e) => {
+          // No Safari, o toque pode deixar o foco na folha, fora do alcance do Escape.
+          e.currentTarget.focus({ preventScroll: true })
+          window.clearTimeout(timer.current)
+          if (hovered.current && open) hovered.current = false
+          else setOpen(!open)
+        }}>
+        {/* No telefone não cabe a legenda: fica só a escolha (ou "Nomes", sem escolha). */}
+        {phone ? (mask ? PROVIDER_SHORT[mask] : t.board.names) : (
+          <>
+            <span className="names-picker__caption">{t.board.names}:</span>
+            {choice}
+          </>
+        )}
+        <Icon name="right" size={14} />
+      </button>
+      {open && (
+        <div id="names-options" role="group" aria-labelledby="names-title" className="names-picker__list">
+          <div className="names-picker__head">
+            <strong id="names-title">{t.board.namesTitle}</strong>
+            <Model kind="server" size={35} />
+          </div>
+          {[null, ...PROVIDERS].map((p) => (
+            <button key={p ?? 'game'} type="button" aria-pressed={mask === p} title={p ? PROVIDER_NAME[p] : undefined} onClick={() => {
+              setProvider(p)
+              // Com o cursor em cima a lista continua aberta, pra comparar um provedor com o outro.
+              if (!hovered.current) close()
+            }}>
+              <span>{mask === p && <Icon name="check" size={16} />}</span>
+              {p ? PROVIDER_SHORT[p] : t.board.namesPlain}
+              <small>{aliasOf('server', t.locale, p)?.label ?? t.board.serverExample}</small>
+            </button>
+          ))}
+          {!phone && <p className="names-picker__note">{t.board.namesHint}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Tools() {
+  const phone = useStore(screenSize, (v) => v === 'phone')
   const canUndo = useStore(game, (s) => s.past.length > 0)
   const canRedo = useStore(game, (s) => s.future.length > 0)
   const onlyDrawing = useStore(drawingOnly, (v) => v)
-  const mask = useStore(chosenProvider, (v) => v)
   // Os nomes dos provedores só entram no modo avançado.
   const canMask = useStore(game, (s) => levelOf(s).kind === 'advanced')
   const t = useT()
@@ -74,9 +180,9 @@ function Tools() {
         <Icon name="redo" />
         <span className="sr-only">{t.board.redo}</span>
       </button>
-      <button type="button" className="tool tool--text pressable" onClick={resetSheet} title={t.board.resetHint}>
+      <button type="button" className="tool tool--text tool--reset pressable" aria-label={t.board.reset} onClick={resetSheet} title={t.board.resetHint}>
         <Icon name="reset" />
-        {t.board.reset}
+        <span>{t.board.reset}</span>
       </button>
       <button
         type="button"
@@ -88,16 +194,7 @@ function Tools() {
         <Icon name="label" />
         {t.board.drawingOnly}
       </button>
-      {canMask && (
-        <div className="tool names" role="radiogroup" aria-label={t.board.names} title={t.board.namesHint}>
-          <span className="names__caption" aria-hidden="true">{t.board.names}</span>
-          {[null, ...PROVIDERS].map((p) => (
-            <button key={p ?? 'game'} type="button" role="radio" aria-checked={mask === p} title={p ? PROVIDER_NAME[p] : undefined} onClick={() => setProvider(p)}>
-              {p ? PROVIDER_SHORT[p] : t.board.namesPlain}
-            </button>
-          ))}
-        </div>
-      )}
+      {canMask && <NamesPicker phone={phone} />}
     </div>
   )
 }

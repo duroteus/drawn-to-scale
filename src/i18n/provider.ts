@@ -116,8 +116,7 @@ export function setProvider(next: Provider | null): void {
 const say = (text: Text, locale: Locale) => (typeof text === 'string' ? text : text[locale])
 
 /** O nome que a peça tem no provedor escolhido, ou `null` se ela fica com o nome do jogo. */
-export function aliasOf(kind: PieceKind, locale: Locale): { label: string; name: string; whole: boolean } | null {
-  const chosen = provider.get()
+export function aliasOf(kind: PieceKind, locale: Locale, chosen = provider.get()): { label: string; name: string; whole: boolean } | null {
   const alias = chosen && ALIASES[chosen][kind]
   return alias ? { label: say(alias.label, locale), name: say(alias.name, locale), whole: alias.whole === true } : null
 }

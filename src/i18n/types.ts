@@ -297,6 +297,8 @@ export interface Messages extends ChoiceTexts {
     names: string
     namesHint: string
     namesPlain: string
+    namesTitle: string
+    serverExample: string
     /** Com a máscara ligada, na ficha da peça: de que peça do jogo é aquele nome. `null` se o nome não mudou. */
     alias(kind: PieceKind): string | null
     drawingOnly: string
@@ -392,12 +394,10 @@ export interface Messages extends ChoiceTexts {
     sizes(entries: string[]): string
   }
 
-  diary: { title: string }
+  diary: { title: string; watch(piece: PieceRef): string; seek: string }
 
   report: {
     title: string
-    /** O título da versão resumida, que fica na coluna enquanto o jogador desenha. */
-    last: string
     allServed(total: number): string
     /** Tudo foi atendido, mas o projeto custa mais que o orçamento. */
     overBudget(cost: string, max: string): string

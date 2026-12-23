@@ -4,7 +4,7 @@ import { useT, wordsOf } from '../i18n/index.ts'
 import { game, levelOf } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { closeVerdict, verdictOpen } from '../state/verdict.ts'
-import { Laudo } from './Laudo.tsx'
+import { Laudo, ReportActions } from './Laudo.tsx'
 import { sheetContext } from './sheetCatalog.ts'
 import { Stamp, Tick } from './Stamp.tsx'
 import { Icon } from './Symbol.tsx'
@@ -14,8 +14,7 @@ import { Icon } from './Symbol.tsx'
  * cima, o carimbo e cada requisito com o número que deu. No meio, o que aconteceu e, se
  * aprovou, o que se ganhou. No rodapé, sempre à vista, o que fazer agora.
  *
- * Fechar a janela (no ×, no Esc ou clicando fora) deixa a prancha como sempre foi no fim
- * de um ensaio: a folha parada no último instante e o laudo inteiro na coluna, com o diário.
+ * Fechar devolve o jogador ao diário ou ao desenho de onde ele abriu o laudo.
  */
 export function VerdictDialog() {
   const t = useT()
@@ -94,12 +93,11 @@ export function VerdictDialog() {
           </div>
 
           <div className="verdict__body">
-            <Laudo part="summary" windowed />
-            <Laudo part="result" />
+            <Laudo />
           </div>
 
           <footer className="verdict__foot">
-            <Laudo part="actions" />
+            <ReportActions />
           </footer>
         </div>
       )}
