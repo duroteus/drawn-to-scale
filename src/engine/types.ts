@@ -433,7 +433,7 @@ export interface Check {
 /** O que o laudo conta: um motivo, a peça onde aconteceu e em quantos pedidos. */
 export type Cause = Loss | Delay | Stale
 
-interface Blame {
+export interface Blame {
   node: number
   count: number
   /**
@@ -446,7 +446,36 @@ interface Blame {
    * outro já fazia. `short`: nem sem a repetição os núcleos dela dariam conta do que chega.
    */
   waste?: { kind: 'again' | 'same'; count: number; of: number; short?: true }
+  /**
+   * Esta peça lotou esperando outra: enquanto os pedidos dela se perdiam (ou demoravam), a
+   * peça que ela chama (posição no desenho) estava segurando. Um banco ou uma réplica, com
+   * todas as vagas ocupadas, ou o serviço de fora, lento. Quem precisa de conserto é a outra.
+   * Só no modo básico.
+   */
+  behind?: number
+  /**
+   * O que a peça de `behind` atendia enquanto segurava: quantos pedidos de cada tipo chegaram
+   * nela nesse intervalo, do tipo que mais veio pro que menos veio. É o que escolhe a saída.
+   */
+  load?: { of: number; parts: { kind: Load; count: number }[] }
 }
+
+/**
+ * De quem era o trabalho que enchia uma peça: pedido de robô (`bot`), leitura que alguém já
+ * tinha feito antes (`repeat`), leitura que ninguém tinha feito (`unique`) ou gravação (`write`).
+ * Cada um tem a sua saída: limitador, cache, réplica, e nenhuma das três.
+ */
+export type Load = 'bot' | 'repeat' | 'unique' | 'write'
+
+/**
+ * Por que a perda aconteceu, pra além de onde. É o que decide o conselho:
+ * - `wiring`: faltou um fio, e a peça não tinha pra quem mandar;
+ * - `crash`: uma peça caiu, ou deu defeito, e ninguém assumiu a tempo;
+ * - `guard`: corte de propósito, de uma peça que está ali pra cortar (limitador, disjuntor);
+ * - `waiting`: a peça lotou esperando outra, que estava cheia;
+ * - `capacity`: faltou força na própria peça.
+ */
+export type Root = 'wiring' | 'crash' | 'guard' | 'waiting' | 'capacity'
 
 /** Pedidos que se perderam pelo mesmo motivo, na mesma peça. */
 export interface Loss extends Blame {

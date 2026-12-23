@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runTest } from '../engine/evaluate.ts'
 import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
-import type { Cause, Design, FailReason, PieceKind, PieceNode, Refill, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
+import type { Cause, Design, FailReason, Load, PieceKind, PieceNode, Refill, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { ADVANCED, CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS, levelById } from '../game/levels.ts'
 import { scopeOf } from '../game/scope.ts'
@@ -85,6 +85,9 @@ const hinted = (() => {
     backed: sheet([server, db], [server, replica], [db, replica], [queue, worker], [worker, db], [worker, replica]),
   }
 })()
+
+/** O que chegou num banco cheio: quantos pedidos de cada tipo, do maior pro menor, como o motor entrega. */
+const loaded = (...parts: [Load, number][]): NonNullable<Cause['load']> => ({ of: parts.reduce((sum, [, count]) => sum + count, 0), parts: parts.map(([kind, count]) => ({ kind, count })) })
 
 /** Todos os textos soltos de um idioma, com o caminho de cada um. Funções ficam de fora. */
 function* strings(value: unknown, path = ''): Generator<[string, string]> {
@@ -898,6 +901,48 @@ describe('português', () => {
     expect(pt.advise(cause('overload', 2, 9), hinted.alone, everywhere).fix).not.toContain('mais uma réplica')
   })
 
+  it('com o banco cheio, a saída é a do que mais chegou nele, e o conselho diz a fatia', () => {
+    const here: Scope = { ...scope('here', 'read', 'write'), flooded: true }
+    const fixed: Scope = { ...here, has: (item) => (item === 'resize' ? 'never' : 'here') }
+    const full = (load: NonNullable<Cause['load']>, design = hinted.alone, sheet = fixed) => pt.advise({ ...cause('overload', 2, 9), load }, design, sheet).fix
+    const share = 'Do que o Banco recebeu nessa hora,'
+    // Robô pede limitador, leitura repetida pede cache, leitura nova pede réplica.
+    expect(full(loaded(['bot', 6], ['repeat', 3], ['write', 1]))).toBe(
+      `${share} 6 de cada 10 pedidos vinham de robô. Pra evitar, um limitador corta o excesso de pedidos de um mesmo endereço antes de chegarem nos servidores.`,
+    )
+    expect(full(loaded(['repeat', 8], ['unique', 2]))).toBe(
+      `${share} 8 de cada 10 pedidos eram leituras que alguém já tinha feito antes. Pra evitar, um cache guarda a resposta e entrega essas leituras sem chegar no Banco.`,
+    )
+    const fresh = full(loaded(['unique', 5], ['repeat', 3], ['write', 2]))
+    expect(fresh).toBe(
+      `${share} 5 de cada 10 pedidos eram leituras novas, que ninguém tinha feito antes: resposta guardada não serve pra elas. Pra evitar, uma réplica divide as leituras com o banco principal.`,
+    )
+    // Quem lê "um cache" põe um cache: no conselho da réplica essas palavras não podem aparecer.
+    expect(fresh).not.toContain('um cache')
+    expect(full(loaded(['unique', 7], ['write', 3]), hinted.failover)).toContain('Pra evitar, mais uma réplica recebe parte das leituras.')
+    expect(full(loaded(['repeat', 199], ['write', 1]))).toContain(`${share} quase todos os pedidos eram leituras`)
+    // Onde dá pra trocar a máquina, ela entra como segunda saída. Menos contra o robô: máquina pra atender robô é desperdício.
+    expect(full(loaded(['repeat', 8], ['unique', 2]), hinted.alone, here)).toMatch(/sem chegar no Banco\. Uma máquina maior no Banco também dá mais vagas\.$/)
+    expect(full(loaded(['bot', 8], ['unique', 2]), hinted.alone, here)).not.toContain('máquina maior')
+    // A saída da maior fatia não serve aqui (o cache já está todo na folha): vale a da seguinte, se ela não for pequena.
+    const cached: Scope = { ...fixed, room: (kind) => kind !== 'cache' }
+    expect(full(loaded(['repeat', 6], ['unique', 4]), hinted.alone, cached)).toContain('4 de cada 10 pedidos eram leituras novas')
+    expect(full(loaded(['repeat', 8], ['unique', 2]), hinted.alone, cached)).toMatch(/^Pra evitar, dá pra aliviar o banco/)
+    // Gravação só o banco faz: nenhuma peça tira dele, e fica o conselho geral.
+    expect(full(loaded(['write', 9], ['unique', 1]))).toMatch(/^Pra evitar, dá pra aliviar o banco/)
+    // O servidor que lotou esperando o banco recebe o conselho do banco: a linha da causa já diz quem segurava.
+    const held = { ...cause('overload', 1, 9), behind: 2, load: loaded(['unique', 5], ['repeat', 3], ['write', 2]) }
+    expect(pt.advise(held, hinted.alone, fixed).fix).toBe(fresh)
+    expect(pt.cause(held, hinted.alone, pt.requests)).toBe('O Servidor A recusou 9 pedidos: as vagas estavam presas esperando o Banco.')
+    expect(pt.explain(held, hinted.alone, fixed)).toMatch(/Enquanto isso, o Banco estava com todas as vagas ocupadas: cada pedido segura a vaga do Servidor A até o Banco responder\.$/)
+    // Quem segura também pode ser o serviço de fora, lento: a saída é a dele, o disjuntor.
+    const outside: Design = { nodes: [...hinted.alone.nodes, piece('partner')], wires: hinted.alone.wires }
+    const stalled = { ...cause('overload', 1, 9), behind: outside.nodes.length - 1 }
+    expect(pt.cause(stalled, outside, pt.requests)).toBe('O Servidor A recusou 9 pedidos: as vagas estavam presas esperando o Parceiro.')
+    expect(pt.explain(stalled, outside, fixed)).toMatch(/Enquanto isso, o Parceiro estava lento, levando 5 segundos pra responder: cada pedido que depende dele segura a vaga do Servidor A esse tempo todo\.$/)
+    expect(pt.advise(stalled, outside, fixed).fix).toMatch(/^O serviço de fora não é seu.*Um disjuntor/)
+  })
+
   it('no modo avançado, só sugere peça que a prancha tem', () => {
     const { alone } = hinted
     const only = (...here: string[]): Scope => ({ ...machines('never', 'read', 'static'), has: (item) => (here.includes(item) ? 'here' : 'never') })
@@ -1104,6 +1149,26 @@ describe('inglês', () => {
     expect(en.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Each worker does 2 at a time and takes about 3.5 seconds on each, counting the write to the database')
     expect(en.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('still being processed')
     expect(en.explain(cause('queue-full', 4, 8), pulled, scope('here'))).toContain('holds up to 80 tasks')
+  })
+
+  it('with a full database, the way out is picked by what reached it the most', () => {
+    const fixed: Scope = { ...scope('here', 'read', 'write'), flooded: true, has: (item) => (item === 'resize' ? 'never' : 'here') }
+    const full = (load: NonNullable<Cause['load']>, design = hinted.alone) => en.advise({ ...cause('overload', 2, 9), load }, design, fixed).fix
+    const share = 'Of what the Database received at that time,'
+    expect(full(loaded(['bot', 6], ['repeat', 4]))).toBe(`${share} 6 in every 10 requests came from a bot. To avoid it, a limiter cuts the excess requests from a single address before they reach the servers.`)
+    expect(full(loaded(['repeat', 8], ['unique', 2]))).toBe(`${share} 8 in every 10 requests were reads someone had already made before. To avoid it, a cache keeps the answer and serves those reads without reaching the Database.`)
+    const fresh = full(loaded(['unique', 5], ['repeat', 3], ['write', 2]))
+    expect(fresh).toBe(`${share} 5 in every 10 requests were new reads, which nobody had made before: a stored answer is no use for them. To avoid it, a replica shares the reads with the main database.`)
+    expect(full(loaded(['unique', 7], ['write', 3]), hinted.failover)).toContain('To avoid it, one more replica takes part of the reads.')
+    expect(full(loaded(['repeat', 199], ['write', 1]))).toContain(`${share} nearly all requests were reads`)
+    expect(full(loaded(['write', 9], ['unique', 1]))).toMatch(/^To avoid it, take load off the database/)
+    const held = { ...cause('overload', 1, 9), behind: 2, load: loaded(['unique', 5], ['repeat', 3], ['write', 2]) }
+    expect(en.advise(held, hinted.alone, fixed).fix).toBe(fresh)
+    const outside: Design = { nodes: [...hinted.alone.nodes, piece('partner')], wires: hinted.alone.wires }
+    const stalled = { ...cause('overload', 1, 9), behind: outside.nodes.length - 1 }
+    expect(en.cause(stalled, outside, en.requests)).toBe('Server A refused 9 requests: its slots were held waiting for the Partner.')
+    expect(en.explain(stalled, outside, fixed)).toMatch(/Meanwhile, the Partner was slow, taking 5 seconds to answer: each request that depends on it holds a slot on Server A all that time\.$/)
+    expect(en.advise(stalled, outside, fixed).fix).toMatch(/^The outside service isn't yours/)
   })
 
   it('on sheets with a bot or an outside service, the hint points to the part that fixes it', () => {

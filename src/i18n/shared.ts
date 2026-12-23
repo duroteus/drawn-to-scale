@@ -1,5 +1,5 @@
 import { SPECS, hopMs } from '../engine/pieces.ts'
-import type { Design, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
+import type { Blame, Design, Load, PieceKind, PieceNode, Requirement } from '../engine/types.ts'
 import type { Scope } from '../game/scope.ts'
 import type { Locale } from './detect.ts'
 import type { Format, PieceRef, PieceStateId, PieceText } from './types.ts'
@@ -28,19 +28,7 @@ export function parseEstimate(raw: string, locale: Locale): number {
   return Number(text.replace(',', '.'))
 }
 
-/**
- * O que `node` conhece dos bancos: se está ligado no principal (`primary`), em alguma réplica
- * (`copy`) e na réplica que assume o lugar do principal quando ele cai (`heir`). Quem assume é
- * a primeira réplica que o banco copia (`standby`), como no motor: com duas réplicas, estar
- * ligado só na outra serve pra ler, mas não pra gravar depois da queda.
- */
-export function dataOf(design: Design, node: PieceNode): { primary: boolean; copy: boolean; heir: boolean; standby: PieceNode | undefined } {
-  const kindOf = (id: string) => design.nodes.find((n) => n.id === id)?.kind
-  const outs = design.wires.filter((w) => w.from === node.id).map((w) => w.to)
-  const copy = design.wires.find((w) => kindOf(w.from) === 'db' && kindOf(w.to) === 'replica')
-  const standby = copy && design.nodes.find((n) => n.id === copy.to)
-  return { primary: outs.some((id) => kindOf(id) === 'db'), copy: outs.some((id) => kindOf(id) === 'replica'), heir: !!standby && outs.includes(standby.id), standby }
-}
+export { dataOf } from '../engine/diagnose.ts'
 
 /**
  * O banco já divide as leituras com uma réplica? Precisa de uma réplica copiando dele e de
@@ -75,6 +63,45 @@ export function helped(design: Design, node: PieceNode, kind: PieceKind): boolea
  */
 export const worth = (kind: PieceKind, node: PieceNode, design: Design, scope: Scope): boolean =>
   !helped(design, node, kind) && (!scope.machines || scope.has(kind) === 'here')
+
+/** A saída que alivia um banco cheio: a peça, e a fatia do que chegava nele que ela resolve. */
+export interface Relief {
+  kind: Load
+  count: number
+  of: number
+  remedy: 'limiter' | 'cache' | 'replica' | 'another-replica'
+}
+
+/** Uma fatia que não é a maior só vale a saída dela se não for pequena: aliviar 1 pedido em cada 10 não muda o ensaio. */
+const WORTH_RELIEVING = 0.25
+
+/** A peça que tira este tipo de pedido de cima do banco, se a prancha tem uma pra pôr e ela ainda não está ajudando. */
+function remedyFor(kind: Load, node: PieceNode, design: Design, scope: Scope): Relief['remedy'] | undefined {
+  const free = (piece: PieceKind) => scope.has(piece) === 'here' && scope.room(piece)
+  if (kind === 'bot') return free('limiter') && !helped(design, node, 'limiter') ? 'limiter' : undefined
+  if (kind === 'repeat') return free('cache') && !helped(design, node, 'cache') ? 'cache' : undefined
+  // Leitura nova: nenhum cache tem a resposta. O que divide ela é uma réplica, ou mais uma.
+  if (kind === 'unique' && free('replica')) return helped(design, node, 'replica') ? 'another-replica' : 'replica'
+  // Gravação só o banco principal faz: nenhuma peça tira dele.
+  return undefined
+}
+
+/**
+ * O que alivia o banco `node`, escolhido pelo que mais chegou nele enquanto estava cheio
+ * (`load`, do maior pro menor): robô pede limitador, leitura repetida pede cache, leitura
+ * nova pede réplica. Se a saída da maior fatia não serve aqui, vale a da seguinte.
+ */
+export function reliefFor(load: NonNullable<Blame['load']>, node: PieceNode, design: Design, scope: Scope): Relief | undefined {
+  for (const [i, part] of load.parts.entries()) {
+    if (i > 0 && part.count < load.of * WORTH_RELIEVING) return undefined
+    const remedy = remedyFor(part.kind, node, design, scope)
+    if (remedy) return { ...part, of: load.of, remedy }
+  }
+  return undefined
+}
+
+/** De cada 10 pedidos, quantos são `count` em `of`. Nunca 0: se a fatia existe, é pelo menos 1. */
+export const inTen = (count: number, of: number): number => Math.min(10, Math.max(1, Math.round((10 * count) / of)))
 
 /** "1 pedido", "3 pedidos" */
 export function count(n: number, one: string, many: string): string {

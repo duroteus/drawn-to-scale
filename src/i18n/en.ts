@@ -5,7 +5,7 @@ import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { PROVIDER_NAME, aliasOf, masked, provider } from './provider.ts'
-import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
+import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, inTen, namer, pairKey, reliefFor, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -340,7 +340,11 @@ function cause(c: Cause, design: Design, words: Vocab): string {
     case 'no-db':
       return `${N} got ${requests} with no database to ask.`
     case 'overload':
-      if (node.kind === 'server') return `${N} refused ${requests}: slots busy and the waiting line full.`
+      if (node.kind === 'server') {
+        return c.behind === undefined
+          ? `${N} refused ${requests}: slots busy and the waiting line full.`
+          : `${N} refused ${requests}: its slots were held waiting for ${the(design.nodes[c.behind])}.`
+      }
       return `${N} refused ${count(c.count, 'operation', 'operations')}: more came in than it could answer.`
     case 'memory':
       return `${N} refused ${requests}: its memory was all taken.`
@@ -461,6 +465,17 @@ const awaitsCopy = (node: PieceNode) => node.kind === 'cache' && chosen(node, 'r
 const AWAITING = ' They were held in the cache, waiting for the new copy one of them went to fetch from the database.'
 
 function explain(c: Cause, design: Design, scope: Scope): string {
+  const base = explainPiece(c, design, scope)
+  if (c.behind === undefined) return base
+  // Filled up waiting for another part: the explanation says who was holding.
+  const other = design.nodes[c.behind]
+  const slot = `a slot on ${the(design.nodes[c.node])}`
+  if (other.kind === 'partner') return `${base} Meanwhile, ${the(other)} was slow, taking ${secs(RESILIENCE.stall)} to answer: each request that depends on it holds ${slot} all that time.`
+  return `${base} Meanwhile, ${the(other)} had every slot busy: each request holds ${slot} until ${the(other)} answers.`
+}
+
+/** What happened at the part of the cause, without looking at its neighbors. */
+function explainPiece(c: Cause, design: Design, scope: Scope): string {
   const node = design.nodes[c.node]
   switch (c.reason) {
     case 'no-entry':
@@ -625,6 +640,26 @@ function fewerReads(node: PieceNode, design: Design, scope: Scope): { ways: stri
   return { ways: useful.map(([, way]) => way), needs: useful.map(([kind]) => kind) }
 }
 
+/** The full database, and the way out picked by what reached it the most: the share, and the part that takes it away. */
+function relieveData(load: NonNullable<Cause['load']>, node: PieceNode, design: Design, scope: Scope): { fix: string; needs: Remedy[] } | null {
+  const pick = reliefFor(load, node, design, scope)
+  if (!pick) return null
+  const tenth = inTen(pick.count, pick.of)
+  const share = `Of what ${the(node)} received at that time, ${tenth === 10 ? 'nearly all requests' : `${tenth} in every 10 requests`}`
+  const bigger = !node.locked && scope.has('resize') === 'here' ? ` A bigger machine for ${the(node)} also gives it more slots.` : ''
+  const fresh = `${share} were new reads, which nobody had made before: a stored answer is no use for them.`
+  switch (pick.remedy) {
+    case 'limiter':
+      return { fix: `${share} came from a bot. To avoid it, a limiter cuts the excess requests from a single address before they reach the servers.`, needs: ['limiter'] }
+    case 'cache':
+      return { fix: `${share} were reads someone had already made before. To avoid it, a cache keeps the answer and serves those reads without reaching ${the(node)}.${bigger}`, needs: ['cache'] }
+    case 'replica':
+      return { fix: `${fresh} To avoid it, a replica shares the reads with the main database.${bigger}`, needs: ['replica'] }
+    case 'another-replica':
+      return { fix: `${fresh} To avoid it, one more replica takes part of the reads.${bigger}`, needs: ['replica'] }
+  }
+}
+
 function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNode, design: Design): string {
   const more = short ? " Even so, this part will need more cores: it couldn't keep up without the repeats either." : ''
   if (kind === 'again') return `To avoid it, the app has to retry less: click the users to choose what it does when it gets no answer.${more || ' More cores without that only serve more repeats.'}`
@@ -635,6 +670,9 @@ function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNod
 
 function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: string } {
   const node = design.nodes[c.node]
+  // Filled up waiting for another part: more slots here only lengthen the wait. The advice is the other
+  // part's, without repeating why: the cause line and the explanation already say who was holding.
+  if (c.behind !== undefined) return advise({ reason: 'overload', node: c.behind, count: c.count, job: false, ...(c.load ? { load: c.load } : {}) }, design, scope)
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = "It can't go to zero: a crash always takes whatever was inside the part."
   if (c.waste) return say(repeatLess(c.waste, node, design), c.waste.kind === 'same' ? ['cache'] : [])
@@ -667,6 +705,8 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
+        const relief = c.load && relieveData(c.load, node, design, scope)
+        if (relief) return say(relief.fix, relief.needs)
         const { ways, needs } = fewerReads(node, design, scope)
         return say(`To avoid it, take load off the database: ${format.list([`a bigger machine has more ${scope.machines ? 'cores' : 'slots'}`, ...ways])}.`, ['resize', ...needs])
       }

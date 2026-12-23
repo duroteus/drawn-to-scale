@@ -105,7 +105,9 @@ const WAYS: [says: RegExp, way: (d: Desk) => Build[]][] = [
 /** A peça em que o laudo diz que falta força. Quase sempre é a da causa. */
 export function weakPiece({ game, level }: Sheet, design: Design, cause: Cause): number {
   const { fix } = game.pt.advise(cause, design, game.scopeOf(level, design))
-  return SLOW_DB.test(fix) ? design.nodes.findIndex((n) => n.kind === 'db') : cause.node
+  if (SLOW_DB.test(fix)) return design.nodes.findIndex((n) => n.kind === 'db')
+  // Lotou esperando outra peça: o laudo aponta ela, e é nela que o conselho mexe.
+  return cause.behind ?? cause.node
 }
 
 /** Este programa entende o que o conselho manda fazer? */
@@ -117,7 +119,7 @@ export function adviceFor(sheet: Sheet, build: Build, cause: Cause): Build[][] {
   const design = sheet.toDesign(build)
   const { fix } = game.pt.advise(cause, design, game.scopeOf(level, design))
   return WAYS.filter(([says]) => says.test(fix))
-    .map(([, way]) => way({ sheet, build: sheet.group(build), accused: cause.node }))
+    .map(([, way]) => way({ sheet, build: sheet.group(build), accused: cause.behind ?? cause.node }))
     .filter((options) => options.length > 0)
 }
 

@@ -1,4 +1,5 @@
 import { balanceOf, chosen, insistsNow, specOf, workMs } from './pieces.ts'
+import { heldBy, loadOf } from './diagnose.ts'
 import { simulate } from './simulate.ts'
 import type { Cause, Check, CrashCase, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
 
@@ -191,23 +192,29 @@ function wasteAt(run: SimRun, design: Design, { packets }: Level, node: number):
  */
 function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cause[] {
   const map = new Map<string, Cause>()
-  const add = (cause: Cause) => {
+  // Os pedidos de cada causa: é olhando o que acontecia enquanto eles esperavam que se descobre quem segurou.
+  const members = new Map<Cause, ReqRec[]>()
+  const add = (cause: Cause, r: ReqRec) => {
     const key = `${cause.reason}:${cause.node}:${cause.job}`
     const known = map.get(key)
     if (known) known.count++
     else map.set(key, cause)
+    const of = known ?? cause
+    const list = members.get(of)
+    if (list) list.push(r)
+    else members.set(of, [r])
   }
   const limits = checks.flatMap(({ req, pass }) => (req.type === 'p95' && !pass ? [req] : []))
   const dated = checks.some(({ req, pass }) => req.type === 'fresh' && !pass)
   for (const r of run.reqs) {
     // Pedido de robô que deu erro não é perda: é o que se quer.
     if (r.bot) continue
-    if (!r.ok && r.reason) add({ reason: r.reason, node: r.at ?? r.where, count: 1, job: false })
-    else if (r.ok && r.jobFail) add({ reason: r.jobFail, node: r.jobAt ?? r.where, count: 1, job: true })
+    if (!r.ok && r.reason) add({ reason: r.reason, node: r.at ?? r.where, count: 1, job: false }, r)
+    else if (r.ok && r.jobFail) add({ reason: r.jobFail, node: r.jobAt ?? r.where, count: 1, job: true }, r)
     const req = limits.find((limit) => isLate(r, limit))
-    if (req) add({ reason: 'late', node: r.held, count: 1, job: false, req })
+    if (req) add({ reason: 'late', node: r.held, count: 1, job: false, req }, r)
     // A última peça em que o pedido chegou foi o cache que respondeu com a cópia vencida.
-    if (dated && r.ok && r.old) add({ reason: 'old', node: r.where, count: 1, job: false })
+    if (dated && r.ok && r.old) add({ reason: 'old', node: r.where, count: 1, job: false }, r)
   }
   const all = [...map.values()].sort((a, b) => b.count - a.count)
   for (const c of all) {
@@ -218,6 +225,24 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
       if (c.reason === 'no-answer') c.tries = insists ? level.retry.tries : 1
     }
     if (!CROWDED.includes(c.reason)) continue
+    const reqs = members.get(c) ?? []
+    const kind = design.nodes[c.node].kind
+    if (!level.packets && (kind === 'db' || kind === 'replica')) {
+      // O banco lotou: o que chegava nele nessa hora é o que diz qual saída serve.
+      const load = loadOf(run, c.node, reqs)
+      if (load) c.load = load
+    }
+    // Lotou esperando outra peça: quem precisa de alívio é ela. A não ser que o que ocupa a
+    // outra seja gravação: essa só o banco faz, nenhuma peça tira dele, e o que dá pra mudar
+    // continua sendo esta aqui.
+    const behind = heldBy(run, design, level, c.node, reqs)
+    // Quem segura pode ser o serviço de fora, que não é banco: aí não há o que medir.
+    const data = behind !== undefined && design.nodes[behind].kind !== 'partner'
+    const load = data ? loadOf(run, behind, reqs) : undefined
+    if (behind !== undefined && load?.parts[0].kind !== 'write') {
+      c.behind = behind
+      if (load) c.load = load
+    }
     const spare = spareBeside(run, design, level, c.node)
     if (spare !== undefined) c.spare = spare
     const waste = wasteAt(run, design, level, c.node)

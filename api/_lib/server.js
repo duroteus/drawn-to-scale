@@ -3144,6 +3144,122 @@ function restore(saved, level) {
 	}
 	return clean;
 }
+// src/engine/diagnose.ts
+/**
+* Em que fatia do tempo dos pedidos a peça chamada precisa ter estado cheia pra valer dizer
+* que era ela quem segurava. Medido nas pranchas: quando é o banco que segura, fica de 76%
+* pra cima; quando faltam servidores, de 45% pra baixo.
+*/
+var HELD = 2 / 3;
+/**
+* E em que fatia do intervalo todo, do primeiro destes pedidos ao último, ela precisa ter
+* estado cheia. Um banco que enche e esvazia segura por instantes: aí mais vagas na peça da
+* frente dão lugar pra esperar ele desocupar, e o conselho dela continua valendo. Só com o
+* banco cheio quase sem folga é que mais vagas na frente não adiantam. Medido nas pranchas:
+* de 97% pra cima quando só aliviar o banco resolve; de 83% pra baixo quando mais um
+* servidor também resolve.
+*/
+var STEADY = .9;
+/**
+* Em cada quadro, o serviço de fora `i` estava segurando? Lento, ou lento até há pouco: uma
+* chamada feita no fim da lentidão ainda prende a vaga de quem chamou pelo tempo que ela leva.
+*/
+function stalling(frames, i) {
+	const tail = Math.ceil(RESILIENCE.stall / frames.dt);
+	const held = new Uint8Array(frames.count);
+	let since = -1e400;
+	for (let f = 0; f < frames.count; f++) {
+		if (frames.up[f * frames.n + i] === 3) since = f;
+		if (f - since <= tail) held[f] = 1;
+	}
+	return (frame) => held[frame] === 1;
+}
+/**
+* A peça que segurava os pedidos de `node`, se havia uma, enquanto eles esperavam ou eram
+* recusados: um banco ou uma réplica que ele chama e que estava com todas as vagas ocupadas,
+* ou o serviço de fora que ele chama direto e que estava lento. O serviço de fora não tem
+* vagas: aceita tudo e demora, e é a demora que prende a vaga de quem chamou. Só o servidor
+* chama mais de um tipo de peça: nas outras, lotar é falta de força delas mesmas.
+*/
+function heldBy(run, design, level, node, reqs) {
+	if (level.packets || design.nodes[node].kind !== "server" || !reqs.length) return void 0;
+	const { frames } = run;
+	const called = design.wires.flatMap((w) => {
+		if (w.from !== design.nodes[node].id) return [];
+		const i = design.nodes.findIndex((n) => n.id === w.to);
+		const kind = design.nodes[i].kind;
+		if (kind === "partner") return [{
+			i,
+			holds: stalling(frames, i),
+			share: 0
+		}];
+		if (kind !== "db" && kind !== "replica") return [];
+		const { slots } = specOf(design.nodes[i], level.packets);
+		const full = (frame) => frames.up[frame * frames.n + i] !== 0 && frames.busy[frame * frames.n + i] >= slots;
+		return [{
+			i,
+			holds: full,
+			share: 0
+		}];
+	});
+	const span = (from, to) => [Math.max(0, Math.floor(from / frames.dt)), Math.min(frames.count - 1, Math.floor(to / frames.dt))];
+	const held = (piece, first, last) => {
+		let frames = 0;
+		for (let f = first; f <= last; f++) if (piece.holds(f)) frames++;
+		return frames / (last - first + 1);
+	};
+	for (const r of reqs) {
+		const [first, last] = span(r.t0, r.t1);
+		if (last < first) continue;
+		for (const piece of called) piece.share += held(piece, first, last);
+	}
+	const most = called.reduce((best, piece) => !best || piece.share > best.share ? piece : best, null);
+	if (!most || most.share < reqs.length * HELD) return void 0;
+	const [first, last] = span(Math.min(...reqs.map((r) => r.t0)), Math.max(...reqs.map((r) => r.t1)));
+	return held(most, first, last) >= STEADY ? most.i : void 0;
+}
+/**
+* O que chegou na peça `piece` enquanto ela segurava os pedidos `reqs`: do primeiro deles que
+* entrou ao último que saiu. Conta todo pedido do ensaio que foi até ela nesse intervalo, o
+* dos robôs também: é ele que ocupa as vagas, mesmo sem contar como perda.
+*
+* Leitura repetida é a que pede o que outra leitura já tinha pedido antes no ensaio: um cache
+* na frente teria a resposta guardada. Com o cache já ligado, quase nenhuma chega aqui, e a
+* medida mostra sozinha que o que sobrou é leitura nova.
+*/
+function loadOf(run, piece, reqs) {
+	if (!reqs.length) return void 0;
+	let from = 1e400;
+	let to = -1e400;
+	for (const r of reqs) {
+		from = Math.min(from, r.t0);
+		to = Math.max(to, r.t1 < 0 ? run.end : r.t1);
+	}
+	const seen = /* @__PURE__ */ new Set();
+	const counts = {
+		bot: 0,
+		repeat: 0,
+		unique: 0,
+		write: 0
+	};
+	let of = 0;
+	for (const r of run.reqs) {
+		const again = r.kind === "read" && seen.has(r.key);
+		if (r.kind === "read") seen.add(r.key);
+		if (r.where !== piece || r.t0 > to || r.t1 >= 0 && r.t1 < from) continue;
+		of++;
+		counts[r.bot ? "bot" : r.kind !== "read" ? "write" : again ? "repeat" : "unique"]++;
+	}
+	if (!of) return void 0;
+	const parts = Object.keys(counts).filter((kind) => counts[kind] > 0).map((kind) => ({
+		kind,
+		count: counts[kind]
+	}));
+	return {
+		of,
+		parts: parts.sort((a, b) => b.count - a.count)
+	};
+}
 // src/engine/rng.ts
 /** Gerador pseudoaleatório com semente: o mesmo ensaio dá sempre o mesmo resultado. */
 function mulberry32(seed) {
@@ -4665,11 +4781,16 @@ function wasteAt(run, design, { packets }, node) {
 */
 function causes(run, design, level, checks) {
 	const map = /* @__PURE__ */ new Map();
-	const add = (cause) => {
+	const members = /* @__PURE__ */ new Map();
+	const add = (cause, r) => {
 		const key = `${cause.reason}:${cause.node}:${cause.job}`;
 		const known = map.get(key);
 		if (known) known.count++;
 		else map.set(key, cause);
+		const of = known ?? cause;
+		const list = members.get(of);
+		if (list) list.push(r);
+		else members.set(of, [r]);
 	};
 	const limits = checks.flatMap(({ req, pass }) => req.type === "p95" && !pass ? [req] : []);
 	const dated = checks.some(({ req, pass }) => req.type === "fresh" && !pass);
@@ -4680,13 +4801,13 @@ function causes(run, design, level, checks) {
 			node: r.at ?? r.where,
 			count: 1,
 			job: false
-		});
+		}, r);
 		else if (r.ok && r.jobFail) add({
 			reason: r.jobFail,
 			node: r.jobAt ?? r.where,
 			count: 1,
 			job: true
-		});
+		}, r);
 		const req = limits.find((limit) => isLate(r, limit));
 		if (req) add({
 			reason: "late",
@@ -4694,13 +4815,13 @@ function causes(run, design, level, checks) {
 			count: 1,
 			job: false,
 			req
-		});
+		}, r);
 		if (dated && r.ok && r.old) add({
 			reason: "old",
 			node: r.where,
 			count: 1,
 			job: false
-		});
+		}, r);
 	}
 	const all = [...map.values()].sort((a, b) => b.count - a.count);
 	for (const c of all) {
@@ -4710,6 +4831,18 @@ function causes(run, design, level, checks) {
 			if (c.reason === "no-answer") c.tries = insists ? level.retry.tries : 1;
 		}
 		if (!CROWDED.includes(c.reason)) continue;
+		const reqs = members.get(c) ?? [];
+		const kind = design.nodes[c.node].kind;
+		if (!level.packets && (kind === "db" || kind === "replica")) {
+			const load = loadOf(run, c.node, reqs);
+			if (load) c.load = load;
+		}
+		const behind = heldBy(run, design, level, c.node, reqs);
+		const load = behind !== void 0 && design.nodes[behind].kind !== "partner" ? loadOf(run, behind, reqs) : void 0;
+		if (behind !== void 0 && load?.parts[0].kind !== "write") {
+			c.behind = behind;
+			if (load) c.load = load;
+		}
 		const spare = spareBeside(run, design, level, c.node);
 		if (spare !== void 0) c.spare = spare;
 		const waste = wasteAt(run, design, level, c.node);

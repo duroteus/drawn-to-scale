@@ -5,7 +5,7 @@ import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { aliasOf, masked, provider } from './provider.ts'
-import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, namer, pairKey, requirementValue, sharesReads, worth } from './shared.ts'
+import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, inTen, namer, pairKey, reliefFor, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -368,7 +368,11 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
     case 'no-db':
       return `${N} recebeu ${pedidos} sem ter banco pra consultar.`
     case 'overload':
-      if (node.kind === 'server') return `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.`
+      if (node.kind === 'server') {
+        return c.behind === undefined
+          ? `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.`
+          : `${N} recusou ${pedidos}: as vagas estavam presas esperando ${the(design.nodes[c.behind])}.`
+      }
       return `${N} recusou ${count(c.count, 'operação', 'operações')}: chegou mais do que dava pra responder.`
     case 'memory':
       return `${N} recusou ${pedidos}: a memória estava toda ocupada.`
@@ -496,6 +500,17 @@ const AWAITING = ' Estavam parados no cache, esperando a cópia nova que um dele
  * o texto muda com o desenho quando o desenho muda a explicação (tem réplica? tem worker?).
  */
 function explain(c: Cause, design: Design, scope: Scope): string {
+  const base = explainPiece(c, design, scope)
+  if (c.behind === undefined) return base
+  // Lotou esperando outra peça: a explicação conta quem segurava.
+  const other = design.nodes[c.behind]
+  const slot = `a vaga ${ofThe(design.nodes[c.node])}`
+  if (other.kind === 'partner') return `${base} Enquanto isso, ${the(other)} estava lento, levando ${secs(RESILIENCE.stall)} pra responder: cada pedido que depende dele segura ${slot} esse tempo todo.`
+  return `${base} Enquanto isso, ${the(other)} estava com todas as vagas ocupadas: cada pedido segura ${slot} até ${the(other)} responder.`
+}
+
+/** O que aconteceu na peça da causa, sem olhar pras vizinhas. */
+function explainPiece(c: Cause, design: Design, scope: Scope): string {
   const node = design.nodes[c.node]
   switch (c.reason) {
     case 'no-entry':
@@ -666,6 +681,30 @@ function fewerReads(node: PieceNode, design: Design, scope: Scope): { ways: stri
   return { ways: useful.map(([, way]) => way), needs: useful.map(([kind]) => kind) }
 }
 
+/**
+ * O banco cheio, e a saída escolhida pelo que mais chegava nele: diz a fatia e a peça que
+ * resolve ela. Sem saída que sirva na prancha, não diz nada, e fica o conselho geral.
+ */
+function relieveData(load: NonNullable<Cause['load']>, node: PieceNode, design: Design, scope: Scope): { fix: string; needs: Remedy[] } | null {
+  const pick = reliefFor(load, node, design, scope)
+  if (!pick) return null
+  const tenth = inTen(pick.count, pick.of)
+  const share = `Do que ${the(node)} recebeu nessa hora, ${tenth === 10 ? 'quase todos os pedidos' : `${tenth} de cada 10 pedidos`}`
+  // Máquina maior pra atender robô é desperdício: só entra quando o que enche é pedido de gente.
+  const bigger = !node.locked && scope.has('resize') === 'here' ? ` Uma máquina maior ${inThe(node)} também dá mais vagas.` : ''
+  const fresh = `${share} eram leituras novas, que ninguém tinha feito antes: resposta guardada não serve pra elas.`
+  switch (pick.remedy) {
+    case 'limiter':
+      return { fix: `${share} vinham de robô. Pra evitar, um limitador corta o excesso de pedidos de um mesmo endereço antes de chegarem nos servidores.`, needs: ['limiter'] }
+    case 'cache':
+      return { fix: `${share} eram leituras que alguém já tinha feito antes. Pra evitar, um cache guarda a resposta e entrega essas leituras sem chegar ${inThe(node)}.${bigger}`, needs: ['cache'] }
+    case 'replica':
+      return { fix: `${fresh} Pra evitar, uma réplica divide as leituras com o banco principal.${bigger}`, needs: ['replica'] }
+    case 'another-replica':
+      return { fix: `${fresh} Pra evitar, mais uma réplica recebe parte das leituras.${bigger}`, needs: ['replica'] }
+  }
+}
+
 /** Muito do que chega é repetição: mandar menos vem antes de comprar máquina pra atender tudo aquilo. */
 function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNode, design: Design): string {
   const more = short ? ' Mesmo assim esta peça vai precisar de mais núcleos: nem sem as repetições ela daria conta.' : ''
@@ -681,6 +720,9 @@ function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNod
  */
 function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: string } {
   const node = design.nodes[c.node]
+  // Lotou esperando outra peça: mais vagas nesta só aumentam a espera. O conselho é o da outra,
+  // sem repetir o porquê: a linha da causa e a explicação já dizem quem segurava.
+  if (c.behind !== undefined) return advise({ reason: 'overload', node: c.behind, count: c.count, job: false, ...(c.load ? { load: c.load } : {}) }, design, scope)
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = 'Não dá pra zerar: a queda sempre leva o que estava dentro da peça.'
   if (c.waste) return say(repeatLess(c.waste, node, design), c.waste.kind === 'same' ? ['cache'] : [])
@@ -716,6 +758,8 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         return say(fix, needs)
       }
       if (node.kind === 'db' || node.kind === 'replica') {
+        const relief = c.load && relieveData(c.load, node, design, scope)
+        if (relief) return say(relief.fix, relief.needs)
         const { ways, needs } = fewerReads(node, design, scope)
         return say(`Pra evitar, dá pra aliviar o banco: ${format.list([`uma máquina maior tem mais ${scope.machines ? 'núcleos' : 'vagas'}`, ...ways])}.`, ['resize', ...needs])
       }
