@@ -3,8 +3,8 @@ import { resolveWire } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import type { Design, Level, SimResult } from '../engine/types.ts'
 import { SHEETS, levelById } from './levels.ts'
-import { Draft, capstone, notifier, shortener, skeleton, solve, store, videoSite } from './solutions.ts'
-import type { CapstoneOptions, StoreOptions } from './solutions.ts'
+import { Draft, capstone, feed, notifier, shortener, skeleton, solve, store, videoSite } from './solutions.ts'
+import type { CapstoneOptions, FeedOptions, StoreOptions } from './solutions.ts'
 
 /**
  * Estes testes são a garantia de que o jogo é justo: toda prancha reprova como vem,
@@ -752,6 +752,161 @@ describe('entrevista: loja em promoção', () => {
 
   it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
     const steps = ['loja-1', 'loja-2', 'loja-3'].map((id) => solve(levelById(id)))
+    for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
+  })
+})
+
+describe('entrevista: feed de rede social', () => {
+  /** A fração das leituras que o cache respondeu sem ir ao banco. */
+  const hitRate = (res: SimResult, design: Design): number => {
+    const { hits, misses } = res.stats[design.nodes.findIndex((n) => n.kind === 'cache')]
+    return hits / (hits + misses)
+  }
+
+  /** Reprova na semente da prancha e em outras doze: não é questão de sorte. */
+  const neverPasses = (id: string, step: number, without: [string, FeedOptions][]) => {
+    const level = levelById(id)
+    for (const [what, o] of without) {
+      const draft = new Draft(level)
+      feed(draft, step, o)
+      expect(runTest(draft.design, level).verdict.passed, what).toBe(false)
+      for (let seed = 1; seed <= 12; seed++) expect(runTest(draft.design, { ...level, seed }).verdict.passed, `${what}, semente ${seed}`).toBe(false)
+    }
+  }
+
+  it('1: sem réplica o banco não dá conta das leituras, com ou sem um servidor a mais', () => {
+    expect(failed(attempt('feed-1', (d) => feed(d, 1, { replicas: 0 })).res)).toEqual(['success'])
+    neverPasses('feed-1', 1, [['sem réplica', { replicas: 0 }], ['sem réplica, com quatro servidores', { replicas: 0, servers: 4 }], ['com dois servidores', { servers: 2 }]])
+  })
+
+  it('1: o cache não entra no lugar da réplica: cada pessoa lê a própria linha do tempo, e ele quase não acerta', () => {
+    const { res, design } = attempt('feed-1', (d) => feed(d, 1, { replicas: 0, cache: true }))
+    expect(failed(res)).toEqual(['success'])
+    expect(hitRate(res, design)).toBeLessThan(0.15)
+    // Nem gastando no cache e em mais um servidor o que a réplica custaria.
+    expect(failed(attempt('feed-1', (d) => feed(d, 1, { replicas: 0, cache: true, servers: 4 })).res)).toEqual(['success'])
+  })
+
+  it('1: o orçamento deixa passar por um quarto servidor, mas o ouro é com três', () => {
+    const { res } = attempt('feed-1', (d) => feed(d, 1, { servers: 4 }))
+    expect(res.verdict.passed).toBe(true)
+    expect(failed(attempt('feed-1', (d) => feed(d, 1, { servers: 5 })).res)).toEqual(['budget'])
+  })
+
+  it('2: o desenho da etapa 1 não aguenta a postagem famosa', () => {
+    expect(failed(attempt('feed-2', (d) => feed(d, 1)).res)).toEqual(expect.arrayContaining(['success', 'p95']))
+  })
+
+  it('2: sem cache, sem fila, sem réplica, com um servidor a menos ou um worker só, reprova, e não é questão de sorte', () => {
+    neverPasses('feed-2', 2, [['sem cache', { cache: false }], ['sem fila', { queue: false }], ['sem réplica', { replicas: 0 }], ['quatro servidores', { servers: 4 }], ['um worker', { workers: 1 }]])
+    expect(failed(attempt('feed-2', (d) => feed(d, 2, { workers: 1 })).res)).toEqual(['jobs'])
+  })
+
+  it('2: agora o cache ajuda: a postagem famosa é a mesma pra todo mundo', () => {
+    const { res, design } = attempt('feed-2', (d) => feed(d, 2))
+    expect(hitRate(res, design)).toBeGreaterThan(0.2)
+  })
+
+  it('2: trocar o cache por uma segunda réplica, ou por mais um servidor, não cabe no orçamento', () => {
+    expect(failed(attempt('feed-2', (d) => feed(d, 2, { cache: false, replicas: 2 })).res)).toEqual(['budget'])
+    expect(failed(attempt('feed-2', (d) => feed(d, 2, { cache: false, servers: 6 })).res)).toContain('budget')
+  })
+
+  it('3: o desenho da etapa 2 reprova quando o banco cai: a réplica que assume lota, e a entrega para', () => {
+    const { res, design } = attempt('feed-3', (d) => feed(d, 2))
+    expect(failed(res)).toEqual(['success', 'success', 'jobs'])
+    expect(topCause(res, design)).toBe('overload@replica')
+  })
+
+  it('3: sem qualquer peça, ou sem o fio dos workers pras réplicas, reprova, e não é questão de sorte', () => {
+    neverPasses('feed-3', 3, [
+      ['sem cache', { cache: false }],
+      ['sem fila', { queue: false }],
+      ['uma réplica só', { replicas: 1 }],
+      ['cinco servidores', { servers: 5 }],
+      ['dois workers', { workers: 2 }],
+      ['workers sem fio pras réplicas', { backup: false }],
+    ])
+  })
+
+  it('3: sem a segunda réplica, a que assume o lugar do banco fica sozinha com as leituras', () => {
+    const { res, design } = attempt('feed-3', (d) => feed(d, 3, { replicas: 1 }))
+    expect(failed(res)).toContain('success')
+    expect(topCause(res, design)).toBe('overload@replica')
+  })
+
+  it('3: cada worker precisa do fio pra réplica, e o laudo aponta o worker antes de tudo', () => {
+    for (let n = 1; n <= 3; n++) {
+      const { res, design } = attempt('feed-3', (d) => {
+        feed(d, 3)
+        d.unwire(`worker-${n}`, 'replica-1').unwire(`worker-${n}`, 'replica-2')
+      })
+      expect(failed(res), `worker ${n}`).toEqual(['jobs'])
+      const [first] = res.verdict.causes
+      expect([first.reason, first.job, design.nodes[first.node].id], `worker ${n}`).toEqual(['db-down', true, `worker-${n}`])
+    }
+  })
+
+  it('3: quem assume é a primeira réplica que o banco copia: ligado só na outra, o worker não grava', () => {
+    for (let n = 1; n <= 3; n++) {
+      const { res } = attempt('feed-3', (d) => {
+        feed(d, 3)
+        d.unwire(`worker-${n}`, 'replica-1')
+      })
+      expect(failed(res), `worker ${n}`).toEqual(['jobs'])
+    }
+    // O fio pra segunda réplica não faz falta: ela só divide as leituras.
+    const { res } = attempt('feed-3', (d) => {
+      feed(d, 3)
+      for (let n = 1; n <= 3; n++) d.unwire(`worker-${n}`, 'replica-2')
+    })
+    expect(res.verdict.passed).toBe(true)
+  })
+
+  it('3: todo servidor precisa da segunda réplica: sem ela, as leituras dele pesam na que assumiu', () => {
+    for (let n = 1; n <= 6; n++) {
+      const { res } = attempt('feed-3', (d) => {
+        feed(d, 3)
+        d.unwire(`server-${n}`, 'replica-2')
+      })
+      expect(failed(res), `servidor ${n}`).toEqual(['success'])
+    }
+  })
+
+  it('2 e 3: um servidor fora da fila não poupa um worker: a entrega que ele mesmo faz demora a responder', () => {
+    for (const [id, step, servers] of [['feed-2', 2, 5], ['feed-3', 3, 6]] as const) {
+      for (let n = 1; n <= servers; n++) {
+        const { res } = attempt(id, (d) => {
+          feed(d, step, { workers: step - 1 })
+          d.unwire(`server-${n}`, 'queue-1')
+        })
+        expect(failed(res), `${id}, servidor ${n}`).toContain('p95')
+      }
+    }
+  })
+
+  it('2 e 3: com a fila a entrega responde rápido: a referência fica longe do limite em qualquer semente', () => {
+    for (const id of ['feed-2', 'feed-3']) {
+      const level = levelById(id)
+      const design = solve(level)
+      for (let seed = 1; seed <= 12; seed++) {
+        const time = runTest(design, { ...level, seed }).verdict.checks.find((c) => c.req.type === 'p95')!
+        expect(time.value, `${id}, semente ${seed}`).toBeLessThan(3300)
+      }
+    }
+  })
+
+  it('da etapa 2 pra 3 entram três peças, e os workers passam a conhecer as réplicas', () => {
+    const [before, after] = ['feed-2', 'feed-3'].map((id) => solve(levelById(id)))
+    expect(after.nodes.length - before.nodes.length).toBe(3)
+    const count = (d: Design, kind: string) => d.nodes.filter((n) => n.kind === kind).length
+    expect(['server', 'replica', 'worker'].map((kind) => count(after, kind) - count(before, kind))).toEqual([1, 1, 1])
+    const backups = (d: Design) => d.wires.filter((w) => w.from.startsWith('worker-') && w.to.startsWith('replica-')).length
+    expect([backups(before), backups(after)]).toEqual([0, 6])
+  })
+
+  it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
+    const steps = ['feed-1', 'feed-2', 'feed-3'].map((id) => solve(levelById(id)))
     for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
   })
 })

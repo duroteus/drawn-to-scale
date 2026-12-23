@@ -228,6 +228,12 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
   // Reprovou porque nem toda gravação tinha caminho até o serviço de fora: o servidor sem o fio
   // é a causa que explica, mesmo tendo levado menos pedidos que as outras.
   if (checks.some((c) => !c.pass && c.req.type === 'partner')) lost.sort((a, b) => Number(b.reason === 'no-partner') - Number(a.reason === 'no-partner'))
+  // Só as tarefas reprovaram: o que aconteceu com elas vem antes do que se perdeu de pedido, que
+  // coube. E, entre elas, primeiro o worker que ficou sem ter onde gravar: ele segura as tarefas
+  // e atrasa a fila toda, então é ele que explica as que ficaram paradas.
+  const failed = (type: Requirement['type']) => checks.some((c) => !c.pass && c.req.type === type)
+  const rank = (c: Cause) => (!c.job ? 2 : c.reason === 'db-down' || c.reason === 'worker-no-db' ? 0 : 1)
+  if (failed('jobs') && !failed('success')) lost.sort((a, b) => rank(a) - rank(b))
   // Só o tempo reprovou: a demora vem na frente, e a perda, que coube, depois. Se a perda também
   // reprova, ela continua na frente, e a demora ganha uma linha logo em seguida: costuma ser a
   // mesma peça que não dá conta.

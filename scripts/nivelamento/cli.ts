@@ -23,7 +23,7 @@ const HELP = `Mede o nivelamento das pranchas do Drawn to Scale. Não muda nenhu
   ensaiar <prancha> "<montagem>"
                               roda uma montagem e mostra o que o jogador veria no fim do ensaio
 
-<pranchas>: um ou mais nomes, uma trilha (projeto, encurtador, notificacoes, video, loja, avancado), "todas"
+<pranchas>: um ou mais nomes, uma trilha (projeto, encurtador, notificacoes, video, loja, feed, avancado), "todas"
 ou "mudaram", que é o que vale quando não se diz nada.
 
 <montagem>: peças com o tamanho de cada uma, como "lb server(M+P) cache db(G)". No modo avançado, a

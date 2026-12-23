@@ -29,18 +29,17 @@ export function parseEstimate(raw: string, locale: Locale): number {
 }
 
 /**
- * Onde uma peça guarda dados, pelo desenho: `primary` se ela está ligada num banco principal,
- * `heir` se está ligada numa réplica que copia de um banco (a que assume quando ele cai).
- * A explicação de "ficou sem banco" muda conforme isso.
+ * O que `node` conhece dos bancos: se está ligado no principal (`primary`), em alguma réplica
+ * (`copy`) e na réplica que assume o lugar do principal quando ele cai (`heir`). Quem assume é
+ * a primeira réplica que o banco copia (`standby`), como no motor: com duas réplicas, estar
+ * ligado só na outra serve pra ler, mas não pra gravar depois da queda.
  */
-export function dataOf(design: Design, node: PieceNode): { primary: boolean; heir: boolean } {
+export function dataOf(design: Design, node: PieceNode): { primary: boolean; copy: boolean; heir: boolean; standby: PieceNode | undefined } {
   const kindOf = (id: string) => design.nodes.find((n) => n.id === id)?.kind
   const outs = design.wires.filter((w) => w.from === node.id).map((w) => w.to)
-  const copies = (id: string) => design.wires.some((w) => w.to === id && kindOf(w.from) === 'db')
-  return {
-    primary: outs.some((id) => kindOf(id) === 'db'),
-    heir: outs.some((id) => kindOf(id) === 'replica' && copies(id)),
-  }
+  const copy = design.wires.find((w) => kindOf(w.from) === 'db' && kindOf(w.to) === 'replica')
+  const standby = copy && design.nodes.find((n) => n.id === copy.to)
+  return { primary: outs.some((id) => kindOf(id) === 'db'), copy: outs.some((id) => kindOf(id) === 'replica'), heir: !!standby && outs.includes(standby.id), standby }
 }
 
 /**

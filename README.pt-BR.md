@@ -6,7 +6,7 @@
 
 Um jogo de projeto de sistemas. Cada fase (uma _prancha_) traz um pedido do cliente, um conjunto de peças e um ensaio de carga. Você monta a arquitetura, roda o ensaio e acompanha os pedidos pelo desenho.
 
-[11 pranchas do projeto](#as-pranchas) · [4 entrevistas](#entrevistas) · [7 desafios avançados](#modo-avançado)
+[11 pranchas do projeto](#as-pranchas) · [5 entrevistas](#entrevistas) · [7 desafios avançados](#modo-avançado)
 
 ![Na prancha Saiu no jornal, o único servidor lotou e começou a recusar pedidos](docs/ensaio.jpg)
 
@@ -68,7 +68,7 @@ O custo mensal pra P, M e G é de R$ 100 / 220 / 500 por servidor, R$ 200 / 440 
 
 ## Entrevistas
 
-Cada uma das quatro entrevistas começa liberada no índice de pranchas. Você desenha a solução com as peças e o orçamento disponíveis. A aprovação abre a próxima etapa do caso com o mesmo desenho e um novo problema. Cada pedido no ensaio representa 50 pedidos reais (`INTERVIEW_SCALE`).
+Cada uma das cinco entrevistas começa liberada no índice de pranchas. Você desenha a solução com as peças e o orçamento disponíveis. A aprovação abre a próxima etapa do caso com o mesmo desenho e um novo problema. Cada pedido no ensaio representa 50 pedidos reais (`INTERVIEW_SCALE`).
 
 Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime o tráfego e o armazenamento com os dados do enunciado. **Como faço essa conta?** mostra o caminho. Preencha uma ou mais respostas e escolha **Conferir**. Vale de metade até o dobro da referência. Abra a correção pra ver a conta completa ou use **Rever as contas** pra voltar depois.
 
@@ -80,6 +80,7 @@ Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime
 | Notificações | O básico (trabalho lento vai pra fila) · A campanha (a fila absorve o pico) · Um worker caiu (a tarefa volta pra fila) |
 | Upload de vídeo | O básico (CDN pra assistir, fila pra enviar) · Um vídeo viralizou (CDN e cache) · Um servidor caiu (folga pra perder um) |
 | Loja em promoção | O básico (três pedidos, três caminhos) · A promoção (cache pro que se repete, fila pro que demora) · Tudo junto (réplica, limitador e disjuntor: a última etapa pede os doze tipos de peça) |
+| Feed de rede social | O básico (leitura que não se repete: réplica, e não cache) · Alguém famoso posta (fila pras entregas, cache pra postagem que todo mundo abre) · O banco cai no meio da entrega (segunda réplica, e os workers ligados nela) |
 
 ## Modo avançado
 

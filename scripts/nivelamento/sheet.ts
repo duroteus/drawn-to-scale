@@ -419,5 +419,7 @@ export function wireAll(nodes: PieceNode[]): Wire[] {
   link(of('db'), of('replica'))
   link(of('queue'), of('worker'))
   link(of('worker'), of('db'))
+  // Ligado também nas réplicas, o worker continua gravando quando uma delas assume o lugar do banco.
+  link(of('worker'), of('replica'))
   return wires
 }

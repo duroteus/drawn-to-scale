@@ -96,7 +96,9 @@ export const CAN_CALL: Record<PieceKind, PieceKind[]> = {
   db: ['replica'],
   replica: [],
   queue: ['worker'],
-  worker: ['db'],
+  // O worker grava no banco. Ligado também na réplica, continua gravando nela quando ela
+  // assume o lugar do principal: sem esse fio, a queda do banco para as tarefas de vez.
+  worker: ['db', 'replica'],
   limiter: ['lb', 'server'],
   breaker: ['partner'],
   partner: [],

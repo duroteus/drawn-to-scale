@@ -180,7 +180,6 @@ export const whyNot: Record<string, string> = {
   [pairKey('cache', 'replica')]: CACHE_ALONE,
   [pairKey('db', 'db')]: "Two primary databases don't share data. To have a copy, use a replica.",
   [pairKey('db', 'queue')]: 'The queue hands tasks to the workers. The worker is the one that writes to the database.',
-  [pairKey('replica', 'worker')]: 'The worker needs to write, and the replica only accepts reads. Connect the worker to the primary database.',
   [pairKey('replica', 'replica')]: 'A replica copies from the primary database, not from another replica.',
   [pairKey('client', 'breaker')]: 'The breaker does not serve users. It sits between the server and the outside service.',
   [pairKey('client', 'partner')]: 'Users do not talk to the partner. The server is the one that calls it.',
@@ -358,7 +357,7 @@ function cause(c: Cause, design: Design, words: Vocab): string {
     case 'down':
       return `${requests} ${one ? 'was' : 'were'} sent to ${the(node)} after it went down.`
     case 'db-down':
-      return `${N} had no database for ${requests}: the one it was connected to went down.`
+      return `${N} had no database for ${c.job ? invoices : requests}: the one it was connected to went down.`
     case 'lb-empty':
       return `${N} got ${requests} with no server to pass ${one ? 'it' : 'them'} on to.`
     case 'lb-no-healthy':
@@ -491,15 +490,24 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'down':
       return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs(TIMING.detect)} to notice: until then, they keep sending requests to it.`
     case 'db-down': {
-      if (node.kind === 'worker') {
-        return `The worker only finishes a task when it saves the result to the database. With the database down, it tries ${TIMING.attempts} times and gives up.`
-      }
       const data = dataOf(design, node)
+      // There is a replica to take over from the database, but this part isn't connected to it.
+      const stranger = data.standby && !data.heir ? data.standby : null
+      if (node.kind === 'worker') {
+        if (!data.primary && data.copy) {
+          return `The worker only finishes a task when it saves the result to the database, and ${the(node)} is connected to the replica alone. The replica only accepts writes after it takes over as the main database.`
+        }
+        const tries = `The worker only finishes a task when it saves the result to the database. With the database down, it tries ${TIMING.attempts} times and gives up.`
+        return stranger ? `${tries} ${The(stranger)} takes over as the main database, but ${the(node)} isn't connected to it.` : tries
+      }
       if (!data.primary) {
         return `Writes only go in through the main database, and ${the(node)} is connected to the replica alone. The replica answers reads, but it doesn't accept writes.`
       }
       if (data.heir) {
         return `Once ${the(node)} notices the database is down, reads go to the replica. Writes only come back when the replica takes over as the main database, ${secs(TIMING.failover)} after the crash. In that gap, every write comes back with an error.`
+      }
+      if (stranger) {
+        return `When the database goes down, ${the(stranger)} takes over as the main one, and ${the(node)} isn't connected to it: it has nowhere to write.`
       }
       return `Once ${the(node)} notices the database is down, it has no other one to use: it answers with an error right away, until the database comes back.`
     }
@@ -612,6 +620,8 @@ function fewerReads(node: PieceNode, design: Design, scope: Scope): { ways: stri
     ['replica', 'a replica shares the reads with the main database'],
   ]
   const useful = ways.filter(([kind]) => worth(kind, node, design, scope))
+  // A replica already shares the reads, and the sheet has another one to place: one more shares again.
+  if (helped(design, node, 'replica') && scope.room('replica')) useful.push(['replica', 'one more replica takes part of the reads'])
   return { ways: useful.map(([, way]) => way), needs: useful.map(([kind]) => kind) }
 }
 
@@ -709,14 +719,24 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       }
       return say(`${unavoidable} What shrinks the loss is another part of the same kind sharing the work with it.`)
     case 'db-down': {
-      if (node.kind === 'worker') {
-        return say('The worker only talks to the main database, so there is no detour: tasks are saved again only when the database comes back.')
-      }
       const data = dataOf(design, node)
+      const stranger = data.standby && !data.heir ? data.standby : null
+      if (node.kind === 'worker') {
+        if (!data.primary && data.copy) return say(`To avoid it, connect ${the(node)} to the main database too: that is where the worker writes while it is up.`, ['db'])
+        if (data.heir) return say("It can't go to zero with these parts: the switch takes that long. Connected to the replica, the worker writes again as soon as it takes over.")
+        if (stranger) {
+          return say(`To avoid it, connect ${the(node)} to ${the(stranger)} too: when the main database goes down, the replica takes over, and the worker starts writing to it.`)
+        }
+        return say(
+          `To avoid it, the database needs something to take over: a replica connected to it (to copy the data) and to ${the(node)} (so it has somewhere to write after the crash).`,
+          ['replica'],
+        )
+      }
       if (!data.primary) return say(`To avoid it, connect ${the(node)} to the main database too: writes go in through it.`, ['db'])
       if (data.heir) {
         return say("It can't go to zero with these parts: the switch takes that long. The replica connected to the database and to the server is what keeps the loss this small.")
       }
+      if (stranger) return say(`To avoid it, connect ${the(node)} to ${the(stranger)} too: it is the one that takes over as the main database when it goes down.`)
       return say(
         `To avoid it, the database needs something to take over: a replica connected to it (to copy the data) and to ${the(node)} (so it has somewhere to turn). The replica answers reads and, ${secs(TIMING.failover)} after the crash, takes the writes too.`,
         ['replica'],
@@ -1203,6 +1223,63 @@ const levels: Record<LevelId, LevelText> = {
       body: 'A big system is not one idea: it is a stack of answers, each for one problem. The CDN and the cache keep what repeats. The replica shares the reads. The queue absorbs the burst. The limiter refuses whoever abuses. The breaker keeps slowness outside from becoming yours. Take any one away and the others do not cover the gap. In an interview, this is the close: say what each part of the design is for and what would happen without it.',
     },
   },
+  'feed-1': {
+    title: 'The basics',
+    ask: 'Design the feed of a social network.',
+    story: [
+      'The question: design the feed of a social network. Each person opens their own timeline, with the posts of the people they follow, and now and then posts something.',
+      "There are about 35 million reads a day. And each person's timeline is different from everyone else's: almost no request repeats.",
+    ],
+    scenario: `Traffic climbs to 400 reads and 100 posts per second. In the test, each request stands for ${INTERVIEW_SCALE} real ones: 400 reads become ${400 / INTERVIEW_SCALE}.`,
+    phases: ['Quiet time', 'Rush hour'],
+    hints: [
+      'Nearly everything here is a read, and one server cannot keep up. Start with the usual: a Load Balancer and four servers, all connected to the database.',
+      'With four servers, the database is the one refusing: every read ends up there. The Cache does not fix it, because it only keeps what repeats, and here each person reads a different timeline.',
+      'What splits reads that do not repeat is the Replica, a copy of the database. Connect the database to it, and each server to both. With it, three servers are enough: the fourth can go.',
+    ],
+    lesson: {
+      title: 'Reads that do not repeat',
+      body: 'On a social network nearly every request is a read, and each person reads their own timeline. The cache only helps when many people ask for the same thing: here it almost never hits. What works is having more than one database answering: the replica is a copy that shares the reads with the primary, and posts still go in through the primary only. In an interview, it is worth asking early whether what people read is the same for everyone or belongs to each person. The answer decides between cache and replica.',
+    },
+  },
+  'feed-2': {
+    title: 'Someone famous posts',
+    ask: 'What if someone famous posts?',
+    story: [
+      'Follow-up question: every post has to be delivered, that is, copied into the timeline of everyone who follows the author. It is slow work, and nobody waits for it. On a normal day there are few deliveries.',
+      'Then an account with 800 thousand followers posts. Its delivery comes all at once, and within seconds everyone is opening the same post. The design is the one from the previous stage. Does it hold?',
+    ],
+    scenario: `The traffic from before goes on (400 reads and 100 posts per second), plus 25 deliveries per second. At 8 s the famous post goes out, and its reads climb to 250 per second (${250 / INTERVIEW_SCALE} in the test). At 10 s its delivery arrives: 200 per second for 4 seconds (${200 / INTERVIEW_SCALE} in the test).`,
+    phases: ['Filling up', 'Famous post', 'After the delivery'],
+    hints: [
+      'There are two new problems. Delivery is slow work that arrives all at once. And the famous post is a single read, asked for by many people.',
+      'Delivery is work for a Queue and Workers: the server writes the delivery down and answers right away, and the workers do it at their own pace. Connect every server to the queue, the queue to two workers, and each worker to the database.',
+      'The famous post repeats, and now the Cache helps: connect every server to it. And, with more people reading, the servers go from three to five.',
+    ],
+    lesson: {
+      title: 'Write once, deliver to many',
+      body: 'On a social network, posting is not a single write: the post has to show up in the timeline of every follower. For someone with a hundred followers, that is little. For someone with a million, it is an avalanche. That is why delivery leaves the path of the request: the server saves the post, puts the delivery on the queue and answers. And the post everyone opens is a case for the cache: one answer, the same for many people. In an interview, this is the question that tells who knows the problem: what happens when the most followed account posts?',
+    },
+  },
+  'feed-3': {
+    title: 'The database goes down mid-delivery',
+    ask: 'What if the database goes down mid-delivery?',
+    story: [
+      'Last question: the network has grown, and the famous account posts again. In the middle of the delivery, the primary database goes down and does not come back.',
+      'A replica takes its place within seconds. In that gap some posts are lost, and nothing can be done about that. What cannot happen is the network no longer showing timelines, or the delivery being left half done.',
+    ],
+    scenario: 'Traffic climbs to 550 reads, 100 posts and 50 deliveries per second. The famous post goes out at 8 s and its delivery arrives at 10 s, as before. At 12 s, the primary database goes down and does not come back.',
+    phases: ['Filling up', 'Famous post', 'Without the primary'],
+    hints: [
+      'Run the design from the previous stage and read the report. When the database goes down, the replica takes over the writes, but is left alone with every read. A second Replica shares that load: connect the database to it, and each server to it as well.',
+      'Whoever writes needs to know where to go when the primary goes down. The servers already know the replicas. The workers write too: connect each worker to both replicas, or the delivery stops halfway.',
+      'The network has grown: the traffic now asks for six servers, and the deliveries for three workers.',
+    ],
+    lesson: {
+      title: 'Whoever writes must know the stand-in',
+      body: 'The replica is not only there to share reads: it is what takes over when the primary goes down. But the switch only works for those who know the replica. A server connected to both databases keeps writing. A worker that only knows the primary has nowhere to write, and the delivery stops halfway. And after the switch there is one database fewer: if the numbers were already tight, the reads no longer fit. In an interview, this is the closing: for each part that can go down, say who takes over, who needs to know about it and how much slack is left afterwards.',
+    },
+  },
 
   // ───────────── advanced mode ─────────────
 
@@ -1528,6 +1605,43 @@ const cases: Record<CaseId, CaseText> = {
         unit: 'TB',
         how: 'Products × photos per product × MB per photo. At the end, convert MB to TB.',
         explain: '2 million × 5 × 0.4 MB comes to 4 million MB: about 4 TB. Files like these do not live in the database or go through a server on every visit: the CDN delivers them.',
+      },
+    },
+  },
+  feed: {
+    title: 'Social feed',
+    about: 'The timeline of a social network. Each person reads their own, and a post by someone famous turns into an avalanche of deliveries.',
+    requests: {
+      read: { one: 'read', many: 'reads' },
+      write: { one: 'post', many: 'posts' },
+      job: { one: 'delivery', many: 'deliveries' },
+    },
+    given: [
+      ['35 million', 'reads a day'],
+      ['100', 'posts per second'],
+      ['250', 'followers per person, on average'],
+      ['800,000', 'followers on the famous account'],
+      ['1,000', 'followers per delivery'],
+      ['86,400', 'seconds in a day'],
+    ],
+    estimates: {
+      reads: {
+        question: 'How many timeline reads per second, on average?',
+        unit: 'per second',
+        how: 'Reads per day ÷ seconds in a day.',
+        explain: "35 million a day ÷ 86,400 seconds comes to roughly 400 per second. And each one is different from the others: it is one person's timeline.",
+      },
+      fanout: {
+        question: 'Each post shows up in the timeline of every follower of its author. How many timelines get a new post per second?',
+        unit: 'per second',
+        how: 'Posts per second × followers per person.',
+        explain: '100 posts × 250 followers comes to 25 thousand timelines per second. Saving the post is one thing, but delivering it is 250 times more work. That is why delivery cannot sit in the path of the request.',
+      },
+      famous: {
+        question: 'The famous account posts. How many deliveries does that create?',
+        unit: 'deliveries',
+        how: 'Followers of the account ÷ followers per delivery.',
+        explain: '800 thousand ÷ 1,000 comes to 800 deliveries, all at once. On a normal day there are 25 per second: a single post is worth more than half a minute of normal traffic.',
       },
     },
   },

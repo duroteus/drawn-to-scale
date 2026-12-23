@@ -88,6 +88,7 @@ const WAYS: [says: RegExp, way: (d: Desk) => Build[]][] = [
   [/até (?:um|cada) servidor|a peça que vai receber/, once('server')],
   [/um cache/, once('cache')],
   [/uma réplica/, once('replica')],
+  [/mais uma réplica/, (d) => add(d, 'replica')],
   [/uma CDN/, once('cdn')],
   [/uma fila com workers/, (d) => (has(d.build, 'queue') ? [] : add(d, 'queue', 'worker'))],
   [/mais workers|um worker na fila/, (d) => add(d, 'worker')],

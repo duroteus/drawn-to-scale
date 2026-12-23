@@ -57,7 +57,7 @@ function wire(nodes: PieceNode[]): Design {
   for (const s of servers) for (const k of ['cache', 'db', 'replica', 'queue'] as PieceKind[]) for (const y of of(k)) add(s, y)
   for (const d of of('db')) for (const r of of('replica')) add(d, r)
   for (const q of of('queue')) for (const w of of('worker')) add(q, w)
-  for (const w of of('worker')) for (const d of of('db')) add(w, d)
+  for (const w of of('worker')) for (const d of [...of('db'), ...of('replica')]) add(w, d)
   return { nodes, wires }
 }
 

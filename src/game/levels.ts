@@ -28,7 +28,7 @@ export const PROJECT_IDS = [
 ] as const
 
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
-export const CASE_IDS = ['encurtador', 'notificacoes', 'video', 'loja'] as const
+export const CASE_IDS = ['encurtador', 'notificacoes', 'video', 'loja', 'feed'] as const
 
 export type CaseId = (typeof CASE_IDS)[number]
 
@@ -46,6 +46,9 @@ export const STAGE_IDS = [
   'loja-1',
   'loja-2',
   'loja-3',
+  'feed-1',
+  'feed-2',
+  'feed-3',
 ] as const
 
 /**
@@ -517,6 +520,27 @@ const sale = (before: number, during: number): [number, number][] => [[0, before
 /** As notas fiscais de todas as vendas (as do site e as das lojas), e aos 11 s o lote que estava parado, durante 4 segundos. */
 const invoices = (steady: number, batch: number): [number, number][] => [[0, steady], [11, steady], [11, batch], [15, batch], [15, steady], [28, steady]]
 
+/**
+ * O feed de uma rede social. Cada pessoa lê a própria linha do tempo, então quase nenhuma
+ * leitura se repete: quem divide esse peso é a réplica, e não o cache. As máquinas não mudam
+ * de tamanho, pelo mesmo motivo da loja: o que se treina é o papel de cada peça.
+ */
+const FEED = {
+  preset: design([p('client', 1, 40, 300)], []),
+  // Uma réplica e um worker a mais do que as duas primeiras etapas usam: a última usa as duas
+  // réplicas, e o quarto worker é o que o orçamento dela deixa de fora.
+  inventory: { lb: 1, server: 6, cache: 1, db: 1, replica: 2, queue: 1, worker: 4 },
+  resize: false,
+} satisfies Pick<Level, 'preset' | 'inventory' | 'resize'>
+/** A linha do tempo de cada pessoa: cada uma é diferente da outra. O cache não ajuda. */
+const TIMELINES = { count: 400, skew: 0 }
+/** A rede enche dos 4 aos 8 s e fica cheia até o fim. */
+const crowd = (before: number, during: number): [number, number][] => [[0, before], [4, before], [8, during], [26, during]]
+/** A postagem famosa sai aos 8 s, e em 3 segundos todo mundo está abrindo a mesma. */
+const FAMOUS: [number, number][] = [[0, 0], [8, 0], [11, 5], [26, 5]]
+/** As entregas de sempre, e aos 10 s as da postagem famosa: 4 por segundo durante 4 segundos. */
+const deliveries = (steady: number): [number, number][] => [[0, steady], [10, steady], [10, 4], [14, 4], [14, steady], [26, steady]]
+
 export const CASES: Record<CaseId, CaseStage[]> = {
   encurtador: [
     {
@@ -898,6 +922,109 @@ export const CASES: Record<CaseId, CaseStage[]> = {
       ],
     },
   ],
+  feed: [
+    {
+      // O básico: muita leitura, e cada pessoa lê a sua linha do tempo. O cache não acerta
+      // quase nada: quem divide as leituras com o banco é a réplica.
+      ...FEED,
+      kind: 'case',
+      case: 'feed',
+      id: 'feed-1',
+      number: 1,
+      seed: 307,
+      duration: 26,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: crowd(4, 8), keys: TIMELINES },
+          { kind: 'write', rate: crowd(1, 2) },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 4, tone: 'calm' },
+        { from: 4, to: 26, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        // O ouro custa R$ 700. A folga é de propósito: com três servidores o laudo ainda culpa os
+        // servidores, e é com o quarto na folha que o banco aparece lotado e a réplica entra.
+        // Depois dela, o quarto servidor sobra.
+        { type: 'budget', max: 800 },
+      ],
+    },
+    {
+      // Alguém famoso posta. A postagem dele vira uma rajada de entregas (fila e workers), e
+      // todo mundo abre a mesma postagem: essa leitura se repete, e agora o cache ajuda.
+      ...FEED,
+      kind: 'case',
+      case: 'feed',
+      id: 'feed-2',
+      number: 2,
+      seed: 307,
+      duration: 26,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: crowd(4, 8), keys: TIMELINES },
+          { kind: 'write', rate: crowd(1, 2) },
+          { kind: 'read', rate: FAMOUS, keys: VIRAL },
+          { kind: 'job', rate: deliveries(0.5) },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 8, tone: 'calm' },
+        { from: 8, to: 14, tone: 'chaos' },
+        { from: 14, to: 26, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        { type: 'jobs', min: 0.95 },
+        // Com a fila, o servidor anota a entrega e responde. Entregando ele mesmo, quem pediu
+        // espera a entrega ficar pronta: um servidor fora da fila não poupa um worker.
+        { type: 'p95', max: 4000, kinds: ['job'] },
+        { type: 'budget', max: 1150 },
+      ],
+    },
+    {
+      // O banco cai no meio da entrega. A réplica assume, e aí sobra um banco a menos pras
+      // leituras (segunda réplica). E quem grava precisa conhecer a réplica: os servidores e
+      // também os workers, senão a entrega para no meio. A rede cresceu: mais um servidor e
+      // mais um worker.
+      ...FEED,
+      kind: 'case',
+      case: 'feed',
+      id: 'feed-3',
+      number: 3,
+      seed: 307,
+      duration: 26,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: crowd(5, 11), keys: TIMELINES },
+          { kind: 'write', rate: crowd(1, 2) },
+          { kind: 'read', rate: FAMOUS, keys: VIRAL },
+          { kind: 'job', rate: deliveries(1) },
+        ],
+      },
+      // A folha começa em branco, então quem cai é "o banco principal", seja qual for o desenho.
+      events: [{ at: 12, type: 'crash', target: { kind: 'db', pick: 'first' } }],
+      phases: [
+        { from: 0, to: 8, tone: 'calm' },
+        { from: 8, to: 12, tone: 'peak' },
+        { from: 12, to: 26, tone: 'chaos' },
+      ],
+      requirements: [
+        // Na queda se perde o que estava no banco, e as postagens falham até a réplica assumir.
+        { type: 'success', min: 0.95, kinds: ['read'] },
+        { type: 'success', min: 0.75, kinds: ['write'] },
+        { type: 'jobs', min: 0.95 },
+        { type: 'p95', max: 4000, kinds: ['job'] },
+        { type: 'budget', max: 1490 },
+      ],
+    },
+  ],
 }
 
 /**
@@ -937,6 +1064,12 @@ export const ESTIMATES: Record<CaseId, Estimate[]> = {
     { id: 'reads', answer: 20e6 / DAY, tolerance: 2 },
     { id: 'peak', answer: (3 * 20e6) / DAY, tolerance: 2 },
     { id: 'photos', answer: (2e6 * 5 * 0.4) / 1e6, tolerance: 2 },
+  ],
+  // 35 milhões de aberturas da linha do tempo por dia; 100 postagens por segundo, cada uma pra 250 seguidores em média; a conta famosa tem 800 mil seguidores, e cada entrega leva a postagem a mil deles.
+  feed: [
+    { id: 'reads', answer: 35e6 / DAY, tolerance: 2 },
+    { id: 'fanout', answer: 100 * 250, tolerance: 2 },
+    { id: 'famous', answer: 800e3 / 1000, tolerance: 2 },
   ],
 }
 

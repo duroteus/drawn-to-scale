@@ -77,6 +77,12 @@ const hinted = (() => {
     failover: sheet([server, db], [server, replica], [db, replica]),
     onlyReplica: sheet([server, replica], [db, replica]),
     pulled: sheet([queue, worker]),
+    // O worker ligado só na réplica: antes de ela assumir, ele não tem onde gravar.
+    replicaOnly: sheet([server, db], [server, replica], [db, replica], [queue, worker], [worker, replica]),
+    // O banco tem réplica pra assumir, mas nem o servidor nem o worker estão ligados nela.
+    strangers: sheet([server, db], [db, replica], [queue, worker], [worker, db]),
+    // O worker ligado no banco e na réplica que assume.
+    backed: sheet([server, db], [server, replica], [db, replica], [queue, worker], [worker, db], [worker, replica]),
   }
 })()
 
@@ -315,6 +321,9 @@ describe('os dois idiomas', () => {
         'cases.notificacoes.estimates.storage.unit',
         'cases.video.estimates.storage.unit',
         'cases.loja.estimates.photos.unit',
+        // Números sem ponto nem vírgula se escrevem igual nas duas.
+        'cases.feed.given[1][0]',
+        'cases.feed.given[2][0]',
         'tiers.tutorial.name',
         // "Check-in" é check-in nas duas.
         'advanced.embarque.requests.write.one',
@@ -484,6 +493,19 @@ describe('entrevistas', () => {
     expect(Math.round(writes.answer)).toBe(31)
     expect(Math.round(reads.answer)).toBe(309)
     expect(storage.answer).toBe(2400)
+  })
+
+  it('o número em destaque dos dados das contas cabe na coluna: é número, com no máximo uma palavra curta', () => {
+    // A faixa de dados divide a largura em até seis colunas. Uma palavra comprida em destaque
+    // ("seguidores") passa por cima da divisória: o nome da coisa vai na linha de baixo.
+    for (const [lang, t] of [['pt', pt], ['en', en]] as const) {
+      for (const id of CASE_IDS) {
+        for (const [figure] of t.cases[id].given) {
+          const longest = Math.max(...figure.split(' ').map((word) => word.length))
+          expect(longest, `${lang}, ${id}: "${figure}"`).toBeLessThanOrEqual(7)
+        }
+      }
+    }
   })
 
   it('as etapas vêm numeradas em ordem e dividem o mesmo começo', () => {
@@ -710,6 +732,17 @@ describe('português', () => {
     expect(pt.explain(cause('db-down', 1, 2), failover, scope('here'))).toContain('2,5 segundos depois da queda')
     expect(pt.explain(cause('db-down', 1, 2), onlyReplica, scope('here'))).toContain('o Servidor A está ligado só na réplica')
     expect(pt.explain(cause('db-down', 5, 2), alone, scope('here'))).toContain('tenta 3 vezes e desiste')
+    // Há réplica pra assumir, e a peça não conhece ela: o texto diz quem assume e quem ficou de fora.
+    expect(pt.explain(cause('db-down', 5, 2, true), hinted.strangers, scope('here'))).toBe(
+      'O worker só termina uma tarefa quando grava o resultado no banco. Com o banco fora do ar, ele tenta 3 vezes e desiste. A Réplica assume o lugar do banco, mas o Worker A não está ligado nela.',
+    )
+    expect(pt.explain(cause('db-down', 5, 2, true), hinted.backed, scope('here'))).not.toContain('não está ligado nela')
+    expect(pt.explain(cause('db-down', 1, 2), hinted.strangers, scope('here'))).toBe(
+      'Quando o banco cai, quem assume o lugar dele é a Réplica, e o Servidor A não está ligado nela: fica sem ter onde gravar.',
+    )
+    expect(pt.cause(cause('db-down', 5, 2, true), hinted.strangers, { ...pt.requests, job: { one: 'entrega', many: 'entregas', female: true } })).toBe(
+      'O Worker A ficou sem banco em 2 entregas: o que estava ligado caiu.',
+    )
     expect(pt.explain(cause('job-stuck', 4, 3, true), alone, scope('here'))).toContain('Sem nenhum worker')
     expect(pt.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Cada worker faz 2 de cada vez e leva uns 3,5 segundos em cada uma, contando a gravação no banco')
     expect(pt.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('ainda estava sendo processada')
@@ -795,6 +828,16 @@ describe('português', () => {
     expect(pt.advise(cause('db-down', 1, 2), alone, reads).fix).toContain('2,5 segundos depois da queda, assume as gravações')
     // Com a réplica já ligada direito, a verdade é que não dá pra zerar.
     expect(pt.advise(cause('db-down', 1, 2), failover, reads).fix).toMatch(/^Não dá pra zerar com estas peças/)
+    // O worker também grava: sem fio pra réplica que assume, o conselho é ligar nela.
+    expect(pt.advise(cause('db-down', 5, 2, true), hinted.strangers, reads).fix).toBe(
+      'Pra evitar, ligue o Worker A também na Réplica: quando o banco principal cai, é ela que assume, e o worker passa a gravar nela.',
+    )
+    expect(pt.advise(cause('db-down', 1, 2), hinted.strangers, reads).fix).toBe('Pra evitar, ligue o Servidor A também na Réplica: é ela que assume o lugar do banco principal quando ele cai.')
+    expect(pt.advise(cause('db-down', 5, 2, true), hinted.backed, reads).fix).toMatch(/^Não dá pra zerar com estas peças.*o worker volta a gravar assim que ela assume/)
+    expect(pt.advise(cause('db-down', 5, 2, true), alone, reads).fix).toContain('uma réplica ligada nele (pra copiar os dados) e no Worker A')
+    // Ligado só na réplica, o que falta ao worker é o banco principal.
+    expect(pt.advise(cause('db-down', 5, 2, true), hinted.replicaOnly, reads).fix).toBe('Pra evitar, ligue o Worker A também no banco principal: é nele que o worker grava enquanto ele está no ar.')
+    expect(pt.explain(cause('db-down', 5, 2, true), hinted.replicaOnly, scope('here'))).toContain('o Worker A está ligado só na réplica')
     expect(pt.advise(cause('down', 2, 5), failover, reads).fix).toMatch(/^Não dá pra zerar: a queda sempre leva/)
     // Réplica já dividindo as leituras: a dica reconhece, em vez de sugerir o que está feito.
     expect(pt.advise(cause('down', 2, 5), failover, reads).fix).toContain('já diminui a perda')
@@ -846,9 +889,13 @@ describe('português', () => {
     expect(fix('overload', 2, sheet(...base, [server, cache]))).toContain('um cache')
     expect(fix('overload', 3, sheet(...base, [server, cache]))).toContain('um cache')
     expect(fix('overload', 3, sheet(...base, [server, cache], [twin, cache]))).not.toContain('cache')
-    // Réplica que já divide as leituras com o banco também não volta como conselho.
-    expect(pt.advise(cause('overload', 2, 9), hinted.failover, everywhere).fix).not.toContain('réplica')
-    expect(pt.advise(cause('overload', 2, 9), hinted.alone, everywhere).fix).toContain('uma réplica')
+    // Réplica que já divide as leituras com o banco também não volta como conselho. Só quando a
+    // prancha tem outra réplica pra pôr: aí o conselho é mais uma.
+    const used = { ...everywhere, room: () => false }
+    expect(pt.advise(cause('overload', 2, 9), hinted.failover, used).fix).not.toContain('réplica')
+    expect(pt.advise(cause('overload', 2, 9), hinted.failover, everywhere).fix).toContain('mais uma réplica recebe parte das leituras')
+    expect(pt.advise(cause('overload', 2, 9), hinted.alone, everywhere).fix).toContain('uma réplica divide as leituras')
+    expect(pt.advise(cause('overload', 2, 9), hinted.alone, everywhere).fix).not.toContain('mais uma réplica')
   })
 
   it('no modo avançado, só sugere peça que a prancha tem', () => {
@@ -1049,6 +1096,10 @@ describe('inglês', () => {
     expect(en.explain(cause('db-down', 1, 2), failover, scope('here'))).toContain('2.5 seconds after the crash')
     expect(en.explain(cause('db-down', 1, 2), onlyReplica, scope('here'))).toContain('Server A is connected to the replica alone')
     expect(en.explain(cause('db-down', 5, 2), alone, scope('here'))).toContain('tries 3 times and gives up')
+    expect(en.explain(cause('db-down', 5, 2, true), hinted.strangers, scope('here'))).toContain("The Replica takes over as the main database, but Worker A isn't connected to it.")
+    expect(en.explain(cause('db-down', 1, 2), hinted.strangers, scope('here'))).toBe(
+      "When the database goes down, the Replica takes over as the main one, and Server A isn't connected to it: it has nowhere to write.",
+    )
     expect(en.explain(cause('job-stuck', 4, 3, true), alone, scope('here'))).toContain('With no worker')
     expect(en.explain(cause('job-stuck', 4, 3, true), pulled, scope('here'))).toContain('Each worker does 2 at a time and takes about 3.5 seconds on each, counting the write to the database')
     expect(en.explain(cause('job-stuck', 5, 1, true), pulled, scope('here'))).toContain('still being processed')
@@ -1129,6 +1180,17 @@ describe('inglês', () => {
     expect(en.advise(cause('job-stuck', 4, 3, true), pulled, reads).fix).toContain('each extra one processes 2 tasks at a time')
     expect(en.advise(cause('db-down', 1, 2), alone, reads).fix).toContain('2.5 seconds after the crash, takes the writes too')
     expect(en.advise(cause('db-down', 1, 2), failover, reads).fix).toMatch(/^It can't go to zero with these parts/)
+    // The worker writes too: with no wire to the replica that takes over, the advice is to connect it.
+    expect(en.advise(cause('db-down', 5, 2, true), hinted.strangers, reads).fix).toBe(
+      'To avoid it, connect Worker A to the Replica too: when the main database goes down, the replica takes over, and the worker starts writing to it.',
+    )
+    expect(en.advise(cause('db-down', 1, 2), hinted.strangers, reads).fix).toBe('To avoid it, connect Server A to the Replica too: it is the one that takes over as the main database when it goes down.')
+    expect(en.advise(cause('db-down', 5, 2, true), hinted.backed, reads).fix).toMatch(/^It can't go to zero with these parts.*the worker writes again as soon as it takes over/)
+    expect(en.advise(cause('db-down', 5, 2, true), hinted.replicaOnly, reads).fix).toBe('To avoid it, connect Worker A to the main database too: that is where the worker writes while it is up.')
+    expect(en.explain(cause('db-down', 5, 2, true), hinted.replicaOnly, scope('here'))).toContain('Worker A is connected to the replica alone')
+    expect(en.cause(cause('db-down', 5, 2, true), hinted.strangers, { ...en.requests, job: { one: 'delivery', many: 'deliveries' } })).toBe(
+      'Worker A had no database for 2 deliveries: the one it was connected to went down.',
+    )
     expect(en.advise(cause('down', 2, 5), failover, reads).fix).toMatch(/^It can't go to zero: a crash always takes/)
     expect(en.advise(cause('down', 2, 5), failover, reads).fix).toContain('already shrinks the loss')
     expect(en.advise(cause('down', 2, 5), alone, reads).fix).toContain('It can get smaller: with a replica connected to the database and to the servers')
@@ -1182,8 +1244,10 @@ describe('inglês', () => {
   it('does not suggest a part that is already wired, nor one an advanced sheet does not have', () => {
     const { alone, failover } = hinted
     const reads = scope('here', 'read')
-    expect(en.advise(cause('overload', 2, 9), failover, reads).fix).not.toContain('replica')
-    expect(en.advise(cause('overload', 2, 9), alone, reads).fix).toContain('a replica')
+    expect(en.advise(cause('overload', 2, 9), failover, { ...reads, room: () => false }).fix).not.toContain('replica')
+    // The sheet still has a replica to place: one more is the advice.
+    expect(en.advise(cause('overload', 2, 9), failover, reads).fix).toContain('one more replica takes part of the reads')
+    expect(en.advise(cause('overload', 2, 9), alone, reads).fix).toContain('a replica shares the reads')
     expect(en.advise(cause('timeout', 2, 9), alone, { ...machines('never', 'read'), has: (item) => (item === 'resize' ? 'here' : 'never') })).toEqual({
       fix: 'To avoid it, take load off the database: a bigger machine has more cores.',
       note: '',

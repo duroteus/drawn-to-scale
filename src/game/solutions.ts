@@ -266,6 +266,9 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   'loja-1': (d) => store(d, 1),
   'loja-2': (d) => store(d, 2),
   'loja-3': (d) => store(d, 3),
+  'feed-1': (d) => feed(d, 1),
+  'feed-2': (d) => feed(d, 2),
+  'feed-3': (d) => feed(d, 3),
 }
 
 /**
@@ -445,4 +448,51 @@ export function solve(level: Level): Design {
 
 export function solveById(id: string): Design {
   return solve(SHEETS.find((l) => l.id === id)!)
+}
+
+/**
+ * O feed de rede social. Etapa 1: balanceador, três servidores, banco e uma réplica, que
+ * divide as leituras (cada pessoa lê a própria linha do tempo, então o cache não ajuda).
+ * Etapa 2 (alguém famoso posta): cinco servidores, cache pra postagem que todo mundo abre,
+ * fila e dois workers pras entregas. Etapa 3 (o banco cai no meio da entrega): mais um
+ * servidor e um worker pro movimento maior, uma segunda réplica pra sobrar leitura depois
+ * que a primeira assume, e os workers ligados também nas réplicas.
+ */
+export interface FeedOptions {
+  servers?: number
+  workers?: number
+  cache?: boolean
+  replicas?: number
+  queue?: boolean
+  /** Os workers ligados também nas réplicas: é o que mantém a entrega andando depois da queda. */
+  backup?: boolean
+}
+
+export function feed(d: Draft, step: number, o: FeedOptions = {}): void {
+  // Em camadas, da esquerda pra direita: balanceador, os servidores em duas colunas
+  // desencontradas, o que eles chamam numa coluna (cache, banco, réplicas e fila) e os workers.
+  const spots: [number, number][] = [[410, 40], [410, 220], [410, 400], [540, 130], [540, 310], [540, 480]]
+  const lb = d.add('lb', 230, 300)
+  const servers = spots.slice(0, o.servers ?? [3, 5, 6][step - 1]).map(([x, y]) => d.add('server', x, y))
+  const db = d.add('db', 700, 150)
+  d.wire(USERS, lb)
+  for (const s of servers) d.wire(lb, s).wire(s, db)
+  if (o.cache ?? step >= 2) {
+    const cache = d.add('cache', 700, 40)
+    for (const s of servers) d.wire(s, cache)
+  }
+  const replicas = [260, 370].slice(0, o.replicas ?? (step >= 3 ? 2 : 1)).map((y) => d.add('replica', 700, y))
+  for (const r of replicas) {
+    d.wire(db, r)
+    for (const s of servers) d.wire(s, r)
+  }
+  if (!(o.queue ?? step >= 2)) return
+  const queue = d.add('queue', 700, 480)
+  for (const s of servers) d.wire(s, queue)
+  const places: [number, number][] = [[860, 260], [860, 370], [860, 480], [860, 150]]
+  for (const [x, y] of places.slice(0, o.workers ?? (step >= 3 ? 3 : 2))) {
+    const worker = d.add('worker', x, y)
+    d.wire(queue, worker).wire(worker, db)
+    if (o.backup ?? step >= 3) for (const r of replicas) d.wire(worker, r)
+  }
 }

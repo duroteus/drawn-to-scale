@@ -197,7 +197,6 @@ export const whyNot: Record<string, string> = {
   [pairKey('cache', 'replica')]: CACHE_ALONE,
   [pairKey('db', 'db')]: 'Dois bancos principais não compartilham dados. Pra ter uma cópia, use uma réplica.',
   [pairKey('db', 'queue')]: 'A fila entrega tarefas pros workers. Quem grava no banco é o worker.',
-  [pairKey('replica', 'worker')]: 'O worker precisa gravar, e a réplica só aceita leitura. Ligue o worker no banco principal.',
   [pairKey('replica', 'replica')]: 'Réplica copia do banco principal, não de outra réplica.',
   [pairKey('client', 'breaker')]: 'O disjuntor não atende usuários. Ele fica entre o servidor e o serviço de fora.',
   [pairKey('client', 'partner')]: 'Os usuários não falam com o parceiro. Quem chama é o servidor.',
@@ -386,7 +385,7 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
     case 'down':
       return `${cap(pedidos)} ${c.count === 1 ? 'foi mandado' : 'foram mandados'} ${toThe(node)} depois da queda.`
     case 'db-down':
-      return `${N} ficou sem banco em ${pedidos}: o que estava ligado caiu.`
+      return `${N} ficou sem banco em ${c.job ? notas : pedidos}: o que estava ligado caiu.`
     case 'lb-empty':
       return `${N} recebeu ${pedidos} sem ter servidor pra repassar.`
     case 'lb-no-healthy':
@@ -526,15 +525,24 @@ function explain(c: Cause, design: Design, scope: Scope): string {
     case 'down':
       return `Quando uma peça cai, o que estava dentro dela se perde. E os vizinhos levam ${secs(TIMING.detect)} pra perceber a queda: até lá, continuam mandando pedidos pra ela.`
     case 'db-down': {
-      if (node.kind === 'worker') {
-        return `O worker só termina uma tarefa quando grava o resultado no banco. Com o banco fora do ar, ele tenta ${TIMING.attempts} vezes e desiste.`
-      }
       const data = dataOf(design, node)
+      // Há uma réplica pra assumir o lugar do banco, mas esta peça não está ligada nela.
+      const stranger = data.standby && !data.heir ? data.standby : null
+      if (node.kind === 'worker') {
+        if (!data.primary && data.copy) {
+          return `O worker só termina uma tarefa quando grava o resultado no banco, e ${the(node)} está ligado só na réplica. Ela só aceita gravação depois que assume o lugar do banco principal.`
+        }
+        const tries = `O worker só termina uma tarefa quando grava o resultado no banco. Com o banco fora do ar, ele tenta ${TIMING.attempts} vezes e desiste.`
+        return stranger ? `${tries} ${The(stranger)} assume o lugar do banco, mas ${the(node)} não está ligado nela.` : tries
+      }
       if (!data.primary) {
         return `Gravação só entra pelo banco principal, e ${the(node)} está ligado só na réplica. Ela responde leitura, mas não aceita gravar.`
       }
       if (data.heir) {
         return `Depois que ${the(node)} percebe a queda do banco, as leituras vão pra réplica. As gravações só voltam quando ela assume o lugar do principal, ${secs(TIMING.failover)} depois da queda. Nesse intervalo, cada gravação volta com erro.`
+      }
+      if (stranger) {
+        return `Quando o banco cai, quem assume o lugar dele é ${the(stranger)}, e ${the(node)} não está ligado nela: fica sem ter onde gravar.`
       }
       return `Depois que ${the(node)} percebe a queda do banco, não tem outro pra usar: responde com erro na hora, até o banco voltar.`
     }
@@ -653,6 +661,8 @@ function fewerReads(node: PieceNode, design: Design, scope: Scope): { ways: stri
     ['replica', 'uma réplica divide as leituras com o banco principal'],
   ]
   const useful = ways.filter(([kind]) => worth(kind, node, design, scope))
+  // Já há uma réplica dividindo as leituras, e a prancha tem outra pra pôr: mais uma divide de novo.
+  if (helped(design, node, 'replica') && scope.room('replica')) useful.push(['replica', 'mais uma réplica recebe parte das leituras'])
   return { ways: useful.map(([, way]) => way), needs: useful.map(([kind]) => kind) }
 }
 
@@ -759,14 +769,24 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       }
       return say(`${unavoidable} O que diminui a perda é ter outra peça igual dividindo o trabalho com ela.`)
     case 'db-down': {
-      if (node.kind === 'worker') {
-        return say('O worker só fala com o banco principal, então não tem desvio: as tarefas só voltam a ser gravadas quando o banco volta.')
-      }
       const data = dataOf(design, node)
+      const stranger = data.standby && !data.heir ? data.standby : null
+      if (node.kind === 'worker') {
+        if (!data.primary && data.copy) return say(`Pra evitar, ligue ${the(node)} também no banco principal: é nele que o worker grava enquanto ele está no ar.`, ['db'])
+        if (data.heir) return say('Não dá pra zerar com estas peças: a troca leva esse tempo. Ligado na réplica, o worker volta a gravar assim que ela assume.')
+        if (stranger) {
+          return say(`Pra evitar, ligue ${the(node)} também ${inThe(stranger)}: quando o banco principal cai, é ela que assume, e o worker passa a gravar nela.`)
+        }
+        return say(
+          `Pra evitar, o banco precisa de quem assuma: uma réplica ligada nele (pra copiar os dados) e ${inThe(node)} (pra ele ter onde gravar depois da queda).`,
+          ['replica'],
+        )
+      }
       if (!data.primary) return say(`Pra evitar, ligue ${the(node)} também no banco principal: é por ele que as gravações entram.`, ['db'])
       if (data.heir) {
         return say('Não dá pra zerar com estas peças: a troca leva esse tempo. A réplica ligada no banco e no servidor é o que deixa a perda pequena assim.')
       }
+      if (stranger) return say(`Pra evitar, ligue ${the(node)} também ${inThe(stranger)}: é ela que assume o lugar do banco principal quando ele cai.`)
       return say(
         `Pra evitar, o banco precisa de quem assuma: uma réplica ligada nele (pra copiar os dados) e ${inThe(node)} (pra ele ter a quem recorrer). Ela responde as leituras e, ${secs(TIMING.failover)} depois da queda, assume as gravações.`,
         ['replica'],
@@ -1253,6 +1273,63 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Um sistema grande não é uma ideia só: é uma pilha de respostas, cada uma pra um problema. A CDN e o cache guardam o que se repete. A réplica divide a leitura. A fila absorve a rajada. O limitador recusa quem abusa. O disjuntor não deixa a lentidão de fora virar a sua. Tire qualquer uma e as outras não cobrem o buraco. Na entrevista, esse é o fecho: dizer pra que serve cada peça do desenho e o que aconteceria sem ela.',
     },
   },
+  'feed-1': {
+    title: 'O básico',
+    ask: 'Projete o feed de uma rede social.',
+    story: [
+      'A pergunta: projete o feed de uma rede social. Cada pessoa abre a sua linha do tempo, com as postagens de quem ela segue, e de vez em quando posta alguma coisa.',
+      'São uns 35 milhões de leituras por dia. E a linha do tempo de cada pessoa é diferente da de todas as outras: quase nenhum pedido se repete.',
+    ],
+    scenario: `O movimento sobe até 400 leituras e 100 postagens por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 400 leituras viram ${400 / INTERVIEW_SCALE}.`,
+    phases: ['Rede calma', 'Rede cheia'],
+    hints: [
+      'Quase tudo aqui é leitura, e um servidor só não dá conta. Comece pelo de sempre: um Balanceador e quatro servidores, todos ligados no banco.',
+      'Com quatro servidores, quem passa a recusar é o banco: toda leitura vai parar nele. O Cache não resolve, porque só guarda o que se repete, e aqui cada pessoa lê uma linha do tempo diferente.',
+      'Quem divide leitura que não se repete é a Réplica, uma cópia do banco. Ligue o banco nela, e cada servidor nos dois. Com ela, três servidores bastam: o quarto pode sair.',
+    ],
+    lesson: {
+      title: 'Leitura que não se repete',
+      body: 'Numa rede social quase todo pedido é leitura, e cada pessoa lê a sua linha do tempo. O cache só ajuda quando muita gente pede a mesma coisa: aqui ele quase nunca acerta. O que resolve é ter mais de um banco respondendo: a réplica é uma cópia que divide as leituras com o principal, e as postagens continuam entrando só por ele. Na entrevista, vale perguntar logo no começo se o que as pessoas leem é igual pra todo mundo ou é de cada um. A resposta decide entre cache e réplica.',
+    },
+  },
+  'feed-2': {
+    title: 'Alguém famoso posta',
+    ask: 'E quando alguém famoso posta?',
+    story: [
+      'Pergunta de seguimento: toda postagem precisa ser entregue, isto é, copiada pra linha do tempo de quem segue o autor. É trabalho demorado, e ninguém fica esperando por ele. No dia a dia são poucas entregas.',
+      'Aí uma conta com 800 mil seguidores posta. A entrega dela vem toda de uma vez, e em poucos segundos todo mundo está abrindo a mesma postagem. O desenho é o da etapa anterior. Ele aguenta?',
+    ],
+    scenario: `O movimento de antes continua (400 leituras e 100 postagens por segundo), com mais 25 entregas por segundo. Aos 8 s a postagem famosa sai, e as leituras dela sobem até 250 por segundo (${250 / INTERVIEW_SCALE} no ensaio). Aos 10 s chega a entrega dela: 200 por segundo durante 4 segundos (${200 / INTERVIEW_SCALE} no ensaio).`,
+    phases: ['Rede enchendo', 'Famoso posta', 'Depois da entrega'],
+    hints: [
+      'São dois problemas novos. A entrega é trabalho demorado, que chega todo de uma vez. E a postagem famosa é uma leitura só, pedida por muita gente.',
+      'Entrega é trabalho pra Fila e Workers: o servidor anota a entrega e responde na hora, e os workers fazem no ritmo deles. Ligue todos os servidores na fila, a fila em dois workers, e cada worker no banco.',
+      'A postagem famosa se repete, e agora o Cache ajuda: ligue todos os servidores nele. E, com mais gente lendo, os servidores passam de três pra cinco.',
+    ],
+    lesson: {
+      title: 'Gravar uma vez, entregar pra muitos',
+      body: 'Numa rede social, postar não é uma gravação só: a postagem precisa aparecer na linha do tempo de cada seguidor. Pra quem tem cem seguidores, é pouco. Pra quem tem um milhão, é uma avalanche. Por isso a entrega sai do caminho do pedido: o servidor grava a postagem, põe a entrega na fila e responde. E a postagem que todo mundo abre é o caso do cache: uma resposta igual pra muita gente. Na entrevista, é a pergunta que separa quem conhece o problema: o que acontece quando a conta mais seguida posta?',
+    },
+  },
+  'feed-3': {
+    title: 'O banco cai no meio da entrega',
+    ask: 'E se o banco cair no meio da entrega?',
+    story: [
+      'Última pergunta: a rede cresceu, e a conta famosa posta de novo. No meio da entrega, o banco principal cai e não volta.',
+      'Uma réplica assume o lugar dele em poucos segundos. Nesse intervalo algumas postagens se perdem, e isso não tem jeito. O que não pode é a rede parar de mostrar a linha do tempo, nem a entrega ficar pela metade.',
+    ],
+    scenario: 'O movimento sobe até 550 leituras, 100 postagens e 50 entregas por segundo. A postagem famosa sai aos 8 s e a entrega dela chega aos 10 s, como antes. Aos 12 s, o banco principal cai e não volta.',
+    phases: ['Rede enchendo', 'Famoso posta', 'Sem o banco principal'],
+    hints: [
+      'Rode o desenho da etapa anterior e leia o laudo. Quando o banco cai, a réplica assume as gravações, mas fica sozinha com todas as leituras. Uma segunda Réplica divide esse peso: ligue o banco nela, e cada servidor nela também.',
+      'Quem grava precisa saber pra onde ir quando o principal cai. Os servidores já conhecem as réplicas. Os workers também gravam: ligue cada worker nas duas réplicas, senão a entrega para no meio.',
+      'A rede cresceu: o movimento agora pede seis servidores, e as entregas, três workers.',
+    ],
+    lesson: {
+      title: 'Quem grava precisa conhecer o reserva',
+      body: 'A réplica não serve só pra dividir leitura: é ela que assume quando o principal cai. Mas a troca só vale pra quem conhece a réplica. O servidor ligado nos dois bancos continua gravando. O worker que só conhece o principal fica sem ter onde gravar, e a entrega para no meio. E depois da troca sobra um banco a menos: se a conta já estava justa, as leituras não cabem mais. Na entrevista, o fecho é esse: pra cada peça que pode cair, dizer quem assume, quem precisa saber disso e quanta folga sobra depois.',
+    },
+  },
 
   // ───────────── modo avançado ─────────────
 
@@ -1578,6 +1655,43 @@ const cases: Record<CaseId, CaseText> = {
         unit: 'TB',
         how: 'Produtos × fotos por produto × MB por foto. No fim, passe de MB pra TB.',
         explain: '2 milhões × 5 × 0,4 MB dá 4 milhões de MB: uns 4 TB. Arquivo assim não fica no banco nem passa pelo servidor a cada visita: quem entrega é a CDN.',
+      },
+    },
+  },
+  feed: {
+    title: 'Feed de rede social',
+    about: 'A linha do tempo de uma rede social. Cada pessoa lê a sua, e a postagem de alguém famoso vira uma avalanche de entregas.',
+    requests: {
+      read: { one: 'leitura', many: 'leituras', female: true },
+      write: { one: 'postagem', many: 'postagens', female: true },
+      job: { one: 'entrega', many: 'entregas', female: true },
+    },
+    given: [
+      ['35 milhões', 'de leituras por dia'],
+      ['100', 'postagens por segundo'],
+      ['250', 'seguidores por pessoa, em média'],
+      ['800 mil', 'seguidores na conta famosa'],
+      ['1.000', 'seguidores por entrega'],
+      ['86.400', 'segundos por dia'],
+    ],
+    estimates: {
+      reads: {
+        question: 'Quantas leituras da linha do tempo por segundo, em média?',
+        unit: 'por segundo',
+        how: 'Leituras por dia ÷ segundos de um dia.',
+        explain: '35 milhões por dia ÷ 86.400 segundos dá uns 400 por segundo. E cada uma é diferente da outra: é a linha do tempo de uma pessoa.',
+      },
+      fanout: {
+        question: 'Cada postagem aparece na linha do tempo de todos os seguidores do autor. Quantas linhas do tempo recebem postagem nova por segundo?',
+        unit: 'por segundo',
+        how: 'Postagens por segundo × seguidores por pessoa.',
+        explain: '100 postagens × 250 seguidores dá 25 mil linhas do tempo por segundo. Gravar a postagem é uma coisa só, mas entregar é 250 vezes mais trabalho. É por isso que a entrega não pode ficar no caminho do pedido.',
+      },
+      famous: {
+        question: 'A conta famosa posta. Quantas entregas isso gera?',
+        unit: 'entregas',
+        how: 'Seguidores da conta ÷ seguidores por entrega.',
+        explain: '800 mil ÷ 1.000 dá 800 entregas, todas de uma vez. No dia a dia são 25 por segundo: uma postagem só vale por mais de meio minuto de movimento normal.',
       },
     },
   },

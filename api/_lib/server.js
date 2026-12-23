@@ -7,7 +7,8 @@ var CASE_IDS = [
 	"encurtador",
 	"notificacoes",
 	"video",
-	"loja"
+	"loja",
+	"feed"
 ];
 /** Peça que já vem na prancha. `tag` é a letra do nome: p('server', 2, …, 'B') → "Servidor B". */
 function p(kind, n, x, y, tag = "", size = 1) {
@@ -847,6 +848,52 @@ var invoices = (steady, batch) => [
 	[15, steady],
 	[28, steady]
 ];
+/**
+* O feed de uma rede social. Cada pessoa lê a própria linha do tempo, então quase nenhuma
+* leitura se repete: quem divide esse peso é a réplica, e não o cache. As máquinas não mudam
+* de tamanho, pelo mesmo motivo da loja: o que se treina é o papel de cada peça.
+*/
+var FEED = {
+	preset: design([p("client", 1, 40, 300)], []),
+	inventory: {
+		lb: 1,
+		server: 6,
+		cache: 1,
+		db: 1,
+		replica: 2,
+		queue: 1,
+		worker: 4
+	},
+	resize: false
+};
+/** A linha do tempo de cada pessoa: cada uma é diferente da outra. O cache não ajuda. */
+var TIMELINES = {
+	count: 400,
+	skew: 0
+};
+/** A rede enche dos 4 aos 8 s e fica cheia até o fim. */
+var crowd = (before, during) => [
+	[0, before],
+	[4, before],
+	[8, during],
+	[26, during]
+];
+/** A postagem famosa sai aos 8 s, e em 3 segundos todo mundo está abrindo a mesma. */
+var FAMOUS = [
+	[0, 0],
+	[8, 0],
+	[11, 5],
+	[26, 5]
+];
+/** As entregas de sempre, e aos 10 s as da postagem famosa: 4 por segundo durante 4 segundos. */
+var deliveries = (steady) => [
+	[0, steady],
+	[10, steady],
+	[10, 4],
+	[14, 4],
+	[14, steady],
+	[26, steady]
+];
 var CASES = {
 	encurtador: [
 		{
@@ -1623,6 +1670,190 @@ var CASES = {
 				{
 					type: "partner",
 					min: 1
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 4e3,
+					kinds: ["job"]
+				},
+				{
+					type: "budget",
+					max: 1490
+				}
+			]
+		}
+	],
+	feed: [
+		{
+			...FEED,
+			kind: "case",
+			case: "feed",
+			id: "feed-1",
+			number: 1,
+			seed: 307,
+			duration: 26,
+			drain: 10,
+			traffic: { [USERS$1]: [{
+				kind: "read",
+				rate: crowd(4, 8),
+				keys: TIMELINES
+			}, {
+				kind: "write",
+				rate: crowd(1, 2)
+			}] },
+			events: [],
+			phases: [{
+				from: 0,
+				to: 4,
+				tone: "calm"
+			}, {
+				from: 4,
+				to: 26,
+				tone: "peak"
+			}],
+			requirements: [{
+				type: "success",
+				min: .99
+			}, {
+				type: "budget",
+				max: 800
+			}]
+		},
+		{
+			...FEED,
+			kind: "case",
+			case: "feed",
+			id: "feed-2",
+			number: 2,
+			seed: 307,
+			duration: 26,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "read",
+					rate: crowd(4, 8),
+					keys: TIMELINES
+				},
+				{
+					kind: "write",
+					rate: crowd(1, 2)
+				},
+				{
+					kind: "read",
+					rate: FAMOUS,
+					keys: VIRAL
+				},
+				{
+					kind: "job",
+					rate: deliveries(.5)
+				}
+			] },
+			events: [],
+			phases: [
+				{
+					from: 0,
+					to: 8,
+					tone: "calm"
+				},
+				{
+					from: 8,
+					to: 14,
+					tone: "chaos"
+				},
+				{
+					from: 14,
+					to: 26,
+					tone: "peak"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .99
+				},
+				{
+					type: "jobs",
+					min: .95
+				},
+				{
+					type: "p95",
+					max: 4e3,
+					kinds: ["job"]
+				},
+				{
+					type: "budget",
+					max: 1150
+				}
+			]
+		},
+		{
+			...FEED,
+			kind: "case",
+			case: "feed",
+			id: "feed-3",
+			number: 3,
+			seed: 307,
+			duration: 26,
+			drain: 10,
+			traffic: { [USERS$1]: [
+				{
+					kind: "read",
+					rate: crowd(5, 11),
+					keys: TIMELINES
+				},
+				{
+					kind: "write",
+					rate: crowd(1, 2)
+				},
+				{
+					kind: "read",
+					rate: FAMOUS,
+					keys: VIRAL
+				},
+				{
+					kind: "job",
+					rate: deliveries(1)
+				}
+			] },
+			events: [{
+				at: 12,
+				type: "crash",
+				target: {
+					kind: "db",
+					pick: "first"
+				}
+			}],
+			phases: [
+				{
+					from: 0,
+					to: 8,
+					tone: "calm"
+				},
+				{
+					from: 8,
+					to: 12,
+					tone: "peak"
+				},
+				{
+					from: 12,
+					to: 26,
+					tone: "chaos"
+				}
+			],
+			requirements: [
+				{
+					type: "success",
+					min: .95,
+					kinds: ["read"]
+				},
+				{
+					type: "success",
+					min: .75,
+					kinds: ["write"]
 				},
 				{
 					type: "jobs",
@@ -2441,7 +2672,7 @@ var CAN_CALL = {
 	db: ["replica"],
 	replica: [],
 	queue: ["worker"],
-	worker: ["db"],
+	worker: ["db", "replica"],
 	limiter: ["lb", "server"],
 	breaker: ["partner"],
 	partner: []
@@ -4487,6 +4718,9 @@ function causes(run, design, level, checks) {
 	const late = all.filter((c) => SERVED.includes(c.reason));
 	const lost = all.filter((c) => !SERVED.includes(c.reason));
 	if (checks.some((c) => !c.pass && c.req.type === "partner")) lost.sort((a, b) => Number(b.reason === "no-partner") - Number(a.reason === "no-partner"));
+	const failed = (type) => checks.some((c) => !c.pass && c.req.type === type);
+	const rank = (c) => !c.job ? 2 : c.reason === "db-down" || c.reason === "worker-no-db" ? 0 : 1;
+	if (failed("jobs") && !failed("success")) lost.sort((a, b) => rank(a) - rank(b));
 	if (!lossFails(checks)) return [...late, ...lost];
 	return [
 		...lost.slice(0, 1),
@@ -4655,7 +4889,16 @@ var GOLD = {
 		cost: 1040,
 		success: .99
 	},
-	"loja-3": { cost: 1490 }
+	"loja-3": { cost: 1490 },
+	"feed-1": {
+		cost: 700,
+		success: .99
+	},
+	"feed-2": {
+		cost: 1150,
+		success: .99
+	},
+	"feed-3": { cost: 1490 }
 };
 /** O que o ouro pede numa folha. As do modo avançado não têm: lá a régua são as soluções enviadas. */
 function goldOf(levelId) {
@@ -5105,7 +5348,10 @@ var SOLUTIONS = {
 	"video-3": (d) => videoSite(d, 3),
 	"loja-1": (d) => store(d, 1),
 	"loja-2": (d) => store(d, 2),
-	"loja-3": (d) => store(d, 3)
+	"loja-3": (d) => store(d, 3),
+	"feed-1": (d) => feed(d, 1),
+	"feed-2": (d) => feed(d, 2),
+	"feed-3": (d) => feed(d, 3)
 };
 /**
 * O encurtador de links até a etapa `step`, como alguém que respondeu cada pergunta na
@@ -5264,6 +5510,47 @@ function solve(level) {
 	const draft = new Draft(level);
 	SOLUTIONS[level.id](draft);
 	return draft.design;
+}
+function feed(d, step, o = {}) {
+	const spots = [
+		[410, 40],
+		[410, 220],
+		[410, 400],
+		[540, 130],
+		[540, 310],
+		[540, 480]
+	];
+	const lb = d.add("lb", 230, 300);
+	const servers = spots.slice(0, o.servers ?? [
+		3,
+		5,
+		6
+	][step - 1]).map(([x, y]) => d.add("server", x, y));
+	const db = d.add("db", 700, 150);
+	d.wire(USERS, lb);
+	for (const s of servers) d.wire(lb, s).wire(s, db);
+	if (o.cache ?? step >= 2) {
+		const cache = d.add("cache", 700, 40);
+		for (const s of servers) d.wire(s, cache);
+	}
+	const replicas = [260, 370].slice(0, o.replicas ?? (step >= 3 ? 2 : 1)).map((y) => d.add("replica", 700, y));
+	for (const r of replicas) {
+		d.wire(db, r);
+		for (const s of servers) d.wire(s, r);
+	}
+	if (!(o.queue ?? step >= 2)) return;
+	const queue = d.add("queue", 700, 480);
+	for (const s of servers) d.wire(s, queue);
+	for (const [x, y] of [
+		[860, 260],
+		[860, 370],
+		[860, 480],
+		[860, 150]
+	].slice(0, o.workers ?? (step >= 3 ? 3 : 2))) {
+		const worker = d.add("worker", x, y);
+		d.wire(queue, worker).wire(worker, db);
+		if (o.backup ?? step >= 3) for (const r of replicas) d.wire(worker, r);
+	}
 }
 // src/online/stats.ts
 /** Junta as soluções iguais: o mesmo desenho aparece uma vez, com todo mundo que chegou nele. */

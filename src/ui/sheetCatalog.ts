@@ -5,7 +5,7 @@ import type { Messages } from '../i18n/types.ts'
 import type { GameState } from '../state/game.ts'
 
 const tierArt: Record<Tier, PieceKind> = { tutorial: 'server', junior: 'lb', pleno: 'cache', senior: 'replica' }
-const caseArt: Partial<Record<CaseId, PieceKind>> = { encurtador: 'cdn', notificacoes: 'queue', video: 'worker', loja: 'breaker' }
+const caseArt: Partial<Record<CaseId, PieceKind>> = { encurtador: 'cdn', notificacoes: 'queue', video: 'worker', loja: 'breaker', feed: 'replica' }
 export const PAGE_SIZE = 5
 export const FILTERS = ['all', 'started', 'new', 'complete'] as const
 export type Filter = (typeof FILTERS)[number]
