@@ -1829,6 +1829,8 @@ export const en: Messages = {
     cutSimilar: (others) => (others === 1 ? 'Remove this wire and the other one like it' : `Remove this wire and the other ${others} like it`),
     linkHint: 'Tap the dot or drag a wire to another part.',
     choose: (name, count) => `${name} · ${count} ${count === 1 ? 'option' : 'options'}`,
+    several: (key) => `Hold ${key} to pick several`,
+    markedSeveral: (count, key) => `${count} picked: release ${key} to connect`,
     noTarget: (name) => `${name} · No connections available`,
     cancelLink: 'Cancel',
     keyboard: 'L to connect, arrows to choose, Enter to confirm and Esc to cancel.',

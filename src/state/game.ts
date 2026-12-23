@@ -18,7 +18,11 @@ import type { Saved } from './merge.ts'
 import { createStore } from './store.ts'
 
 /** link é a primeira ponta escolhida por toque ou teclado, antes de escolher a segunda. */
-export type Selection = { type: 'piece' | 'wire' | 'link'; id: string }
+/**
+ * O que está escolhido na folha. Em `link`, `id` é a primeira ponta de um fio, e `marked` são as
+ * outras pontas já marcadas com Ctrl ou Cmd apertado: ao soltar a tecla, liga em todas.
+ */
+export type Selection = { type: 'piece' | 'wire' | 'link'; id: string; marked?: string[] }
 
 /**
  * Uma tentativa de ensaio, pra tabela de revisões da prancha. Guarda o número medido,
@@ -668,14 +672,67 @@ export function disconnectSimilar(): void {
   commit({ nodes: design.nodes, wires: design.wires.filter((w) => !gone.has(w.id)) }, null)
 }
 
-/** Um segundo toque na origem cancela. Uma ligação inválida mantém a origem para tentar de novo. */
-export function pickEndpoint(id: string): void {
+/**
+ * Um segundo toque na origem cancela. Uma ligação inválida mantém a origem para tentar de novo.
+ * `several`: com Ctrl ou Cmd apertado, o toque só marca a peça (ou desmarca), sem ligar ainda.
+ */
+export function pickEndpoint(id: string, several = false): void {
   const s = game.get()
   if (s.mode !== 'edit' || !designOf(s).nodes.some((n) => n.id === id)) return
   clearWireRefusal()
   if (s.selection?.type !== 'link') select({ type: 'link', id })
-  else if (s.selection.id === id) select(null)
-  else connect(s.selection.id, id)
+  else if (s.selection.id === id) {
+    // Com a tecla apertada, um toque a mais na origem não desfaz o que já foi marcado.
+    if (!several) select(null)
+  } else if (several) mark(s.selection, id)
+  else if (s.selection.marked?.length) {
+    // A tecla foi solta fora da janela e o aviso não chegou: este toque fecha o lote, com ele junto.
+    if (!s.selection.marked.includes(id)) mark(s.selection, id)
+    connectMarked()
+  } else connect(s.selection.id, id)
+}
+
+/** Marca (ou desmarca) mais uma ponta pro fio que sai de `link.id`. Peça que não pode ligar avisa, e não entra. */
+function mark(link: Selection, id: string): void {
+  const marked = link.marked ?? []
+  if (marked.includes(id)) {
+    game.set((s) => ({ ...s, selection: { ...link, marked: marked.filter((other) => other !== id) } }))
+    return
+  }
+  const verdict = resolveWire(designOf(game.get()), link.id, id)
+  if (!verdict.ok) return say({ type: 'wire-refused', why: verdict.why }, 'bad')
+  game.set((s) => ({ ...s, selection: { ...link, marked: [...marked, id] } }))
+}
+
+/**
+ * Soltou o Ctrl (ou o Cmd): liga a primeira ponta em todas as peças marcadas. Tudo de uma vez:
+ * um Desfazer só. Sem nenhuma marcada, não faz nada, e a primeira ponta continua escolhida.
+ */
+export function connectMarked(): void {
+  const s = game.get()
+  if (s.mode !== 'edit' || s.selection?.type !== 'link' || !s.selection.marked?.length) return
+  const before = designOf(s)
+  let design = before
+  let swapped = 0
+  let last: [string, string] | null = null
+  for (const id of s.selection.marked) {
+    const step = addWire(design, s.selection.id, id)
+    if (!step.verdict.ok) continue
+    const next = onePathOut(step.design, step.verdict.from, step.verdict.to)
+    if (next !== step.design) swapped++
+    design = next
+    last = [step.verdict.from, step.verdict.to]
+  }
+  if (!last) return select(null)
+  const [from, to] = last
+  commit(design, null)
+  // Daqui a folha oferece a mesma ligação nas outras peças iguais, como depois de um fio só.
+  game.set((now) => ({ ...now, lastWire: `${from}>${to}` }))
+  if (swapped) {
+    const piece = before.nodes.find((n) => n.id === from)
+    const direct = before.nodes.find((n) => n.id === to)?.kind === 'partner'
+    if (piece) say({ type: 'path-swapped', piece, count: swapped, direct })
+  }
 }
 
 export function disconnect(wireId: string): void {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PieceKind } from '../engine/types.ts'
-import { connect, connectRest, designOf, disconnectSimilar, game, openSheet, place, resetSheet, restOf, select, similarTo, undo, unlockEverything } from './game.ts'
+import { connect, connectMarked, connectRest, designOf, disconnectSimilar, game, openSheet, pickEndpoint, place, resetSheet, restOf, select, similarTo, undo, unlockEverything } from './game.ts'
 
 // O relógio da reprodução usa o quadro de animação do navegador; aqui ele não precisa rodar.
 vi.stubGlobal('requestAnimationFrame', () => 0)
@@ -106,5 +106,110 @@ describe('ligar e desligar várias peças de uma vez', () => {
   it('os fios do balanceador pros servidores também são iguais entre si', () => {
     for (const s of SERVERS) connect('lb-1', s)
     expect(similarTo(designOf(game.get()), 'lb-1>server-3')).toHaveLength(3)
+  })
+})
+
+describe('ligar em várias segurando Ctrl ou Cmd', () => {
+  const marked = () => game.get().selection?.marked ?? []
+
+  beforeEach(() => {
+    unlockEverything()
+    game.set((s) => ({ ...s, levelId: 'no-ar', mode: 'edit', selection: null, lastWire: null, note: null }))
+    openSheet('parceiro-travou')
+    resetSheet()
+    stock('lb', 'server', 'server', 'server', 'server', 'db', 'cache', 'breaker')
+    game.set((s) => ({ ...s, past: [], future: [], lastWire: null }))
+  })
+
+  it('com a tecla apertada o toque só marca, e soltar liga em todas de uma vez', () => {
+    pickEndpoint('lb-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('server-3', true)
+    pickEndpoint('server-4', true)
+    // Nada ligado ainda: a primeira ponta continua escolhida, com as outras marcadas.
+    expect(wires()).toEqual([])
+    expect(game.get().selection).toEqual({ type: 'link', id: 'lb-1', marked: ['server-1', 'server-3', 'server-4'] })
+    connectMarked()
+    expect(wires().sort()).toEqual(['lb-1>server-1', 'lb-1>server-3', 'lb-1>server-4'])
+    expect(game.get().selection).toBeNull()
+    // Um Desfazer só tira os três.
+    undo()
+    expect(wires()).toEqual([])
+  })
+
+  it('o fio sai no sentido certo, mesmo começando pela peça que é chamada', () => {
+    pickEndpoint('cache-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('server-2', true)
+    connectMarked()
+    expect(wires().sort()).toEqual(['server-1>cache-1', 'server-2>cache-1'])
+  })
+
+  it('um segundo toque com a tecla apertada desmarca', () => {
+    pickEndpoint('lb-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('server-2', true)
+    pickEndpoint('server-1', true)
+    expect(marked()).toEqual(['server-2'])
+    connectMarked()
+    expect(wires()).toEqual(['lb-1>server-2'])
+  })
+
+  it('peça que não pode ligar avisa e não entra nas marcadas', () => {
+    pickEndpoint('lb-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('db-1', true)
+    expect(marked()).toEqual(['server-1'])
+    expect(game.get().note?.notice.type).toBe('wire-refused')
+  })
+
+  it('soltar a tecla sem nada marcado não muda nada: a primeira ponta continua escolhida', () => {
+    pickEndpoint('lb-1')
+    connectMarked()
+    expect(wires()).toEqual([])
+    expect(game.get().selection).toEqual({ type: 'link', id: 'lb-1' })
+    // E o toque comum continua ligando na hora.
+    pickEndpoint('server-2')
+    expect(wires()).toEqual(['lb-1>server-2'])
+  })
+
+  it('com a tecla apertada, tocar de novo na primeira ponta não cancela as marcadas', () => {
+    pickEndpoint('lb-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('lb-1', true)
+    expect(game.get().selection).toEqual({ type: 'link', id: 'lb-1', marked: ['server-1'] })
+    // Sem a tecla, cancela tudo.
+    pickEndpoint('lb-1')
+    expect(game.get().selection).toBeNull()
+    expect(wires()).toEqual([])
+  })
+
+  it('se o aviso de soltar a tecla não chegou, o próximo toque fecha o lote com a peça tocada junto', () => {
+    pickEndpoint('lb-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('server-2')
+    expect(wires().sort()).toEqual(['lb-1>server-1', 'lb-1>server-2'])
+    expect(game.get().selection).toBeNull()
+  })
+
+  it('depois do lote, a folha oferece a mesma ligação nas peças que sobraram', () => {
+    pickEndpoint('lb-1')
+    pickEndpoint('server-1', true)
+    pickEndpoint('server-2', true)
+    connectMarked()
+    expect(offer()?.pairs).toEqual([['lb-1', 'server-3'], ['lb-1', 'server-4']])
+  })
+
+  it('ligar no disjuntor em lote tira os fios diretos pro parceiro, e avisa quantos', () => {
+    for (const s of SERVERS) connect(s, 'partner-1')
+    connect('breaker-1', 'partner-1')
+    pickEndpoint('breaker-1')
+    for (const s of SERVERS) pickEndpoint(s, true)
+    connectMarked()
+    for (const s of SERVERS) {
+      expect(wires()).toContain(`${s}>breaker-1`)
+      expect(wires()).not.toContain(`${s}>partner-1`)
+    }
+    expect(game.get().note?.notice).toMatchObject({ type: 'path-swapped', count: 4 })
   })
 })

@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
-import { SHEET, canAdd, freeSpot, resolveWire } from '../engine/design.ts'
+import { PIECE, SHEET, canAdd, freeSpot, resolveWire } from '../engine/design.ts'
 import type { PieceNode } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
 import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setProvider } from '../i18n/provider.ts'
-import { clearWireRefusal, connect, connectRest, designOf, drawnOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
+import { clearWireRefusal, connect, connectMarked, connectRest, designOf, drawnOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
-import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
+import { drawingOnly, learnedSeveral, sawSeveralTip, setDrawingOnly, severalTip, spliceAt } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
 import type { Fit } from './boardView.ts'
 import { Icon } from './Symbol.tsx'
@@ -236,6 +236,27 @@ function gridStyle(fit: Fit): CSSProperties {
   }
 }
 
+/**
+ * O recado ao lado da primeira ponta: ensina a ligar em várias de uma vez. Fica embaixo da peça,
+ * ou em cima quando ela está no pé da folha, e nunca sai pelos lados. Aparece, fica uns segundos
+ * e some sozinho (`onGone` avisa quando acabou de sumir).
+ */
+function Coach({ origin, text, onGone }: { origin: PieceNode; text: string; onGone: () => void }) {
+  const above = origin.y + PIECE.h + 72 > SHEET.h
+  const left = Math.min(Math.max(origin.x + PIECE.w / 2, 106), SHEET.w - 106)
+  const [before, after = ''] = text.split(SEVERAL_KEY)
+  return (
+    <p className={`board__coach${above ? ' is-above' : ''}`} style={{ left, top: above ? origin.y - 10 : origin.y + PIECE.h + 10 }} aria-hidden="true" onAnimationEnd={onGone}>
+      {before}
+      <kbd>{SEVERAL_KEY}</kbd>
+      {after}
+    </p>
+  )
+}
+
+/** A tecla que, apertada, deixa marcar várias peças antes de ligar: Cmd no Mac, Ctrl nos outros. */
+const SEVERAL_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl'
+
 /** Marcas de corte nos quatro cantos: mostram até onde vai a área de desenho. */
 const CROP = `M0 16V0H16M${SHEET.w - 16} 0H${SHEET.w}V16M${SHEET.w} ${SHEET.h - 16}V${SHEET.h}H${SHEET.w - 16}M16 ${SHEET.h}H0V${SHEET.h - 16}`
 
@@ -279,10 +300,55 @@ export function Board() {
   // Se o componente sair da tela com um fio no ar, solta os ouvintes globais.
   useEffect(() => () => stop.current?.(), [levelId, editing])
 
+  // Ligar em várias de uma vez: com Ctrl (ou Cmd) apertado cada toque só marca, e soltar a tecla
+  // liga em todas as marcadas. Sair da janela com a tecla apertada conta como soltar.
+  const linking = editing && selection?.type === 'link'
+  useEffect(() => {
+    if (!linking) return
+    const released = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') connectMarked()
+    }
+    window.addEventListener('keyup', released)
+    window.addEventListener('blur', connectMarked)
+    return () => {
+      window.removeEventListener('keyup', released)
+      window.removeEventListener('blur', connectMarked)
+    }
+  }, [linking])
+
   const byId = new Map<string, PieceNode>(design.nodes.map((n) => [n.id, n]))
 
   const origin = editing && selection?.type === 'link' ? byId.get(selection.id) : undefined
   const candidates = origin ? design.nodes.filter((n) => resolveWire(design, origin.id, n.id).ok) : []
+  const marked = (origin && selection?.marked) || []
+
+  // A dica de ligar em várias aparece ao lado da primeira ponta, pra quem ainda não usou a tecla.
+  // Some sozinha depois de uns segundos, e some na hora em que a pessoa marca a primeira peça
+  // com a tecla: aí ela aprendeu, e a dica não volta. Quem solta a ponta sem marcar gasta uma
+  // das vezes da dica.
+  const tipsLeft = useStore(severalTip, (v) => v)
+  const marking = marked.length > 0
+  const coaching = !!origin && candidates.length > 1 && tipsLeft > 0 && !marking
+  const coached = useRef(false)
+  const originId = origin?.id
+  const [coachGone, setCoachGone] = useState<string | null>(null)
+  const coachOn = coaching && coachGone !== originId
+  useEffect(() => {
+    if (coaching) coached.current = true
+  }, [coaching])
+  useEffect(() => {
+    if (marking) learnedSeveral()
+  }, [marking])
+  useEffect(() => {
+    if (!originId) return
+    return () => {
+      const shown = coached.current
+      coached.current = false
+      // Na próxima vez que esta mesma peça for a primeira ponta, o recado aparece de novo.
+      setCoachGone(null)
+      if (shown) sawSeveralTip()
+    }
+  }, [originId])
   function focusPiece(id: string) {
     ref.current?.querySelector<HTMLElement>(`[data-piece="${CSS.escape(id)}"]`)?.focus()
   }
@@ -527,6 +593,13 @@ export function Board() {
                 )
               })}
               {origin && preview && <path className="wire__pull" d={`${preview.d} ${preview.arrow}`} />}
+              {origin && marked.map((id) => {
+                // O fio de cada peça marcada já aparece no lugar, no sentido real da chamada.
+                const wire = resolveWire(design, origin.id, id)
+                if (!wire.ok) return null
+                const shape = wireShape(byId.get(wire.from)!, byId.get(wire.to)!)
+                return <path key={id} className="wire__pull is-marked" d={`${shape.d} ${shape.arrow}`} />
+              })}
               {pull && puller && <path className={`wire__pull${pullState}`} d={preview ? `${preview.d} ${preview.arrow}` : looseWire(puller, pull.to).d} />}
             </svg>
 
@@ -539,10 +612,15 @@ export function Board() {
                 linkFrom={origin ? t.pieceName(origin) : null}
                 drop={pull && !pull.rejected && pull.over === node.id ? (verdict?.ok ? 'ok' : 'bad') : null}
                 candidate={origin ? candidates.includes(node) : !!pull && !pull.rejected && pull.over !== node.id && resolveWire(design, pull.from, node.id).ok}
+                marked={marked.includes(node.id)}
                 trashRef={trash}
                 onWireStart={startWire}
               />
             ))}
+
+            {origin && coachOn && (
+              <Coach key={origin.id} origin={origin} text={t.board.several(SEVERAL_KEY)} onGone={() => setCoachGone(origin.id)} />
+            )}
 
             <Markup />
 
@@ -576,6 +654,11 @@ export function Board() {
       {origin ? (
         <div className="board__tools board__link">
           <span role="status">{candidates.length ? t.board.choose(t.pieceName(origin), candidates.length) : t.board.noTarget(t.pieceName(origin))}</span>
+          {/* Só onde há teclado e mouse: no toque, quem liga em várias é o botão que aparece depois do fio. */}
+          {/* Enquanto o recado está ao lado da peça, o lembrete daqui não repete a mesma frase. */}
+          {candidates.length > 1 && (marking || !coachOn) && (
+            <span className="board__several">{marking ? t.board.markedSeveral(marked.length, SEVERAL_KEY) : t.board.several(SEVERAL_KEY)}</span>
+          )}
           <button type="button" className="tool tool--text pressable" onClick={() => select(null)}>
             <Icon name="close" size={15} />
             {t.board.cancelLink}

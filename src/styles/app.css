@@ -1911,6 +1911,96 @@ button.cases__row:hover {
   border: 0;
 }
 
+/* Marcada com Ctrl ou Cmd apertado: já é ponta do fio, só falta soltar a tecla. */
+.board.is-linking .token.is-marked::after {
+  border-style: solid;
+  background: rgb(23 105 75 / 0.2);
+}
+
+.board.is-linking .wire__pull.is-marked {
+  stroke-dasharray: none;
+}
+
+/* A dica das várias só aparece onde há mouse e teclado. */
+.board__several,
+.board__coach {
+  display: none;
+}
+
+.board__several {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* O recado ao lado da primeira ponta, pra quem ainda não ligou em várias de uma vez. É uma
+   anotação na folha, na letra de lápis do revisor e no verde das ligações: sem caixa nem
+   fundo, só um contorno da cor do papel pra letra não se perder em cima da malha. */
+.board__coach {
+  --casl: 1;
+  --slnt: -11;
+  --crsv: 1;
+  position: absolute;
+  z-index: 6;
+  width: max-content;
+  max-width: 190px;
+  margin: 0;
+  color: var(--stamp-ok);
+  font-size: 16px;
+  font-weight: 720;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 5px var(--paper-hi);
+  pointer-events: none;
+  transform: translateX(-50%) rotate(-2deg);
+  /* Aparece, fica uns segundos e some sozinho. */
+  animation: coach-life 5s ease-in-out both;
+}
+
+.board__coach.is-above {
+  transform: translate(-50%, -100%) rotate(-2deg);
+}
+
+/* A tecla vem grifada por baixo, como quem marca a palavra que importa. O risco é uma borda,
+   e não um sublinhado, porque o contorno da letra apagaria o sublinhado. */
+.board__coach kbd {
+  font: inherit;
+  border-bottom: 2px solid currentColor;
+}
+
+@keyframes coach-life {
+  0% {
+    opacity: 0;
+  }
+
+  5%,
+  78% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .board__several {
+    display: inline;
+  }
+
+  .board__coach {
+    display: block;
+  }
+}
+
+/* Sem movimento: o recado aparece e some de uma vez, sem esmaecer. */
+@media (prefers-reduced-motion: reduce) {
+  .board__coach {
+    animation-timing-function: steps(1, end);
+  }
+}
+
 .board.is-linking .wire__pull {
   stroke: var(--stamp-ok);
   stroke-width: 2.5;

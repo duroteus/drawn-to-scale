@@ -316,6 +316,10 @@ export interface Messages extends ChoiceTexts {
     cutSimilar(others: number): string
     linkHint: string
     choose: (name: string, count: number) => string
+    /** A dica de que dá pra ligar em várias de uma vez, com o nome da tecla. */
+    several: (key: string) => string
+    /** Quantas peças já estão marcadas com a tecla apertada. */
+    markedSeveral: (count: number, key: string) => string
     noTarget: (name: string) => string
     cancelLink: string
     keyboard: string

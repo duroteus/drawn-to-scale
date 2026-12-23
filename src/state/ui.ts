@@ -46,6 +46,48 @@ export function closeWelcome(): void {
   }
 }
 
+const SEVERAL = 'drawn-several'
+
+/** Quantas vezes a dica de ligar em várias aparece pra quem ainda não usou a tecla. */
+export const SEVERAL_TIMES = 5
+
+function severalLeft(): number {
+  try {
+    const saved = localStorage.getItem(SEVERAL)
+    const left = saved === null ? SEVERAL_TIMES : Number(saved)
+    return Number.isInteger(left) && left >= 0 && left <= SEVERAL_TIMES ? left : 0
+  } catch {
+    // Sem armazenamento: mostra nesta visita, e só.
+    return SEVERAL_TIMES
+  }
+}
+
+/**
+ * A dica de que dá pra ligar uma peça em várias de uma vez, segurando Ctrl ou Cmd: quantas
+ * vezes ela ainda aparece ao lado da peça escolhida. Some de vez quando a pessoa usa a tecla;
+ * pra quem não usa, some depois de algumas vezes. O lembrete discreto no alto da folha fica.
+ */
+export const severalTip = createStore(severalLeft())
+
+function keepSeveral(left: number): void {
+  severalTip.set(left)
+  try {
+    localStorage.setItem(SEVERAL, String(left))
+  } catch {
+    // Sem armazenamento: vale só nesta visita.
+  }
+}
+
+/** A dica apareceu mais uma vez, e a pessoa ligou do jeito de sempre. */
+export function sawSeveralTip(): void {
+  keepSeveral(Math.max(0, severalTip.get() - 1))
+}
+
+/** A pessoa usou a tecla: não precisa mais da dica. */
+export function learnedSeveral(): void {
+  keepSeveral(0)
+}
+
 const DRAWING_ONLY = 'drawn-drawing-only'
 
 /**

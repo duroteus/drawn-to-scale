@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, PointerEvent, RefObject } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react'
 import { PIECE, SHEET, spliceInto } from '../engine/design.ts'
 import { choiceIn, chosen, machineOf, memoryOf, sizeOf, specOf, usesMachine } from '../engine/pieces.ts'
 import type { Level, PieceNode } from '../engine/types.ts'
@@ -227,6 +227,8 @@ interface Props {
   /** Um fio está sendo arrastado por cima desta peça: pode ligar ou não? */
   drop: 'ok' | 'bad' | null
   candidate: boolean
+  /** Já marcada, com Ctrl ou Cmd apertado, como mais uma ponta do fio que está sendo ligado. */
+  marked: boolean
   linkFrom: string | null
   trashRef: RefObject<HTMLDivElement | null>
   onWireStart: (id: string, e: PointerEvent) => void
@@ -236,7 +238,7 @@ interface Props {
  * Uma peça na folha: a miniatura em pé, o nome embaixo. Pegar levanta a miniatura do
  * papel (a sombra cresce e clareia); soltar faz ela pousar com um quique curto.
  */
-export function Piece({ node, index, selected, drop, candidate, linkFrom, trashRef, onWireStart }: Props) {
+export function Piece({ node, index, selected, drop, candidate, marked, linkFrom, trashRef, onWireStart }: Props) {
   const editing = useStore(game, (s) => s.mode === 'edit')
   const live = useLive(index)
   const t = useT()
@@ -343,10 +345,11 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
   }
 
   // Abrir no clique evita que o mesmo toque que abre a janela acione um botão dentro dela.
-  function onClick() {
+  function onClick(e: MouseEvent<HTMLDivElement>) {
     const action = tap.current
     tap.current = null
-    if (action === 'link' && linkFrom) pickEndpoint(node.id)
+    // Com Ctrl (ou Cmd, no Mac) apertado, o toque só marca: a ligação sai quando a tecla é solta.
+    if (action === 'link' && linkFrom) pickEndpoint(node.id, e.ctrlKey || e.metaKey)
     if (action === 'piece') detailFor.set(node.id)
   }
 
@@ -378,6 +381,7 @@ export function Piece({ node, index, selected, drop, candidate, linkFrom, trashR
   if (held === 'trash') classes.push('is-over-trash')
   if (settling) classes.push('is-settling')
   if (candidate) classes.push('is-candidate')
+  if (marked) classes.push('is-marked')
   if (drop) classes.push(`is-drop-${drop}`)
   if (full) classes.push('is-full')
   if (down) classes.push('is-down')

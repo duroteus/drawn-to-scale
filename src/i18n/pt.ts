@@ -1888,6 +1888,8 @@ export const pt: Messages = {
     cutSimilar: (others) => (others === 1 ? 'Tirar este fio e o outro igual' : `Tirar este fio e os outros ${others} iguais`),
     linkHint: 'Toque na bolinha ou arraste um fio até outra peça.',
     choose: (name, count) => `${name} · ${count} ${count === 1 ? 'opção' : 'opções'}`,
+    several: (key) => `Segure ${key} pra marcar várias`,
+    markedSeveral: (count, key) => `${count} ${count === 1 ? 'marcada' : 'marcadas'}: solte ${key} pra ligar`,
     noTarget: (name) => `${name} · Sem opções de ligação`,
     cancelLink: 'Cancelar',
     keyboard: 'L para ligar, setas para escolher, Enter para confirmar e Esc para cancelar.',
