@@ -312,6 +312,24 @@
   color: var(--pencil);
 }
 
+/* Os requisitos ficam presos na base da coluna: a história se lê antes, na parte que rola,
+   e a lista continua à vista. Se a prancha pede muita coisa, é a lista que rola, não a coluna. */
+.notes__base {
+  flex: none;
+  max-height: 55%;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--rule);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.notes__base .needs {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* A revisão fica junto das metas, mesmo ao rolar o diário ou editar uma peça. */
 .notes__report {
   display: flex;
@@ -320,6 +338,15 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 18px 6px;
+}
+
+/* Embaixo das metas, o carimbo fecha a coluna. */
+.notes__base + .notes__report {
+  padding: 0 18px 14px;
+}
+
+.notes__base:has(+ .notes__report) {
+  padding-bottom: 10px;
 }
 
 .notes__report .btn {
@@ -3455,11 +3482,6 @@ button.cases__row:hover {
     font-size: 14px;
   }
 
-  .needs {
-    margin-top: 9px;
-    padding-top: 7px;
-  }
-
   .needs__list {
     margin-top: 1px;
   }
@@ -3511,7 +3533,16 @@ button.cases__row:hover {
     display: none;
   }
 
-  .notes__report {
+  /* Coluna única: a página inteira rola, então a lista não precisa de rolagem própria. */
+  .notes__base {
+    max-height: none;
+    padding: 9px 14px 10px;
+    border-top-color: var(--rule-soft);
+    overflow: visible;
+  }
+
+  .notes__report,
+  .notes__base + .notes__report {
     padding: 8px 14px 14px;
   }
 
@@ -3750,9 +3781,8 @@ button.cases__row:hover {
     font-size: 23px;
   }
 
-  .needs {
-    margin-top: 5px;
-    padding-top: 4px;
+  .notes__base {
+    padding-top: 6px;
   }
 }
 

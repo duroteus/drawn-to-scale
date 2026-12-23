@@ -143,7 +143,11 @@ export function Notes() {
   })
   // Fora do computador, os detalhes da peça abrem por cima da tela (PieceSheet), e a
   // coluna de notas continua com o pedido ou o diário.
-  const narrow = useStore(screenSize, (v) => v !== 'wide')
+  const size = useStore(screenSize, (v) => v)
+  const narrow = size !== 'wide'
+  // No tablet a coluna deita em cima da folha, com título e requisitos lado a lado com a
+  // história: lá os dois continuam juntos. Nos outros tamanhos a história vem antes.
+  const tablet = size === 'tablet'
   const peeked = useStore(game, (s) => s.peek)
   const report = useStore(game, (s) => hasReport(s) ? s.result : null)
   const revision = useStore(game, (s) => s.revisions[s.levelId]?.at(-1)?.n ?? 0)
@@ -173,9 +177,27 @@ export function Notes() {
     body = <Brief />
   }
 
+  const stamp = report && (
+    <div className="notes__report">
+      <Stamp key={revision} passed={report.verdict.passed} revision={revision} />
+      <button
+        type="button"
+        className="btn btn--quiet pressable"
+        aria-haspopup="dialog"
+        onClick={(e) => {
+          // O diálogo devolve o foco a este botão ao fechar, inclusive no Safari.
+          e.currentTarget.focus({ preventScroll: true })
+          openVerdict()
+        }}
+      >
+        <Icon name="report" size={17} />{t.notes.report}
+      </button>
+    </div>
+  )
+
   return (
     <aside className="notes" aria-label={t.notes.region}>
-      {/* O título e os requisitos ficam sempre à vista. Só a parte de baixo rola. */}
+      {/* O título fica sempre à vista. Só a parte do meio rola. */}
       <div className="notes__top" key={level.id}>
         <header className="notes__head">
           {level.kind === 'case' ? (
@@ -194,30 +216,22 @@ export function Notes() {
           )}
           <p className="notes__ask">{text.ask}</p>
         </header>
-        <Requirements />
+        {tablet && <Requirements />}
       </div>
-      {report && (
-        <div className="notes__report">
-          <Stamp key={revision} passed={report.verdict.passed} revision={revision} />
-          <button
-            type="button"
-            className="btn btn--quiet pressable"
-            aria-haspopup="dialog"
-            onClick={(e) => {
-              // O diálogo devolve o foco a este botão ao fechar, inclusive no Safari.
-              e.currentTarget.focus({ preventScroll: true })
-              openVerdict()
-            }}
-          >
-            <Icon name="report" size={17} />{t.notes.report}
-          </button>
-        </div>
-      )}
+      {tablet && stamp}
       <NotesPanel key={`${level.id}:${guiding}`} title={title}>
         <div id="notes-body" className="notes__body" key={view}>
           {body}
         </div>
       </NotesPanel>
+      {/* O enunciado se lê antes do que o projeto precisa. Os requisitos ficam presos na base
+          da coluna, sempre à vista: o custo anda com o desenho e as medidas com o ensaio. */}
+      {!tablet && (
+        <div className="notes__base" key={`base:${level.id}`}>
+          <Requirements />
+        </div>
+      )}
+      {!tablet && stamp}
     </aside>
   )
 }
