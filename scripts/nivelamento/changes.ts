@@ -7,7 +7,7 @@ import { loadGame, requestsOf } from './game.ts'
 import type { Game } from './game.ts'
 import { difficulty } from './players.ts'
 import { drawBuilds } from './probes.ts'
-import { SHOWN, Sheet } from './sheet.ts'
+import { Sheet } from './sheet.ts'
 import type { Build } from './sheet.ts'
 
 export interface Change {
@@ -41,9 +41,9 @@ function samples(sheet: Sheet): Build[] {
 function seenBy(sheet: Sheet, build: Build): { numbers: string; report: string } {
   const { game, level } = sheet
   const design = sheet.toDesign(build)
-  const { causes, ...numbers } = sheet.read(game.runTest(design, level))
+  const { causes: _all, shown, useless: _useless, ...numbers } = sheet.read(game.runTest(design, level), design)
   const scope = game.scopeOf(level, design)
-  const texts = [game.pt, game.en].flatMap((t) => causes.slice(0, SHOWN).map((c) => [t.cause(c, design, requestsOf(t, level)), t.explain(c, design, scope), t.advise(c, design, scope)]))
+  const texts = [game.pt, game.en].flatMap((t) => shown.map(({ cause: c }) => [t.cause(c, design, requestsOf(t, level)), t.explain(c, design, scope), t.advise(c, design, scope)]))
   return { numbers: JSON.stringify(numbers), report: JSON.stringify(texts) }
 }
 

@@ -39,10 +39,27 @@ export interface Result {
   ok: number
   checks: { req: Requirement; value: number; pass: boolean }[]
   causes: Cause[]
+  /** As linhas que o laudo mostra: uma por grupo de causas iguais, com os pedidos do grupo somados. */
+  shown: { cause: Cause; total: number }[]
+  /** A classe da primeira linha: por que o ensaio perdeu mais. `null` sem causa, ou num jogo que ainda não classifica. */
+  root: CauseClass | null
+  /**
+   * As peças que o laudo diz que não ajudaram, pelo tipo. A que não recebeu nenhum pedido fica
+   * de fora: o recado dela é que está solta, e a saída costuma ser ligar, não tirar.
+   */
+  useless: PieceKind[]
   /** A nota, no modo avançado. */
   points: number | null
   medal: Medal | null
 }
+
+/**
+ * Por que os pedidos se perderam, do jeito que a tabela de causas separa: falta um fio, uma
+ * peça caiu ou deu defeito, o corte é de propósito (limitador, disjuntor), a peça lotou
+ * esperando o banco ou o serviço de fora, ou faltou força nela mesma (servidor, dados, outra).
+ */
+export const CAUSE_CLASSES = ['fio', 'queda', 'corte', 'espera-banco', 'espera-parceiro', 'forca-servidor', 'forca-dados', 'forca-outra'] as const
+export type CauseClass = (typeof CAUSE_CLASSES)[number]
 
 export interface Tried {
   /** Na ordem em que foi ensaiada: às vezes é ela que decide quem cai. */
@@ -267,9 +284,9 @@ export class Sheet {
   }
 
   /** Resume um ensaio no que as provas usam. */
-  read(run: SimResult): Result {
+  read(run: SimResult, design: Design): Result {
     const { verdict } = run
-    const { level } = this
+    const { level, game } = this
     return {
       passed: verdict.passed,
       cost: verdict.cost,
@@ -277,14 +294,36 @@ export class Sheet {
       ok: verdict.ok,
       checks: verdict.checks.map(({ req, value, pass }) => ({ req, value, pass })),
       causes: verdict.causes,
+      shown: game.grouped(verdict.causes, design).slice(0, SHOWN).map(({ cause, total }) => ({ cause, total })),
+      root: verdict.causes.length && game.classified ? this.classOf(verdict.causes[0], design) : null,
+      useless: game.unhelpful(run, design, level).flatMap((u) => (u.why === 'idle' ? [] : [design.nodes[u.node].kind])),
       points: level.kind === 'advanced' ? (this.game.pointsOf(level, verdict)?.total ?? null) : null,
       medal: verdict.passed ? this.game.medalOf(level.id, verdict.cost, verdict.total ? verdict.ok / verdict.total : 1) : null,
     }
   }
 
+  /** A classe de uma causa, pra tabela: a do motor, separada por quem segurava ou por onde faltou força. */
+  classOf(cause: Cause, design: Design): CauseClass {
+    const kind = design.nodes[cause.node].kind
+    switch (this.game.rootOf(cause, design)) {
+      case 'wiring':
+        return 'fio'
+      case 'crash':
+        return 'queda'
+      case 'guard':
+        return 'corte'
+      case 'waiting':
+        return design.nodes[cause.behind!].kind === 'partner' ? 'espera-parceiro' : 'espera-banco'
+      case 'capacity':
+        // Quem desistiu com a espera mais longa no serviço de fora estava esperando por ele.
+        return kind === 'partner' ? 'espera-parceiro' : kind === 'server' ? 'forca-servidor' : kind === 'db' || kind === 'replica' ? 'forca-dados' : 'forca-outra'
+    }
+  }
+
   /** O ensaio de uma montagem exatamente na ordem em que ela está, com a regra da prancha. */
   run(build: Build, level: GameLevel = this.level): Result {
-    return this.read(this.game.runTest(this.toDesign(build), level))
+    const design = this.toDesign(build)
+    return this.read(this.game.runTest(design, level), design)
   }
 
   /**

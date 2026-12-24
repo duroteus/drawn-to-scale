@@ -815,7 +815,11 @@ describe('entrevista: feed de rede social', () => {
   it('3: o desenho da etapa 2 reprova quando o banco cai: a réplica que assume lota, e a entrega para', () => {
     const { res, design } = attempt('feed-3', (d) => feed(d, 2))
     expect(failed(res)).toEqual(['success', 'success', 'jobs'])
-    expect(topCause(res, design)).toBe('overload@replica')
+    // A maior perda é dos servidores com as vagas presas esperando a réplica; logo depois vem a dela mesma.
+    const [first, ...rest] = res.verdict.causes
+    expect(topCause(res, design)).toMatch(/^overload@server/)
+    expect(design.nodes[first.behind!].kind).toBe('replica')
+    expect(rest.some((c) => c.reason === 'overload' && design.nodes[c.node].kind === 'replica')).toBe(true)
   })
 
   it('3: sem qualquer peça, ou sem o fio dos workers pras réplicas, reprova, e não é questão de sorte', () => {

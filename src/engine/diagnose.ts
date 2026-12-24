@@ -123,6 +123,110 @@ export function loadOf(run: SimRun, piece: number, reqs: ReqRec[]): NonNullable<
   return { of, parts: parts.sort((a, b) => b.count - a.count) }
 }
 
+/** Causas iguais em peças iguais: a de mais pedidos fala pelas outras, e o laudo mostra uma linha só. */
+export interface CauseGroup {
+  /** A que representa o grupo: a primeira da lista, que é a de mais pedidos. */
+  cause: Cause
+  /** Todas, a representante primeiro. */
+  members: Cause[]
+  /** Os pedidos de todas, somados. */
+  total: number
+}
+
+/**
+ * O que precisa ser igual pra duas causas valerem a mesma explicação e o mesmo conselho: o
+ * motivo, o tipo e a máquina da peça, quem segurava, e o que mais chegava em quem segurava.
+ */
+function sameAs(c: Cause, design: Design): string {
+  const node = design.nodes[c.node]
+  const limit = c.reason === 'late' ? `${c.req.max}/${c.req.kinds?.join('+') ?? ''}` : ''
+  const tried = 'after' in c ? `${c.after}/${c.tries}` : ''
+  const parts = [c.reason, node.kind, c.job, node.size ?? 1, node.machine ?? '', node.locked ?? false, c.behind ?? '', c.load?.parts[0].kind ?? '', c.spare === undefined ? '' : 'spare', c.waste?.kind ?? '', limit, tried]
+  return parts.join('|')
+}
+
+/** As causas juntas por igualdade, na ordem em que cada grupo aparece primeiro. */
+export function grouped(causes: readonly Cause[], design: Design): CauseGroup[] {
+  const groups = new Map<string, CauseGroup>()
+  for (const c of causes) {
+    const key = sameAs(c, design)
+    const known = groups.get(key)
+    if (known) {
+      known.members.push(c)
+      known.total += c.count
+    } else groups.set(key, { cause: c, members: [c], total: c.count })
+  }
+  return [...groups.values()]
+}
+
+/**
+ * Uma peça que está na folha, custa, e não ajudou neste ensaio:
+ * - `idle`: não recebeu nenhum pedido (está solta, ou sobrando);
+ * - `no-cut`: limitador que deixou passar tudo: não veio ninguém pra cortar;
+ * - `no-hit`: cache ou CDN que quase nunca tinha a resposta: aqui pouco se repete;
+ * - `never-open`: disjuntor que não abriu nem desistiu de nenhuma chamada: o serviço de fora não travou;
+ * - `spare`: réplica sem a qual o ensaio dá no mesmo, ou melhor (`ok` é quantos pedidos
+ *   foram atendidos sem ela; `with`, com ela).
+ */
+export type Unhelpful =
+  | { node: number; why: 'idle' }
+  | { node: number; why: 'no-cut'; passed: number }
+  | { node: number; why: 'no-hit'; hits: number; of: number }
+  | { node: number; why: 'never-open' }
+  | { node: number; why: 'spare'; ok: number; with: number; total: number }
+
+/** Abaixo disto de acerto, o cache ou a CDN não está tirando trabalho de ninguém. */
+const FEW_HITS = 0.15
+/** Com menos consultas que isto, a taxa de acerto ainda não diz nada. */
+const ENOUGH_LOOKUPS = 20
+
+/**
+ * As peças que o próprio ensaio mostra que não ajudaram, sem precisar refazer nada. Só peça
+ * que o jogador pode tirar: dizer que sobra o que veio com a prancha não serve pra nada.
+ * (A que não recebeu nenhum pedido entra mesmo assim: aí o recado é que ela está solta.)
+ */
+export function unused(run: SimRun, design: Design): Unhelpful[] {
+  const { frames, stats } = run
+  const out: Unhelpful[] = []
+  // O máximo que um cache deste tamanho poderia acertar: os pedidos de gente deste tipo, na
+  // ordem em que chegaram, passados por um cache que já começa ligado e nunca erra. Se nem
+  // assim acerta, o problema não é ele estar frio ou atrás de um servidor lotado: é que aqui
+  // quase nada se repete.
+  const repeats = (kind: ReqRec['kind'], cap: number): boolean => {
+    const kept = new Map<number, true>()
+    let hits = 0
+    let total = 0
+    for (const r of run.reqs) {
+      if (r.bot || r.kind !== kind) continue
+      total++
+      if (kept.delete(r.key)) hits++
+      kept.set(r.key, true)
+      // Cheio, sai o que foi pedido há mais tempo.
+      if (kept.size > cap) kept.delete(kept.keys().next().value!)
+    }
+    return total < ENOUGH_LOOKUPS || hits >= total * FEW_HITS
+  }
+  design.nodes.forEach((node, i) => {
+    if (node.kind === 'client') return
+    const { received, rejected, hits, misses } = stats[i]
+    if (received === 0) return void out.push({ node: i, why: 'idle' })
+    if (node.fixed) return
+    if (node.kind === 'limiter' && rejected === 0) return void out.push({ node: i, why: 'no-cut', passed: received })
+    if (node.kind === 'cache' || node.kind === 'cdn') {
+      const few = hits + misses >= ENOUGH_LOOKUPS && hits < (hits + misses) * FEW_HITS
+      if (few && !repeats(node.kind === 'cache' ? 'read' : 'static', specOf(node).cap)) out.push({ node: i, why: 'no-hit', hits, of: hits + misses })
+      return
+    }
+    if (node.kind !== 'breaker') return
+    // O disjuntor ajuda de dois jeitos: abrindo, e desistindo cedo de uma chamada que demora.
+    // Só não ajudou se não fez nenhum dos dois: nenhum pedido parou nele.
+    if (run.reqs.some((r) => r.at === i)) return
+    for (let f = 0; f < frames.count; f++) if (frames.aux[f * frames.n + i] !== 0) return
+    out.push({ node: i, why: 'never-open' })
+  })
+  return out
+}
+
 /** A classe da causa: sai do motivo, da peça e de como ela está ligada. */
 export function rootOf(cause: Cause, design: Design): Root {
   const node = design.nodes[cause.node]

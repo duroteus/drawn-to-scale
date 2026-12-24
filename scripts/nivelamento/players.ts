@@ -1,6 +1,6 @@
 import { mulberry32 } from '../../src/engine/rng.ts'
 import type { Cause, Design, PieceKind } from '../../src/engine/types.ts'
-import { SHOWN, debt, failed } from './sheet.ts'
+import { debt, failed } from './sheet.ts'
 import type { Build, Option, Part, Sheet, Tried } from './sheet.ts'
 
 /**
@@ -71,6 +71,9 @@ const moreServers = (d: Desk) => {
 /** Muda a escolha que não é de máquina numa peça deste tipo: pra qualquer outra opção, ou pra que o texto diz. */
 const choose = (kind: PieceKind, to?: Option) => (d: Desk) =>
   d.sheet.moves(d.build).filter((next) => next.length === d.build.length && next.some((p, i) => p.kind === kind && p.option !== d.build[i].option && (!to || p.option === to)))
+
+/** Em quantas das vezes quem lê o laudo segue o aviso de que uma peça não ajudou, e tira ela. */
+const DROPS = 0.3
 
 /** O laudo diz que falta força no banco, mesmo quando a causa é de outra peça: ela só está esperando por ele. */
 const SLOW_DB = /com mais núcleos, o banco/
@@ -160,11 +163,18 @@ function follow(sheet: Sheet, { build, result }: Tried, rng: () => number, pick:
     const cheaper = sheet.moves(build).filter((next) => sheet.costOf(next) < result.cost)
     if (cheaper.length) return [pick(cheaper), false]
   }
-  // Das causas que o laudo mostra, escolhe uma: mais vezes a que perdeu mais pedidos.
-  const read = result.causes.slice(0, SHOWN).map((cause) => ({ cause, ways: adviceFor(sheet, build, cause) })).filter(({ ways }) => ways.length)
+  // O laudo diz que uma peça da folha não ajudou: quem lê às vezes tira ela, pra sobrar orçamento.
+  if (result.useless.length && rng() < DROPS) {
+    const count = (list: Build, kind: PieceKind) => list.filter((p) => p.kind === kind).length
+    const kind = pick(result.useless)
+    const without = sheet.moves(build).filter((next) => next.length === build.length - 1 && count(next, kind) === count(build, kind) - 1)
+    if (without.length) return [pick(without), false]
+  }
+  // Das linhas que o laudo mostra, escolhe uma: mais vezes a que perdeu mais pedidos.
+  const read = result.shown.map(({ cause, total }) => ({ total, ways: adviceFor(sheet, build, cause) })).filter(({ ways }) => ways.length)
   if (!read.length) return [pick(sheet.moves(build)), true]
-  let x = rng() * read.reduce((sum, { cause }) => sum + cause.count, 0)
-  const chosen = read.find(({ cause }) => (x -= cause.count) < 0) ?? read[0]
+  let x = rng() * read.reduce((sum, { total }) => sum + total, 0)
+  const chosen = read.find(({ total }) => (x -= total) < 0) ?? read[0]
   return [pick(pick(chosen.ways)), false]
 }
 

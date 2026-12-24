@@ -6,9 +6,9 @@ import { placeOf, requestsOf } from './game.ts'
 import type { Game, Texts } from './game.ts'
 import { CAP } from './players.ts'
 import type { Difficulty } from './players.ts'
-import type { Basics, Measures, Tally } from './probes.ts'
-import { SHOWN, Sheet } from './sheet.ts'
-import type { Build, Result, Tried } from './sheet.ts'
+import type { Basics, CauseMix, Measures, Tally } from './probes.ts'
+import { CAUSE_CLASSES, SHOWN, Sheet } from './sheet.ts'
+import type { Build, CauseClass, Result, Tried } from './sheet.ts'
 
 /**
  * O que o programa escreve. Só conta o que mediu: nenhuma linha daqui diz se um número é bom
@@ -247,6 +247,42 @@ export function curveLines(rows: CurveRow[]): string[] {
   ]
 }
 
+// ───────────── causas ─────────────
+
+/** Uma linha da tabela de causas. */
+export interface CauseRow {
+  id: string
+  place: string
+  mix: CauseMix
+}
+
+const CAUSE_HEADS: Record<CauseClass, string> = {
+  fio: 'fio',
+  queda: 'queda',
+  corte: 'corte',
+  'espera-banco': 'esp.banco',
+  'espera-parceiro': 'esp.parc.',
+  'forca-servidor': 'servidor',
+  'forca-dados': 'dados',
+  'forca-outra': 'outra',
+}
+
+export function causeLines(rows: CauseRow[]): string[] {
+  const cell = (count: number, of: number) => pad(count === 0 ? '·' : percent(count, of), 11)
+  const head = [pad('prancha', 19), pad('reprovadas', 12), ...CAUSE_CLASSES.map((c) => pad(CAUSE_HEADS[c], 11)), 'sobra'].join('')
+  const covered = (c: CauseClass) => rows.filter((r) => r.mix.classes[c] > 0).length
+  return [
+    head,
+    ...rows.map(({ id, mix }) => [pad(id, 19), pad(String(mix.of), 12), ...CAUSE_CLASSES.map((c) => cell(mix.classes[c], mix.of)), mix.useless === 0 ? '·' : percent(mix.useless, mix.of)].join('')),
+    [pad('em quantas pranchas', 31), ...CAUSE_CLASSES.map((c) => pad(String(covered(c)), 11)), String(rows.filter((r) => r.mix.useless > 0).length)].join(''),
+    '',
+    'reprovadas: as montagens reprovadas que quem lê o laudo achou no caminho · cada coluna: em quantas delas a primeira linha do laudo é dessa causa (o que falta pra 100% reprovou sem perder pedido)',
+    'fio: falta uma ligação · queda: uma peça caiu ou deu defeito e ninguém assumiu · corte: limitador ou disjuntor cortando de propósito',
+    'esp.banco, esp.parc.: a peça lotou esperando o banco (ou a réplica) cheio, ou o serviço de fora lento · servidor, dados, outra: faltou força na própria peça',
+    'sobra: em quantas o laudo aponta uma peça que recebeu pedidos e não ajudou (limitador que não cortou, cache que não acerta, disjuntor parado, réplica que não fez falta)',
+  ]
+}
+
 // ───────────── ensaiar ─────────────
 
 export interface Rehearsal {
@@ -262,7 +298,7 @@ export function rehearsalLines(sheet: Sheet, texts: Texts, { build, design, run,
   const requests = requestsOf(texts, level)
   const scope = game.scopeOf(level, design)
   const { verdict } = run
-  const result = sheet.read(run)
+  const result = sheet.read(run, design)
   const lost = verdict.total - verdict.ok
   const out = [`${sheet.say(build)}  →  ${numbers(sheet, result)}`, '', verdict.passed ? 'APROVADO' : 'REPROVADO']
   for (const { req, value, pass } of verdict.checks) out.push(`  ${pass ? '✓' : '✗'} ${pad(texts.requirement.label(req, requests), 48)}${texts.requirement.value(req.type, value)}`)
@@ -287,15 +323,20 @@ export function rehearsalLines(sheet: Sheet, texts: Texts, { build, design, run,
     const tolerated = verdict.passed ? ` ${(run.cases && texts.report.toleratedCase) || texts.report.tolerated}` : ''
     out.push(`  ${lost > 0 ? texts.report.lost(lost, verdict.total) : texts.report.unfinished}${tolerated}${besides}`)
   }
-  verdict.causes.slice(0, SHOWN).forEach((cause, i) => {
+  // Causas iguais em peças iguais ocupam uma linha só, como na tela.
+  const groups = game.grouped(verdict.causes, design)
+  groups.slice(0, SHOWN).forEach(({ cause, members }, i) => {
     // A segunda e a terceira linha são a dica que abre ao passar o cursor na primeira.
     const { fix, note } = texts.advise(cause, design, scope)
-    out.push(`  ${i + 1}. ${texts.cause(cause, design, requests)}`, `     ${texts.explain(cause, design, scope)}`)
+    const same = members.length > 1 && texts.same ? ` ${texts.same(members.slice(1).map((c) => ({ piece: design.nodes[c.node], count: c.count })))}` : ''
+    out.push(`  ${i + 1}. ${texts.cause(cause, design, requests)}${same}`, `     ${texts.explain(cause, design, scope)}`)
     if (fix || note) out.push(`     ${[fix, note].filter(Boolean).join(' ')}`)
   })
-  if (verdict.causes.length > SHOWN) out.push(`  (mais ${verdict.causes.length - SHOWN} causas que a tela não mostra)`)
-  const idle = design.nodes.filter((n, i) => n.kind !== 'client' && run.stats[i].received === 0)
+  if (groups.length > SHOWN) out.push(`  (mais ${groups.length - SHOWN} causas que a tela não mostra)`)
+  const useless = game.unhelpful(run, design, level)
+  const idle = useless.flatMap((u) => (u.why === 'idle' ? [design.nodes[u.node]] : []))
   if (idle.length) out.push(`  ${texts.idle(idle)}`)
+  for (const u of useless) if (u.why !== 'idle' && texts.unhelpful) out.push(`  ${texts.unhelpful(u, design)}`)
   const gold = game.goldOf(level.id)
   if (result.medal && gold) {
     const goal = texts.medals.goal(gold.success === undefined ? null : texts.format.rate(gold.success), texts.format.money(gold.cost))

@@ -3260,6 +3260,46 @@ function loadOf(run, piece, reqs) {
 		parts: parts.sort((a, b) => b.count - a.count)
 	};
 }
+/**
+* O que precisa ser igual pra duas causas valerem a mesma explicação e o mesmo conselho: o
+* motivo, o tipo e a máquina da peça, quem segurava, e o que mais chegava em quem segurava.
+*/
+function sameAs(c, design) {
+	const node = design.nodes[c.node];
+	const limit = c.reason === "late" ? `${c.req.max}/${c.req.kinds?.join("+") ?? ""}` : "";
+	const tried = "after" in c ? `${c.after}/${c.tries}` : "";
+	return [
+		c.reason,
+		node.kind,
+		c.job,
+		node.size ?? 1,
+		node.machine ?? "",
+		node.locked ?? false,
+		c.behind ?? "",
+		c.load?.parts[0].kind ?? "",
+		c.spare === void 0 ? "" : "spare",
+		c.waste?.kind ?? "",
+		limit,
+		tried
+	].join("|");
+}
+/** As causas juntas por igualdade, na ordem em que cada grupo aparece primeiro. */
+function grouped(causes, design) {
+	const groups = /* @__PURE__ */ new Map();
+	for (const c of causes) {
+		const key = sameAs(c, design);
+		const known = groups.get(key);
+		if (known) {
+			known.members.push(c);
+			known.total += c.count;
+		} else groups.set(key, {
+			cause: c,
+			members: [c],
+			total: c.count
+		});
+	}
+	return [...groups.values()];
+}
 // src/engine/rng.ts
 /** Gerador pseudoaleatório com semente: o mesmo ensaio dá sempre o mesmo resultado. */
 function mulberry32(seed) {
@@ -4848,8 +4888,9 @@ function causes(run, design, level, checks) {
 		const waste = wasteAt(run, design, level, c.node);
 		if (waste) c.waste = waste;
 	}
-	const late = all.filter((c) => SERVED.includes(c.reason));
-	const lost = all.filter((c) => !SERVED.includes(c.reason));
+	const ranked = grouped(all, design).sort((a, b) => b.total - a.total).flatMap((group) => group.members);
+	const late = ranked.filter((c) => SERVED.includes(c.reason));
+	const lost = ranked.filter((c) => !SERVED.includes(c.reason));
 	if (checks.some((c) => !c.pass && c.req.type === "partner")) lost.sort((a, b) => Number(b.reason === "no-partner") - Number(a.reason === "no-partner"));
 	const failed = (type) => checks.some((c) => !c.pass && c.req.type === type);
 	const rank = (c) => !c.job ? 2 : c.reason === "db-down" || c.reason === "worker-no-db" ? 0 : 1;

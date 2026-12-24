@@ -1,4 +1,5 @@
-import { overBudgetOnly, tooOld, tooSlow } from '../engine/evaluate.ts'
+import { useMemo } from 'react'
+import { grouped, overBudgetOnly, tooOld, tooSlow, unhelpful } from '../engine/evaluate.ts'
 import { useT, wordsOf } from '../i18n/index.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
@@ -128,10 +129,16 @@ export function Laudo() {
   const progress = useStore(game, (s) => s.progress[s.levelId])
   const attempts = useStore(game, (s) => s.revisions[s.levelId]?.length ?? 0)
   const t = useT()
+  // Peça que custa e não ajudou. Conferir a réplica refaz o ensaio sem ela: uma vez por resultado.
+  const useless = useMemo(
+    () => (result && design && run && shown ? unhelpful({ ...run, verdict: shown, ...(result.cases ? { cases: result.cases } : {}) }, design, level) : []),
+    [result, design, run, shown, level],
+  )
   if (!result || !design || !run || !shown) return null
 
   const { verdict } = result
-  const causes = shown.causes.slice(0, 4)
+  // Causas iguais em peças iguais ocupam uma linha só: sobra lugar pras que são diferentes.
+  const causes = grouped(shown.causes, design).slice(0, 4)
   const lost = shown.total - shown.ok
   const over = overBudgetOnly(shown)
   const slow = tooSlow(shown)
@@ -142,8 +149,10 @@ export function Laudo() {
   const medal = medalOf(level.id, verdict.cost, successOf(result))
   const gold = goldOf(level.id)
   const points = level.kind === 'advanced' ? pointsOf(level, verdict) : null
-  // Peça que não recebeu nada está solta ou sobrando: custa e não ajuda.
-  const idle = design.nodes.filter((n, i) => n.kind !== 'client' && run.stats[i].received === 0)
+  // A que não recebeu nada (solta ou sobrando) vai numa linha só; as outras, uma linha cada,
+  // dizendo o que deixaram de fazer.
+  const idle = useless.flatMap((u) => (u.why === 'idle' ? [design.nodes[u.node]] : []))
+  const unneeded = useless.flatMap((u) => (u.why === 'idle' ? [] : [u]))
 
   // Aprovou: a frase pronta pra mostrar o resultado, com o link da prancha. Fica no próprio
   // quadro da medalha (ou da nota, no avançado), que é o que se compartilha.
@@ -218,15 +227,19 @@ export function Laudo() {
             {besides}
           </p>
         )}
-        {(causes.length > 0 || idle.length > 0) && (
+        {(causes.length > 0 || useless.length > 0) && (
           <ul className={`laudo__causes pencil${shown.passed ? ' is-tolerated' : ''}`}>
             {/* Cada linha tem uma dica: passando o cursor, ela explica por que aquilo acontece e o que evitaria. */}
-            {causes.map((c, i) => (
-              <Hint key={i} tag="li" tip={<CauseTip causes={[c]} design={design} />}>
-                {t.cause(c, design, wordsOf(t, level).requests)}
+            {causes.map(({ cause, members }, i) => (
+              <Hint key={i} tag="li" tip={<CauseTip causes={[cause]} design={design} />}>
+                {t.cause(cause, design, wordsOf(t, level).requests)}
+                {members.length > 1 && ` ${t.same(members.slice(1).map((c) => ({ piece: design.nodes[c.node], count: c.count })))}`}
               </Hint>
             ))}
             {idle.length > 0 && <li>{t.idle(idle)}</li>}
+            {unneeded.map((u) => (
+              <li key={u.node}>{t.unhelpful(u, design)}</li>
+            ))}
           </ul>
         )}
       </section>

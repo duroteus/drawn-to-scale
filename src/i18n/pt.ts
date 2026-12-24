@@ -1825,9 +1825,29 @@ export const pt: Messages = {
   mark,
   explain,
   advise,
+  same(others) {
+    // Muitas peças: os nomes todos fariam a linha maior do que as que ela substitui.
+    if (others.length > 3) return `O mesmo em outras ${others.length} peças iguais: mais ${others.reduce((sum, o) => sum + o.count, 0)} ao todo.`
+    return `O mesmo com ${format.list(others.map((o) => `${the(o.piece)} (${o.count})`))}.`
+  },
   idle(nodes) {
     const names = cap(format.list(nodes.map(the)))
     return nodes.length === 1 ? `${names} não recebeu nenhum pedido.` : `${names} não receberam nenhum pedido.`
+  },
+  unhelpful(item, design) {
+    const N = The(design.nodes[item.node])
+    switch (item.why) {
+      case 'no-cut':
+        return `${N} deixou passar todos os ${item.passed} pedidos: neste ensaio não veio ninguém pra cortar.`
+      case 'no-hit':
+        return `${N} só tinha a resposta guardada em ${item.hits} de ${item.of} pedidos: aqui quase nada se repete.`
+      case 'never-open':
+        return `${N} não abriu nenhuma vez: o serviço de fora não travou neste ensaio.`
+      case 'spare': {
+        const served = item.ok === item.with ? `os mesmos ${item.ok} de ${item.total} pedidos` : `${item.ok} de ${item.total} pedidos, contra ${item.with} com ela na folha`
+        return `${N} não fez falta: o ensaio refeito sem essa peça atendeu ${served}.`
+      }
+    }
   },
   notice(n) {
     switch (n.type) {

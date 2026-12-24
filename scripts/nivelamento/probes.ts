@@ -3,7 +3,8 @@ import type { Cause, Design, MachineId, PieceKind, Requirement, Size } from '../
 import type { GameLevel } from '../../src/game/levels.ts'
 import { adviceFor, difficulty, firstBuild, weakPiece } from './players.ts'
 import type { Difficulty } from './players.ts'
-import { SHOWN, Sheet, debt, failed } from './sheet.ts'
+import { CAUSE_CLASSES, Sheet, debt, failed } from './sheet.ts'
+import type { CauseClass } from './sheet.ts'
 import type { Build, Option, Result, Tried } from './sheet.ts'
 
 /**
@@ -317,9 +318,9 @@ export function reportCheck(sheet: Sheet, failing: Tried[], limit: number): Repo
     // Compara sempre com a mesma peça caindo: senão a troca mudaria também o acidente.
     const victim = sheet.victimOf(design, run)
     const level: GameLevel = victim ? sheet.aimedAt(victim) : sheet.level
-    const base = sheet.read(run)
-    const again = (next: Design) => sheet.read(game.runTest(next, level))
-    const shown = result.causes.slice(0, SHOWN)
+    const base = sheet.read(run, design)
+    const again = (next: Design) => sheet.read(game.runTest(next, level), next)
+    const shown = result.shown.map(({ cause }) => cause)
 
     for (const cause of shown) {
       const node = design.nodes[weakPiece(sheet, design, cause)]
@@ -481,4 +482,26 @@ function stageBefore(sheet: Sheet): Measures['previous'] {
     checked: approved.length,
     passed: approved.filter((build) => sheet.test(build).result.passed).length,
   }
+}
+
+/** De que as reprovadas de uma prancha reprovam: quantas em cada classe de causa, e em quantas o laudo aponta peça que não ajudou. */
+export interface CauseMix {
+  of: number
+  classes: Record<CauseClass, number>
+  useless: number
+}
+
+/**
+ * As reprovadas que quem lê o laudo acha no caminho, pela classe da primeira linha do laudo.
+ * Serve pra ver o que cada prancha ensina a diagnosticar, e que causa nenhuma prancha cobre.
+ */
+export function causeMix(sheet: Sheet, games: number): CauseMix {
+  const { failures } = difficulty(sheet, 'laudo', games)
+  const classes = Object.fromEntries(CAUSE_CLASSES.map((c) => [c, 0])) as Record<CauseClass, number>
+  let useless = 0
+  for (const { result } of failures) {
+    if (result.root) classes[result.root]++
+    if (result.useless.length) useless++
+  }
+  return { of: failures.length, classes, useless }
 }

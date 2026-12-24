@@ -1764,7 +1764,26 @@ export const en: Messages = {
   mark,
   explain,
   advise,
+  same(others) {
+    if (others.length > 3) return `The same at ${others.length} other parts like it: ${others.reduce((sum, o) => sum + o.count, 0)} more in all.`
+    return `The same for ${format.list(others.map((o) => `${the(o.piece)} (${o.count})`))}.`
+  },
   idle: (nodes) => `${cap(format.list(nodes.map(the)))} didn't get a single request.`,
+  unhelpful(item, design) {
+    const N = The(design.nodes[item.node])
+    switch (item.why) {
+      case 'no-cut':
+        return `${N} let all ${item.passed} requests through: in this test there was nobody to cut.`
+      case 'no-hit':
+        return `${N} only had the answer stored for ${item.hits} of ${item.of} requests: almost nothing repeats here.`
+      case 'never-open':
+        return `${N} never opened: the outside service didn't stall in this test.`
+      case 'spare': {
+        const served = item.ok === item.with ? `the same ${item.ok} of ${item.total} requests` : `${item.ok} of ${item.total} requests, against ${item.with} with it on the sheet`
+        return `${N} wasn't needed: run again without that part, the test served ${served}.`
+      }
+    }
+  },
   notice(n) {
     switch (n.type) {
       case 'wire-refused':

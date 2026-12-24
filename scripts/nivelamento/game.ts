@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { LossBeside } from '../../src/engine/evaluate.ts'
+import type { CauseGroup, LossBeside, Unhelpful } from '../../src/engine/evaluate.ts'
 import type { Machine, PieceSpec, SPEED } from '../../src/engine/pieces.ts'
 import type { Cause, ChoiceId, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
@@ -56,6 +56,10 @@ export interface Texts extends Record<ChoiceId, ChoiceText> {
   }
   event(event: SimEvent, design: Design, words: { phases: string[]; requests: Vocab }): string
   idle(pieces: Pick<PieceNode, 'kind' | 'tag'>[]): string
+  /** Só existe nas versões do jogo em que o laudo junta as peças iguais numa linha. */
+  same?(others: { piece: Pick<PieceNode, 'kind' | 'tag'>; count: number }[]): string
+  /** Só existe nas versões do jogo em que o laudo aponta a peça que não ajudou. */
+  unhelpful?(item: Exclude<Unhelpful, { why: 'idle' }>, design: Design): string
   cause(cause: Cause, design: Design, requests: Vocab): string
   explain(cause: Cause, design: Design, scope: Scope): string
   advise(cause: Cause, design: Design, scope: Scope): { fix: string; note: string }
@@ -87,7 +91,8 @@ type Modules = typeof import('../../src/engine/evaluate.ts') &
   typeof import('../../src/game/solutions.ts')
 
 /** O jogo carregado de uma pasta: as regras, as pranchas e os textos dos dois idiomas. */
-export type Game = Modules & { root: string; pt: Texts; en: Texts }
+/** `classified`: esta versão do jogo diz a classe de cada causa do laudo (`rootOf`). As antigas não. */
+export type Game = Modules & { root: string; pt: Texts; en: Texts; classified: boolean }
 
 const MODULES = ['engine/evaluate', 'engine/pieces', 'game/levels', 'game/medals', 'game/points', 'game/scope', 'game/score', 'game/solutions']
 
@@ -101,8 +106,14 @@ export async function loadGame(root: string = HOME): Promise<Game> {
   const load = (name: string) => import(pathToFileURL(join(src, `${name}.ts`)).href)
   const [pt, en, ...modules] = await Promise.all(['i18n/pt', 'i18n/en', ...MODULES].map(load))
   const game = Object.assign({}, ...modules, { root: resolve(root), pt: pt.pt, en: en.en })
+  game.classified = typeof game.rootOf === 'function'
   // Nas versões sem `CHOICES`, a única escolha que não era de máquina era o algoritmo do balanceador.
   game.CHOICES ??= { balance: { kind: 'lb', options: game.BALANCES, open: (level: GameLevel) => level.packets !== undefined } }
+  // Nas versões em que o laudo não juntava as peças iguais, cada causa era uma linha, e a única
+  // peça que ele apontava como parada era a que não tinha recebido nada.
+  game.grouped ??= (causes: Cause[]): CauseGroup[] => causes.map((cause) => ({ cause, members: [cause], total: cause.count }))
+  game.unhelpful ??= (run: { stats: { received: number }[] }, design: Design): Unhelpful[] =>
+    design.nodes.flatMap((n, node) => (n.kind !== 'client' && run.stats[node].received === 0 ? [{ node, why: 'idle' as const }] : []))
   return game
 }
 

@@ -1,7 +1,9 @@
 import { balanceOf, chosen, insistsNow, specOf, workMs } from './pieces.ts'
-import { heldBy, loadOf } from './diagnose.ts'
+import { grouped, heldBy, loadOf, unused } from './diagnose.ts'
+import type { Unhelpful } from './diagnose.ts'
+import { removePiece } from './design.ts'
 import { simulate } from './simulate.ts'
-import type { Cause, Check, CrashCase, Design, Level, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
+import type { Cause, Check, CrashCase, Design, Level, PieceKind, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
 
 export function costOf(design: Design, level?: Pick<Level, 'packets'>): number {
   let total = 0
@@ -248,8 +250,13 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
     const waste = wasteAt(run, design, level, c.node)
     if (waste) c.waste = waste
   }
-  const late = all.filter((c) => SERVED.includes(c.reason))
-  const lost = all.filter((c) => !SERVED.includes(c.reason))
+  // Causas iguais em peças iguais pesam juntas: três servidores que recusaram 3 pedidos cada
+  // explicam mais do ensaio do que uma peça sozinha que recusou 8.
+  const ranked = grouped(all, design)
+    .sort((a, b) => b.total - a.total)
+    .flatMap((group) => group.members)
+  const late = ranked.filter((c) => SERVED.includes(c.reason))
+  const lost = ranked.filter((c) => !SERVED.includes(c.reason))
   // Reprovou porque nem toda gravação tinha caminho até o serviço de fora: o servidor sem o fio
   // é a causa que explica, mesmo tendo levado menos pedidos que as outras.
   if (checks.some((c) => !c.pass && c.req.type === 'partner')) lost.sort((a, b) => Number(b.reason === 'no-partner') - Number(a.reason === 'no-partner'))
@@ -265,6 +272,9 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
   if (!lossFails(checks)) return [...late, ...lost]
   return [...lost.slice(0, 1), ...late.slice(0, 1), ...lost.slice(1), ...late.slice(1)]
 }
+
+export { grouped, rootOf } from './diagnose.ts'
+export type { CauseGroup, Unhelpful } from './diagnose.ts'
 
 const lossFails = (checks: Check[]): boolean => checks.some((c) => !c.pass && (c.req.type === 'success' || c.req.type === 'jobs' || c.req.type === 'partner'))
 
@@ -338,4 +348,44 @@ export function runTest(design: Design, level: Level): SimResult {
     if (isWorse(c.verdict, all[worst].verdict)) worst = i
   })
   return { ...all[worst].run, verdict: all[worst].verdict, cases: { all, worst } }
+}
+
+/**
+ * Tirando a peça, o ensaio não piora: atende pelo menos os mesmos pedidos, o que passava
+ * continua passando, e o que reprovava não fica mais longe de passar. No tempo de resposta,
+ * que balança um pouco de um ensaio pro outro, vale uma folga pequena.
+ */
+function noWorse(without: Verdict, having: Verdict): boolean {
+  if (without.ok < having.ok) return false
+  return having.checks.every((check, i) => {
+    if (check.req.type === 'budget') return true
+    const now = without.checks[i]
+    if (check.pass) return now.pass
+    if (Number.isNaN(now.value)) return false
+    if (Number.isNaN(check.value)) return true
+    return 'min' in check.req ? now.value >= check.value - 1e-9 : now.value <= check.value * 1.02
+  })
+}
+
+/**
+ * As peças da folha que não ajudaram neste ensaio: custam e não mudam o resultado. O que o
+ * próprio ensaio mostra (`unused`), mais a réplica, que precisa de prova: ela sempre recebe
+ * leitura, e só refazendo o ensaio sem ela dá pra dizer que o banco daria conta sozinho.
+ *
+ * Refazer custa um ensaio a mais, então só acontece quando há réplica pra conferir. Fica de
+ * fora a prancha em que um banco cai, falha ou fica lento (a réplica está ali pra isso) e a
+ * que escolhe quem cai entre várias peças (seriam vários ensaios).
+ */
+export function unhelpful(result: SimResult, design: Design, level: Level): Unhelpful[] {
+  const out = unused(result, design)
+  const kindOf = (id: string) => design.nodes.find((n) => n.id === id)?.kind
+  const data = (kind: PieceKind | undefined) => kind === 'db' || kind === 'replica'
+  if (result.cases || level.events.some(({ target }) => data('kind' in target ? target.kind : kindOf(target.id)))) return out
+  // A última réplica do desenho: com duas, tirar uma ainda deixa a outra dividindo as leituras.
+  const node = design.nodes.findLastIndex((n) => n.kind === 'replica' && !n.fixed)
+  if (node < 0 || out.some((u) => u.node === node)) return out
+  const without = runTest(removePiece(design, design.nodes[node].id), level).verdict
+  const having = result.verdict
+  if (noWorse(without, having)) out.push({ node, why: 'spare', ok: without.ok, with: having.ok, total: having.total })
+  return out
 }

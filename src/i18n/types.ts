@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import type { LossBeside } from '../engine/evaluate.ts'
+import type { LossBeside, Unhelpful } from '../engine/evaluate.ts'
 import type { ChoiceRules, Machine, PieceSpec, SPEED } from '../engine/pieces.ts'
 import type { Cause, ChoiceId, Choices, Design, Level, PieceKind, PieceNode, ReqKind, Requirement, SimEvent, Size } from '../engine/types.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -223,8 +223,15 @@ export interface Messages extends ChoiceTexts {
    * Qualquer um dos dois pode vir vazio.
    */
   advise(cause: Cause, design: Design, scope: Scope): { fix: string; note: string }
+  /**
+   * O fim da linha de uma causa que se repetiu em outras peças iguais: quais, e com quantos
+   * pedidos cada. O laudo mostra uma linha só, a da peça que perdeu mais.
+   */
+  same(others: { piece: PieceRef; count: number }[]): string
   /** Peças que passaram o ensaio inteiro sem receber nada: ou estão soltas, ou sobrando. */
   idle(nodes: PieceRef[]): string
+  /** Uma peça que recebeu pedidos e mesmo assim não ajudou: o que ela (não) fez no ensaio. */
+  unhelpful(item: Exclude<Unhelpful, { why: 'idle' }>, design: Design): string
   notice(notice: Notice): string
 
   levels: Record<LevelId, LevelText>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runTest } from '../engine/evaluate.ts'
+import { grouped, runTest, unhelpful } from '../engine/evaluate.ts'
 import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
 import type { Cause, Design, FailReason, Load, PieceKind, PieceNode, Refill, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
@@ -574,7 +574,8 @@ describe('narração e laudo', () => {
     it(`${level.id}: o ensaio de verdade é narrado inteiro nos dois idiomas`, () => {
       for (const design of [level.preset, solve(level)]) {
         const res = runTest(design, level)
-        const idle = design.nodes.filter((n, i) => n.kind !== 'client' && res.stats[i].received === 0)
+        const useless = unhelpful(res, design, level)
+        const idle = useless.flatMap((u) => (u.why === 'idle' ? [design.nodes[u.node]] : []))
         for (const code of LOCALES) {
           const t = ALL[code]
           const words = wordsOf(t, level)
@@ -590,6 +591,10 @@ describe('narração e laudo', () => {
             if (note) sound(note, `${code}: aviso ${cause.reason}`)
           }
           if (idle.length) sound(t.idle(idle), `${code}: peças paradas`)
+          for (const u of useless) if (u.why !== 'idle') sound(t.unhelpful(u, design), `${code}: peça que não ajudou`)
+          for (const { members } of grouped(res.verdict.causes, design)) {
+            if (members.length > 1) sound(t.same(members.slice(1).map((c) => ({ piece: design.nodes[c.node], count: c.count }))), `${code}: peças iguais`)
+          }
           for (const check of res.verdict.checks) {
             sound(t.requirement.label(check.req, words.requests), `${code}: requisito`)
             sound(t.requirement.value(check.req.type, check.value), `${code}: valor`)
@@ -684,6 +689,17 @@ describe('português', () => {
     expect(list(['a', 'b', 'c'])).toBe('a, b e c')
     expect(pt.idle([server])).toBe('O Servidor A não recebeu nenhum pedido.')
     expect(pt.idle([server, queue])).toBe('O Servidor A e a Fila não receberam nenhum pedido.')
+    // A mesma causa em outras peças iguais fecha a linha da primeira: com poucas, pelo nome.
+    const twin = (tag: string, count: number) => ({ piece: piece('server', tag), count })
+    expect(pt.same([twin('C', 3)])).toBe('O mesmo com o Servidor C (3).')
+    expect(pt.same([twin('C', 3), twin('B', 2)])).toBe('O mesmo com o Servidor C (3) e o Servidor B (2).')
+    expect(pt.same([twin('B', 9), twin('C', 8), twin('D', 5), twin('E', 4)])).toBe('O mesmo em outras 4 peças iguais: mais 26 ao todo.')
+    // A peça que recebeu pedidos e não ajudou: o que ela deixou de fazer.
+    expect(pt.unhelpful({ node: at('limiter'), why: 'no-cut', passed: 378 }, everything)).toBe('O Limitador deixou passar todos os 378 pedidos: neste ensaio não veio ninguém pra cortar.')
+    expect(pt.unhelpful({ node: at('cache'), why: 'no-hit', hits: 6, of: 164 }, everything)).toBe('O Cache só tinha a resposta guardada em 6 de 164 pedidos: aqui quase nada se repete.')
+    expect(pt.unhelpful({ node: at('breaker'), why: 'never-open' }, everything)).toBe('O Disjuntor não abriu nenhuma vez: o serviço de fora não travou neste ensaio.')
+    expect(pt.unhelpful({ node: at('replica'), why: 'spare', ok: 544, with: 544, total: 545 }, everything)).toBe('A Réplica não fez falta: o ensaio refeito sem essa peça atendeu os mesmos 544 de 545 pedidos.')
+    expect(pt.unhelpful({ node: at('replica'), why: 'spare', ok: 540, with: 537, total: 545 }, everything)).toBe('A Réplica não fez falta: o ensaio refeito sem essa peça atendeu 540 de 545 pedidos, contra 537 com ela na folha.')
   })
 
   it('conta o que aconteceu, onde e quantas vezes', () => {
@@ -1100,6 +1116,13 @@ describe('inglês', () => {
     expect(list(['a', 'b', 'c'])).toBe('a, b, and c')
     expect(en.idle([server])).toBe("Server A didn't get a single request.")
     expect(en.idle([queue, server])).toBe("The Queue and Server A didn't get a single request.")
+    const twin = (tag: string, count: number) => ({ piece: piece('server', tag), count })
+    expect(en.same([twin('C', 3), twin('B', 2)])).toBe('The same for Server C (3) and Server B (2).')
+    expect(en.same([twin('B', 9), twin('C', 8), twin('D', 5), twin('E', 4)])).toBe('The same at 4 other parts like it: 26 more in all.')
+    expect(en.unhelpful({ node: at('limiter'), why: 'no-cut', passed: 378 }, everything)).toBe('The Limiter let all 378 requests through: in this test there was nobody to cut.')
+    expect(en.unhelpful({ node: at('cache'), why: 'no-hit', hits: 6, of: 164 }, everything)).toBe('The Cache only had the answer stored for 6 of 164 requests: almost nothing repeats here.')
+    expect(en.unhelpful({ node: at('breaker'), why: 'never-open' }, everything)).toBe("The Breaker never opened: the outside service didn't stall in this test.")
+    expect(en.unhelpful({ node: at('replica'), why: 'spare', ok: 544, with: 544, total: 545 }, everything)).toBe("The Replica wasn't needed: run again without that part, the test served the same 544 of 545 requests.")
   })
 
   it('concorda em número', () => {

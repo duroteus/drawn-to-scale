@@ -6,9 +6,9 @@ import type { GameLevel } from '../../src/game/levels.ts'
 import { changes } from './changes.ts'
 import { loadGame, placeOf, sheetById } from './game.ts'
 import type { Game } from './game.ts'
-import { curveLines, heading, measureLines, rehearsalLines, rulesLines, sheetLines } from './print.ts'
-import type { CurveRow } from './print.ts'
-import { FULL, basics, measure, passesWithOtherTraffic } from './probes.ts'
+import { causeLines, curveLines, heading, measureLines, rehearsalLines, rulesLines, sheetLines } from './print.ts'
+import type { CauseRow, CurveRow } from './print.ts'
+import { FULL, basics, causeMix, measure, passesWithOtherTraffic } from './probes.ts'
 import { Sheet } from './sheet.ts'
 
 const HELP = `Mede o nivelamento das pranchas do Drawn to Scale. Não muda nenhum arquivo.
@@ -20,6 +20,7 @@ const HELP = `Mede o nivelamento das pranchas do Drawn to Scale. Não muda nenhu
   ver <pranchas>              tudo o que o jogador lê, nos dois idiomas, e o que os dados dizem
   medir <pranchas>            as medidas de cada prancha: dificuldade, atalhos, quem cai, sorte e laudo
   curva <pranchas>            a dificuldade de várias pranchas lado a lado, na ordem do jogo
+  causas <pranchas>           de que as reprovadas de cada prancha reprovam: a causa da primeira linha do laudo
   ensaiar <prancha> "<montagem>"
                               roda uma montagem e mostra o que o jogador veria no fim do ensaio
 
@@ -48,15 +49,16 @@ const TRACKS: Record<string, (level: GameLevel) => boolean> = {
 }
 
 interface Job {
-  command: 'medir' | 'curva'
+  command: 'medir' | 'curva' | 'causas'
   id: string
 }
 
 /** O trabalho de uma prancha. Roda numa linha de execução à parte: cada uma leva de um segundo a quase um minuto. */
-function work(game: Game, { command, id }: Job): string[] | CurveRow {
+function work(game: Game, { command, id }: Job): string[] | CurveRow | CauseRow {
   const level = sheetById(game, id)
   const sheet = new Sheet(game, level)
   if (command === 'medir') return [heading(game, level), ...measureLines(sheet, measure(sheet))]
+  if (command === 'causas') return { id, place: placeOf(game, level), mix: causeMix(sheet, FULL.games) }
   const { chute, laudo, space, shortest } = basics(sheet, { games: FULL.games, climb: 1500 })
   // As montagens ficam aqui: a tabela só usa os números.
   const slim = { endings: [], failures: [] }
@@ -153,6 +155,9 @@ async function main(): Promise<void> {
     case 'medir':
     case 'curva':
       break
+    case 'causas':
+      if (!game.classified) throw new Error('Esta versão do jogo ainda não classifica as causas do laudo.')
+      break
     default:
       throw new Error(`Não existe o comando "${command}".\n\n${HELP}`)
   }
@@ -163,6 +168,7 @@ async function main(): Promise<void> {
   if (command === 'ver') return print(levels.flatMap((level) => [heading(game, level), ...sheetLines(new Sheet(game, level)), '']))
   const jobs = levels.map(({ id }) => ({ command, id }))
   if (command === 'curva') return print(curveLines(await inThreads<CurveRow>(game.root, jobs)))
+  if (command === 'causas') return print(causeLines(await inThreads<CauseRow>(game.root, jobs)))
   const measured = await inThreads<string[]>(game.root, jobs)
   print([...measured.flatMap((lines) => [...lines, '']), 'Toda montagem citada roda de novo com: node scripts/nivelamento/cli.ts ensaiar <prancha> "<montagem>"'])
 }

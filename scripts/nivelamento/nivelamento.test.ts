@@ -6,7 +6,7 @@ import { loadGame, sheetById } from './game.ts'
 import type { Game } from './game.ts'
 import { difficulty, understands } from './players.ts'
 import { numbersIn } from './print.ts'
-import { basics, drawBuilds, reportCheck, whoFalls } from './probes.ts'
+import { basics, causeMix, drawBuilds, reportCheck, whoFalls } from './probes.ts'
 import { Sheet } from './sheet.ts'
 
 /**
@@ -92,6 +92,34 @@ describe('quem lê o laudo', () => {
   })
 })
 
+describe('a tabela de causas', () => {
+  const mix = (id: string) => causeMix(new Sheet(game, sheetById(game, id)), 12)
+
+  it('conta cada reprovada numa classe só, a da primeira linha do laudo', () => {
+    const { of, classes } = mix('feed-1')
+    const counted = Object.values(classes).reduce((sum, n) => sum + n, 0)
+    expect(counted).toBeGreaterThan(3)
+    // O que falta pro total reprovou sem perder pedido: só estourou o orçamento.
+    expect(counted).toBeLessThanOrEqual(of)
+  })
+
+  it('acha em cada prancha a causa que ela ensina', () => {
+    // Feed 1: o servidor lota esperando o banco. Parceiro travou: esperando o serviço de fora.
+    expect(mix('feed-1').classes['espera-banco']).toBeGreaterThan(0)
+    expect(mix('parceiro-travou').classes['espera-parceiro']).toBeGreaterThan(0)
+    // Pane às seis: a peça cai. Sem nada de fora, ninguém espera parceiro.
+    const crash = mix('pane-as-seis').classes
+    expect(crash.queda).toBeGreaterThan(0)
+    expect(crash['espera-parceiro']).toBe(0)
+  })
+
+  it('aponta a peça que não ajudou: na etapa 2 da loja, o limitador sem robô pra cortar', () => {
+    const sheet = new Sheet(game, sheetById(game, 'loja-2'))
+    expect(sheet.test(sheet.parse('cdn limiter lb server(5) cache db queue worker(2) partner')).result.useless).toEqual(['limiter'])
+    expect(sheet.test(sheet.parse('cdn lb server(5) cache db queue worker(2) partner')).result.useless).toEqual([])
+  })
+})
+
 describe('defeitos plantados', () => {
   it('acha a prancha que não pede nada', () => {
     const easy = planted('embarque', () => ({ requirements: [{ type: 'success', min: 0.01 }, { type: 'budget', max: 2000 }] }))
@@ -162,7 +190,7 @@ describe('defeitos plantados', () => {
     expect(honest.count / honest.of).toBeLessThan(0.2)
     // Toda peça cheia vira repetição, até com o aplicativo esperando ou sem insistir.
     const blame = (causes: Cause[]) => causes.map((c): Cause => (c.node > 0 ? { ...c, waste: { kind: 'again', count: 9, of: 10 } } : c))
-    const wrong = check(failures.map((t) => ({ ...t, result: { ...t.result, causes: blame(t.result.causes) } })))
+    const wrong = check(failures.map((t) => ({ ...t, result: { ...t.result, causes: blame(t.result.causes), shown: t.result.shown.map((line) => ({ ...line, cause: blame([line.cause])[0] })) } })))
     expect(wrong.count / wrong.of).toBeGreaterThan(0.4)
   })
 })
