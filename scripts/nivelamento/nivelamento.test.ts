@@ -5,7 +5,8 @@ import { differences } from './changes.ts'
 import { loadGame, sheetById } from './game.ts'
 import type { Game } from './game.ts'
 import { difficulty, understands } from './players.ts'
-import { numbersIn } from './print.ts'
+import { laudoCheck } from './laudo.ts'
+import { laudoLines, laudoTable, numbersIn } from './print.ts'
 import { basics, causeMix, drawBuilds, reportCheck, whoFalls } from './probes.ts'
 import { Sheet } from './sheet.ts'
 
@@ -117,6 +118,82 @@ describe('a tabela de causas', () => {
     const sheet = new Sheet(game, sheetById(game, 'loja-2'))
     expect(sheet.test(sheet.parse('cdn limiter lb server(5) cache db queue worker(2) partner')).result.useless).toEqual(['limiter'])
     expect(sheet.test(sheet.parse('cdn lb server(5) cache db queue worker(2) partner')).result.useless).toEqual([])
+  })
+})
+
+describe('a conferência do laudo', () => {
+  const check = (from: Game, id: string) => {
+    const sheet = new Sheet(from, sheetById(from, id))
+    return laudoCheck(sheet, difficulty(sheet, 'laudo', 10).failures, 60)
+  }
+  const share = (t: { count: number; of: number }) => t.count / t.of
+
+  it('no jogo de verdade, quase todo conselho melhora e nenhuma reprovada fica sem saída', () => {
+    const honest = check(game, 'saiu-no-jornal')
+    expect(honest.sample).toBeGreaterThan(10)
+    expect(honest.lines.of).toBeGreaterThan(10)
+    expect(share(honest.lines)).toBeLessThan(0.2)
+    expect(share(honest.deadEnds)).toBeLessThan(0.1)
+    expect(honest.noClue.count).toBe(0)
+    expect(honest.toRead.length).toBeGreaterThan(0)
+    expect(honest.toRead.length).toBeLessThanOrEqual(3)
+  })
+
+  it('acha o conselho que não serve: o laudo que só manda pôr uma CDN onde não há arquivo pra entregar', () => {
+    // Robô na porta tem CDN no estoque e só consulta no ensaio: a CDN não muda nada.
+    const useless: Game = { ...game, pt: { ...game.pt, advise: () => ({ fix: 'Pra evitar, uma CDN entrega os arquivos sem passar pelo servidor.', note: '' }) } }
+    const wrong = check(useless, 'robo-na-porta')
+    expect(wrong.lines.of).toBeGreaterThan(5)
+    expect(share(wrong.lines)).toBeGreaterThan(0.9)
+    expect(share(wrong.deadEnds)).toBeGreaterThan(0.9)
+    expect(share(check(game, 'robo-na-porta').lines)).toBeLessThan(0.3)
+  })
+
+  it('acha o laudo que abre pelo que não tem conserto', () => {
+    // Uma linha de corte de limitador na frente de todas: o conselho dela diz que não há o que fazer.
+    const first: Cause = { reason: 'limited', node: 0, count: 999, job: false }
+    const opened = check(lying((run) => ({ ...run, verdict: { ...run.verdict, causes: run.verdict.causes.length ? [first, ...run.verdict.causes] : [] } })), 'saiu-no-jornal')
+    expect(opened.first.of).toBeGreaterThan(10)
+    expect(share(opened.first)).toBeGreaterThan(0.8)
+    const honest = check(game, 'saiu-no-jornal').first
+    expect(honest.of === 0 || share(honest) < 0.2).toBe(true)
+  })
+
+  it('acha o número da linha que não bate com o que a peça mostra', () => {
+    const inflated = check(lying((run) => ({ ...run, stats: run.stats.map((s) => ({ ...s, rejected: s.rejected * 3 + 5 })) })), 'saiu-no-jornal')
+    expect(inflated.counts.of).toBeGreaterThan(10)
+    expect(share(inflated.counts)).toBeGreaterThan(0.9)
+    expect(share(check(game, 'saiu-no-jornal').counts)).toBeLessThan(0.1)
+  })
+
+  it('acha a peça apontada como sobra que faz falta', () => {
+    // No Cardápio o cache é a ideia da prancha: um laudo que chama ele de sobra está errado.
+    const blind: Game = {
+      ...game,
+      unhelpful: (_run, design) => design.nodes.flatMap((n, node) => (n.kind === 'cache' ? [{ node, why: 'no-hit' as const, hits: 0, of: 100 }] : [])),
+    }
+    const wrong = check(blind, 'cardapio')
+    expect(wrong.useless.of).toBeGreaterThan(3)
+    expect(share(wrong.useless)).toBeGreaterThan(0.5)
+    expect(check(game, 'cardapio').useless.count).toBe(0)
+  })
+
+  it('não quebra na prancha em que ninguém reprova: não há laudo pra conferir', () => {
+    // A primeira do tutorial passa do jeito que vem.
+    const none = check(game, 'no-ar')
+    expect(none).toMatchObject({ sample: 0, toRead: [] })
+    expect(laudoLines(new Sheet(game, sheetById(game, 'no-ar')), none).join(' ')).toContain('não há laudo pra conferir')
+  })
+
+  it('escreve o bloco de cada prancha e a tabela que junta todas', () => {
+    const sheet = new Sheet(game, sheetById(game, 'saiu-no-jornal'))
+    const row = { id: 'saiu-no-jornal', check: check(game, 'saiu-no-jornal') }
+    const block = laudoLines(sheet, row.check)
+    expect(block[0]).toMatch(/^CONFERÊNCIA DO LAUDO \(reprovadas conferidas: \d+\)$/)
+    for (const question of ['1. Culpa a peça certa?', '2. O conselho funciona?', '3. A primeira linha é a que importa?', '4. Deixa sem saída?', '5. Os números batem?']) expect(block.join('\n')).toContain(question)
+    const table = laudoTable([row, row])
+    expect(table[0]).toMatch(/^prancha\s+reprovadas\s+culpa/)
+    expect(table[3]).toMatch(new RegExp(`^todas juntas\\s+${row.check.sample * 2}\\s`))
   })
 })
 

@@ -6,8 +6,9 @@ import type { GameLevel } from '../../src/game/levels.ts'
 import { changes } from './changes.ts'
 import { loadGame, placeOf, sheetById } from './game.ts'
 import type { Game } from './game.ts'
-import { causeLines, curveLines, heading, measureLines, rehearsalLines, rulesLines, sheetLines } from './print.ts'
-import type { CauseRow, CurveRow } from './print.ts'
+import { laudoOf } from './laudo.ts'
+import { causeLines, curveLines, heading, laudoLines, laudoTable, measureLines, rehearsalLines, rulesLines, sheetLines } from './print.ts'
+import type { CauseRow, CurveRow, LaudoRow } from './print.ts'
 import { FULL, basics, causeMix, measure, passesWithOtherTraffic } from './probes.ts'
 import { Sheet } from './sheet.ts'
 
@@ -21,6 +22,7 @@ const HELP = `Mede o nivelamento das pranchas do Drawn to Scale. Não muda nenhu
   medir <pranchas>            as medidas de cada prancha: dificuldade, atalhos, quem cai, sorte e laudo
   curva <pranchas>            a dificuldade de várias pranchas lado a lado, na ordem do jogo
   causas <pranchas>           de que as reprovadas de cada prancha reprovam: a causa da primeira linha do laudo
+  laudos <pranchas>           a conferência do laudo: nas reprovadas de cada prancha, fazer o que ele manda melhora?
   ensaiar <prancha> "<montagem>"
                               roda uma montagem e mostra o que o jogador veria no fim do ensaio
 
@@ -49,15 +51,25 @@ const TRACKS: Record<string, (level: GameLevel) => boolean> = {
 }
 
 interface Job {
-  command: 'medir' | 'curva' | 'causas'
+  command: 'medir' | 'curva' | 'causas' | 'laudos'
   id: string
 }
 
 /** O trabalho de uma prancha. Roda numa linha de execução à parte: cada uma leva de um segundo a quase um minuto. */
-function work(game: Game, { command, id }: Job): string[] | CurveRow | CauseRow {
+/** A conferência do laudo de uma prancha: o bloco dela já escrito, e as contas pra tabela que junta todas. */
+interface LaudoWork {
+  lines: string[]
+  row: LaudoRow
+}
+
+function work(game: Game, { command, id }: Job): string[] | CurveRow | CauseRow | LaudoWork {
   const level = sheetById(game, id)
   const sheet = new Sheet(game, level)
   if (command === 'medir') return [heading(game, level), ...measureLines(sheet, measure(sheet))]
+  if (command === 'laudos') {
+    const check = laudoOf(sheet, FULL.games, FULL.sample)
+    return { lines: [heading(game, level), ...laudoLines(sheet, check)], row: { id, check } }
+  }
   if (command === 'causas') return { id, place: placeOf(game, level), mix: causeMix(sheet, FULL.games) }
   const { chute, laudo, space, shortest } = basics(sheet, { games: FULL.games, climb: 1500 })
   // As montagens ficam aqui: a tabela só usa os números.
@@ -155,6 +167,8 @@ async function main(): Promise<void> {
     case 'medir':
     case 'curva':
       break
+    case 'laudos':
+      break
     case 'causas':
       if (!game.classified) throw new Error('Esta versão do jogo ainda não classifica as causas do laudo.')
       break
@@ -169,6 +183,11 @@ async function main(): Promise<void> {
   const jobs = levels.map(({ id }) => ({ command, id }))
   if (command === 'curva') return print(curveLines(await inThreads<CurveRow>(game.root, jobs)))
   if (command === 'causas') return print(causeLines(await inThreads<CauseRow>(game.root, jobs)))
+  if (command === 'laudos') {
+    const done = await inThreads<LaudoWork>(game.root, jobs)
+    const again = 'Toda montagem citada roda de novo com: node scripts/nivelamento/cli.ts ensaiar <prancha> "<montagem>"'
+    return print([...done.flatMap(({ lines }) => [...lines, '']), ...(done.length > 1 ? [...laudoTable(done.map(({ row }) => row)), ''] : []), again])
+  }
   const measured = await inThreads<string[]>(game.root, jobs)
   print([...measured.flatMap((lines) => [...lines, '']), 'Toda montagem citada roda de novo com: node scripts/nivelamento/cli.ts ensaiar <prancha> "<montagem>"'])
 }

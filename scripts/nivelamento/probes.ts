@@ -19,9 +19,9 @@ export interface Tally {
   example: Build | null
 }
 
-const tally = (): Tally => ({ count: 0, of: 0, example: null })
+export const tally = (): Tally => ({ count: 0, of: 0, example: null })
 
-function note(out: Tally, hit: boolean, build: Build): void {
+export function note(out: Tally, hit: boolean, build: Build): void {
   out.of++
   if (!hit) return
   out.count++
@@ -29,7 +29,7 @@ function note(out: Tally, hit: boolean, build: Build): void {
 }
 
 /** Uma amostra de até `limit`, espalhada pela lista inteira. */
-function sampled<T>(list: T[], limit: number): T[] {
+export function sampled<T>(list: T[], limit: number): T[] {
   const step = Math.max(1, Math.ceil(list.length / limit))
   return list.filter((_, i) => i % step === 0)
 }
@@ -364,7 +364,7 @@ const lost = (r: Result): number => r.total - r.ok
 /** Quantas respostas passaram do tempo, ou saíram de cópia vencida, num ensaio em que isso reprova. */
 const counted = (r: Result, reason: Cause['reason']): number => r.causes.reduce((sum, c) => sum + (c.reason === reason ? c.count : 0), 0)
 
-const failedOnly = (result: Result, type: Requirement['type']): boolean => failed(result, type) && result.checks.filter((c) => !c.pass).length === 1
+export const failedOnly = (result: Result, type: Requirement['type']): boolean => failed(result, type) && result.checks.filter((c) => !c.pass).length === 1
 
 // ───────────── a prancha inteira ─────────────
 

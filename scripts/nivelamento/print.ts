@@ -6,6 +6,7 @@ import { placeOf, requestsOf } from './game.ts'
 import type { Game, Texts } from './game.ts'
 import { CAP } from './players.ts'
 import type { Difficulty } from './players.ts'
+import type { LaudoCheck } from './laudo.ts'
 import type { Basics, CauseMix, Measures, Tally } from './probes.ts'
 import { CAUSE_CLASSES, SHOWN, Sheet } from './sheet.ts'
 import type { Build, CauseClass, Result, Tried } from './sheet.ts'
@@ -280,6 +281,78 @@ export function causeLines(rows: CauseRow[]): string[] {
     'fio: falta uma ligação · queda: uma peça caiu ou deu defeito e ninguém assumiu · corte: limitador ou disjuntor cortando de propósito',
     'esp.banco, esp.parc.: a peça lotou esperando o banco (ou a réplica) cheio, ou o serviço de fora lento · servidor, dados, outra: faltou força na própria peça',
     'sobra: em quantas o laudo aponta uma peça que recebeu pedidos e não ajudou (limitador que não cortou, cache que não acerta, disjuntor parado, réplica que não fez falta)',
+  ]
+}
+
+// ───────────── laudos ─────────────
+
+/** A conferência do laudo de uma prancha, pra tabela que junta todas. */
+export interface LaudoRow {
+  id: string
+  check: LaudoCheck
+}
+
+/** As medidas que viram coluna na tabela, com o nome curto de cada uma. Em todas, menos é melhor. */
+const LAUDO_COLUMNS: [head: string, pick: (c: LaudoCheck) => Tally][] = [
+  ['culpa', (c) => c.blame],
+  ['conselho', (c) => c.lines],
+  ['estoura', (c) => c.pricey],
+  ['1ª linha', (c) => c.first],
+  ['sem saída', (c) => c.deadEnds],
+  ['só custo', (c) => c.budgetOnly],
+  ['escondido', (c) => c.hidden],
+  ['número', (c) => c.counts],
+  ['sobra', (c) => c.useless],
+]
+
+const LAUDO_NOTES = [
+  'Em toda coluna, menos é melhor. "—": não houve caso pra conferir.',
+  'culpa: acusou uma peça de faltar força e, com ela 16 vezes mais forte, nada mudou · conselho: linha em que nenhuma saída sugerida melhora o ensaio',
+  'estoura: a saída melhora, mas tira do orçamento uma montagem que cabia · 1ª linha: a primeira linha não melhora nada e uma das seguintes melhora',
+  'sem saída: nenhuma saída de nenhuma linha melhora · só custo: reprovou só no custo e o laudo não aponta nenhuma peça que não ajudou',
+  'escondido: as linhas mostradas somam menos da metade do que se perdeu · número: a linha diz "recusou N" e a peça mostra pelo menos o dobro',
+  'sobra: a peça apontada como sobra faz falta (sem ela o ensaio piora)',
+]
+
+export function laudoLines(sheet: Sheet, c: LaudoCheck): string[] {
+  if (!c.sample) return ['CONFERÊNCIA DO LAUDO', '  quem lê o laudo aprovou sem reprovar nenhuma vez: não há laudo pra conferir']
+  const line = (text: string, t: Tally) => [`${text}: ${t.of ? ratio(t) : 'não houve caso'}`, ...(t.count ? example(sheet, t) : [])]
+  const out = [
+    '1. Culpa a peça certa?',
+    ...indent(line('acusou uma peça de faltar força e, 16 vezes mais forte, nada mudou', c.blame)),
+    '2. O conselho funciona?',
+    ...indent([
+      ...line('linhas em que nenhuma saída sugerida melhora o ensaio', c.lines),
+      ...line('saídas sugeridas, uma a uma, que não melhoram', c.ways),
+      ...line('saídas que melhoram e tiram do orçamento uma montagem que cabia', c.pricey),
+    ]),
+    '3. A primeira linha é a que importa?',
+    ...indent(line('a primeira linha não melhora nada e uma das seguintes melhora', c.first)),
+    '4. Deixa sem saída?',
+    ...indent([
+      ...line('nenhuma saída de nenhuma linha melhora', c.deadEnds),
+      ...line('nenhuma linha sugere algo que dê pra fazer na prancha', c.noClue),
+      ...line('reprovou só no custo e o laudo não aponta nenhuma peça que não ajudou', c.budgetOnly),
+    ]),
+    '5. Os números batem?',
+    ...indent([...line('as linhas mostradas somam menos da metade do que se perdeu', c.hidden), ...line('a linha diz "recusou N" e a peça, na folha, mostra pelo menos o dobro', c.counts)]),
+    ...line('A peça apontada como sobra faz falta (sem ela o ensaio piora)', c.useless),
+    'Pra ler no lugar do jogador, do começo, do meio e do fim do caminho:',
+    ...indent(c.toRead.map((build) => sheet.say(build))),
+  ]
+  return [`CONFERÊNCIA DO LAUDO (reprovadas conferidas: ${c.sample})`, ...indent(out)]
+}
+
+export function laudoTable(rows: LaudoRow[]): string[] {
+  const cell = (t: Tally) => pad(t.of ? percent(t.count, t.of) : '—', 11)
+  // Somando todas: é o número que se compara com a régua.
+  const total = LAUDO_COLUMNS.map(([, pick]) => rows.reduce((sum, r) => ({ count: sum.count + pick(r.check).count, of: sum.of + pick(r.check).of, example: null }), { count: 0, of: 0, example: null } as Tally))
+  return [
+    [pad('prancha', 19), pad('reprovadas', 12), ...LAUDO_COLUMNS.map(([head]) => pad(head, 11))].join('').trimEnd(),
+    ...rows.map(({ id, check }) => [pad(id, 19), pad(String(check.sample), 12), ...LAUDO_COLUMNS.map(([, pick]) => cell(pick(check)))].join('').trimEnd()),
+    [pad('todas juntas', 19), pad(String(rows.reduce((sum, r) => sum + r.check.sample, 0)), 12), ...total.map(cell)].join('').trimEnd(),
+    '',
+    ...LAUDO_NOTES,
   ]
 }
 
