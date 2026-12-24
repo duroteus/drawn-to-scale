@@ -3765,6 +3765,7 @@ function sameAs(c, design) {
 		c.spare === void 0 ? "" : "spare",
 		c.waste?.kind ?? "",
 		c.cores ?? "",
+		c.copyAt ?? "",
 		c.stranded ?? "",
 		limit,
 		tried
@@ -5320,6 +5321,10 @@ var DATA_FULL = .8;
 * `behind`: era um servidor nessa segunda situação, e o banco ou a réplica que ele chama
 * (posição no desenho) estava com todos os núcleos ocupados e com fila. Os pedidos só saem do
 * servidor quando o banco responde: quem precisa de conserto é o banco.
+*
+* `copyAt`: era um servidor nessa segunda situação, e o que os pedidos esperavam era a cópia
+* nova num cache (posição no desenho) em que um busca e os outros esperam. Vem no lugar de
+* `behind`: o conserto é a memória do servidor, ou trocar a escolha do cache.
 */
 function memoryBlame(run, design, level, node) {
 	if (!level.packets) return {};
@@ -5337,15 +5342,28 @@ function memoryBlame(run, design, level, node) {
 	if (piece.kind !== "server") return { cores: "free" };
 	let behind;
 	let most = 0;
+	let inData = 0;
+	let copyAt;
+	let parked = 0;
 	design.wires.forEach((w) => {
 		if (w.from !== piece.id) return;
 		const i = design.nodes.findIndex((n) => n.id === w.to);
-		const kind = design.nodes[i].kind;
-		if (kind !== "db" && kind !== "replica") return;
-		const { slots } = specOf(design.nodes[i], level.packets);
+		const called = design.nodes[i];
+		if (called.kind === "cache" && chosen(called, "refill") === "one") {
+			const held = at.reduce((sum, frame) => sum + frames.queue[frame + i], 0);
+			if (at.filter((frame) => frames.queue[frame + i] > 0).length >= at.length * DATA_FULL && held > parked) [copyAt, parked] = [i, held];
+			return;
+		}
+		if (called.kind !== "db" && called.kind !== "replica") return;
+		const { slots } = specOf(called, level.packets);
 		const full = at.filter((frame) => frames.up[frame + i] !== 0 && frames.busy[frame + i] >= slots && frames.queue[frame + i] > 0).length;
+		inData = Math.max(inData, at.reduce((sum, frame) => sum + frames.busy[frame + i] + frames.queue[frame + i], 0));
 		if (full > most) [behind, most] = [i, full];
 	});
+	if (copyAt !== void 0 && parked > inData) return {
+		cores: "free",
+		copyAt
+	};
 	return most >= at.length * DATA_FULL ? {
 		cores: "free",
 		behind
@@ -7279,7 +7297,9 @@ function cause$1(c, design, words) {
 			}
 			if (node.kind === "server") return c.behind === void 0 ? `${N} refused ${requests}: slots busy and the waiting line full.` : `${N} refused ${requests}: its slots were held waiting for ${the$1(design.nodes[c.behind])}.`;
 			return `${N} refused ${count(c.count, "operation", "operations")}: more came in than it could answer.`;
-		case "memory": return c.behind === void 0 ? `${N} refused ${requests}: ${one ? "it" : "they"} did not fit in its memory.` : `${N} refused ${requests}: its memory was taken by requests waiting for ${the$1(design.nodes[c.behind])}.`;
+		case "memory":
+			if (c.copyAt !== void 0) return `${N} refused ${requests}: its memory was taken by requests waiting for the new copy from ${the$1(design.nodes[c.copyAt])}.`;
+			return c.behind === void 0 ? `${N} refused ${requests}: ${one ? "it" : "they"} did not fit in its memory.` : `${N} refused ${requests}: its memory was taken by requests waiting for ${the$1(design.nodes[c.behind])}.`;
 		case "fault": return `${N} answered ${requests} with an error: it was on the broken release.`;
 		case "limited": return `${N} cut ${requests}: too many came from the same address.`;
 		case "breaker-open":
@@ -7354,6 +7374,12 @@ function repeated$1(c, design) {
 	if (kind === "again") return `${out}${count(n, "was a repeated attempt", "were repeated attempts")}: the app sends it again, and the one it gave up on is still in line.`;
 	return `${out}${n} asked for what another one was already fetching.`;
 }
+/** The names of the cache choice, as shown on screen: the report quotes one of them. */
+var REFILL_NAMES$1 = {
+	all: "Everyone fetches it",
+	one: "One fetches it, the others wait",
+	stale: "One fetches it, the others get the old one"
+};
 var awaitsCopy$1 = (node) => node.kind === "cache" && chosen(node, "refill") !== "all";
 var AWAITING$1 = " They were held in the cache, waiting for the new copy one of them went to fetch from the database.";
 function explain$1(c, design, scope) {
@@ -7371,6 +7397,7 @@ function explain$1(c, design, scope) {
 */
 function heldNotQueued$1(c, node) {
 	if (c.cores === "short") return ` At those moments more work was arriving than the cores of ${the$1(node)} can handle: requests piled up inside until no more fit.`;
+	if (c.copyAt !== void 0) return ` At those moments hardly anyone was waiting for a core: the requests filling the memory were waiting for the new copy one of them went to fetch from the database. Until it arrives, each one keeps taking up the memory of ${the$1(node)}.`;
 	if (c.cores !== "free" || c.behind !== void 0) return "";
 	return ` At those moments hardly anyone was waiting for a core: the requests filling the memory ${node.kind === "server" ? "were already being handled, or were waiting for another part to answer" : "were already being handled"}.`;
 }
@@ -7627,7 +7654,8 @@ function advise$1(c, design, scope) {
 				if (node.locked) return say(SHARE_LOAD$1, ["lb"]);
 				if (c.cores === "free") {
 					const fix = `To avoid it, the server needs more memory, not more cores${roomier$1(node)}.`;
-					return scope.room("server") ? say(`${fix} More servers sharing the requests with it behind a load balancer help too.`, ["lb"]) : say(fix);
+					const swap = c.copyAt === void 0 ? "" : ` Or click the cache and choose "${REFILL_NAMES$1.stale}": then nobody waits, and what you pay with is expired answers.`;
+					return scope.room("server") ? say(`${fix} More servers sharing the requests with it behind a load balancer help too.${swap}`, ["lb"]) : say(`${fix}${swap}`);
 				}
 				return say(`To avoid it, the server needs ${more}, more cores, so that requests leave before it fills up, or more servers sharing the requests with it behind a load balancer.`, ["lb"]);
 			}
@@ -7833,13 +7861,13 @@ var levels$1 = {
 			"No primary database"
 		],
 		hints: [
-			"Start with the peak: 12 lookups per second do not fit in a single server, and the large machine blows the budget. And without a cache every lookup goes all the way to the database.",
+			"Start with the peak: 12 lookups per second do not fit in a single server, nor in two small ones, and the large machine blows the budget. And without a cache every lookup goes all the way to the database.",
 			"A Replica only has the data if the primary database is connected to it. Without that wire, it gets lookups and has nothing to answer with.",
 			"After the crash, every server needs a path to the replica: connect all of them to both databases. One that only knows the primary is left with no database."
 		],
 		lesson: {
 			title: "Replicas and failover",
-			body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. The switch isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a badly connected replica is worse than none: it gives a false sense of safety and still gets in the way of reads."
+			body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a badly connected replica is worse than none: it gives a false sense of safety and still gets in the way of reads."
 		}
 	},
 	"dia-das-maes": {
@@ -8400,8 +8428,8 @@ var levels$1 = {
 		scenario: "Traffic climbs to 15 screens and 4 comments per second. They are always the same 3 screens, and each copy in the cache is good for 7 s.",
 		phases: ["Before the match", "Ball in play"],
 		hints: [
-			"Building a screen holds a database core for 1.5 s, and 5 requests per second arrive for the same screen. If everyone who misses the copy goes to the database, that is 7 or 8 building the same thing at the same time.",
-			"If one fetches it and the others wait, each one waiting takes 200 MB of server memory. That is 15 requests per second, held for about 2 s: around 6 GB.",
+			"Building a screen holds a database core for 1.5 s, and 5 requests per second arrive for the same screen. If everyone who misses the copy goes to the database, that is 7 or 8 building the same thing at the same time, and only if the database delivers in 1.5 s. With its cores busy it takes longer, and the pile grows.",
+			"If one fetches it and the others wait, each one waiting takes 200 MB of server memory. That is 15 requests per second, and the wait runs past 2 s: the server gets to around 7 GB.",
 			"If the others get the old one, nobody waits. But while the database builds the new one, everyone gets an expired score. Each comment holds a database core for about 0.4 s: with few cores, the new screen is left in line behind them."
 		],
 		lesson: {
@@ -9308,11 +9336,7 @@ var en = {
 	},
 	refill: {
 		pick: "When the copy expires",
-		names: {
-			all: "Everyone fetches it",
-			one: "One fetches it, the others wait",
-			stale: "One fetches it, the others get the old one"
-		},
+		names: REFILL_NAMES$1,
 		short: {
 			all: "all fetch",
 			one: "one fetches",
@@ -9320,7 +9344,7 @@ var en = {
 		},
 		does: {
 			all: "Any request that finds no current copy goes to the database, even if another one already went.",
-			one: "Only the first goes to the database. The others are held in the cache until the new copy arrives.",
+			one: "Only the first goes to the database. The others wait for the new copy to arrive.",
 			stale: "Only the first goes to the database. Meanwhile, the others get the expired copy."
 		},
 		note: "Switching costs nothing. Every new cache starts with everyone fetching.",
@@ -9881,7 +9905,9 @@ function cause(c, design, requests) {
 			}
 			if (node.kind === "server") return c.behind === void 0 ? `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.` : `${N} recusou ${pedidos}: as vagas estavam presas esperando ${the(design.nodes[c.behind])}.`;
 			return `${N} recusou ${count(c.count, "operação", "operações")}: chegou mais do que dava pra responder.`;
-		case "memory": return c.behind === void 0 ? `${N} recusou ${pedidos}: ${c.count === 1 ? "ele não cabia" : "eles não cabiam"} na memória.` : `${N} recusou ${pedidos}: a memória estava tomada por pedidos esperando ${the(design.nodes[c.behind])}.`;
+		case "memory":
+			if (c.copyAt !== void 0) return `${N} recusou ${pedidos}: a memória estava tomada por pedidos esperando a cópia nova ${ofThe(design.nodes[c.copyAt])}.`;
+			return c.behind === void 0 ? `${N} recusou ${pedidos}: ${c.count === 1 ? "ele não cabia" : "eles não cabiam"} na memória.` : `${N} recusou ${pedidos}: a memória estava tomada por pedidos esperando ${the(design.nodes[c.behind])}.`;
 		case "fault": return `${N} respondeu erro em ${pedidos}: estava com a versão com defeito.`;
 		case "limited": return `${N} cortou ${pedidos}: vieram demais do mesmo endereço.`;
 		case "breaker-open":
@@ -9965,6 +9991,7 @@ function repeated(c, design) {
 */
 function heldNotQueued(c, node) {
 	if (c.cores === "short") return ` Nessas horas chegava mais trabalho do que os núcleos ${ofThe(node)} dão conta: os pedidos se acumulavam lá dentro até não caber mais nenhum.`;
+	if (c.copyAt !== void 0) return ` Nessas horas quase ninguém esperava a vez num núcleo: os pedidos que enchiam a memória esperavam a cópia nova que um deles foi buscar no banco. Enquanto ela não chega, cada um continua ocupando a memória ${ofThe(node)}.`;
 	if (c.cores !== "free" || c.behind !== void 0) return "";
 	return ` Nessas horas quase ninguém esperava a vez num núcleo: os pedidos que enchiam a memória ${node.kind === "server" ? "já estavam sendo atendidos, ou aguardavam a resposta de outra peça" : "já estavam sendo atendidos"}.`;
 }
@@ -9981,6 +10008,12 @@ function roomier(node) {
 	const where = [...up, ...across].join(", ou ");
 	return where ? `: ${where}` : ", e esta já é a máquina com mais memória do catálogo";
 }
+/** Os nomes da escolha do cache, como aparecem na tela: o laudo cita um deles. */
+var REFILL_NAMES = {
+	all: "Todos buscam",
+	one: "Um busca, os outros esperam",
+	stale: "Um busca, os outros recebem a antiga"
+};
 /** Parado no cache, esperando alguém trazer do banco a cópia nova. Consultar o cache é quase de graça: a espera ali é sempre essa. */
 var awaitsCopy = (node) => node.kind === "cache" && chosen(node, "refill") !== "all";
 var AWAITING = " Estavam parados no cache, esperando a cópia nova que um deles foi buscar no banco.";
@@ -10252,7 +10285,8 @@ function advise(c, design, scope) {
 				if (node.locked) return say(SHARE_LOAD, ["lb"]);
 				if (c.cores === "free") {
 					const fix = `Pra evitar, o servidor precisa de mais memória, e não de mais núcleos${roomier(node)}.`;
-					return scope.room("server") ? say(`${fix} Mais servidores dividindo os pedidos com ele, atrás de um balanceador, também ajudam.`, ["lb"]) : say(fix);
+					const swap = c.copyAt === void 0 ? "" : ` Ou clique no cache e escolha "${REFILL_NAMES.stale}": aí ninguém espera, e o que se paga é resposta vencida.`;
+					return scope.room("server") ? say(`${fix} Mais servidores dividindo os pedidos com ele, atrás de um balanceador, também ajudam.${swap}`, ["lb"]) : say(`${fix}${swap}`);
 				}
 				return say(`Pra evitar, o servidor precisa de ${more}, de mais núcleos, pra que os pedidos saiam antes de encher, ou de mais servidores dividindo os pedidos com ele, atrás de um balanceador.`, ["lb"]);
 			}
@@ -10458,13 +10492,13 @@ var levels = {
 			"Sem o banco principal"
 		],
 		hints: [
-			"Comece pelo pico: 12 consultas por segundo não cabem num servidor só, e a máquina grande estoura o orçamento. E sem cache toda consulta vai até o banco.",
+			"Comece pelo pico: 12 consultas por segundo não cabem num servidor só, nem em dois pequenos, e a máquina grande estoura o orçamento. E sem cache toda consulta vai até o banco.",
 			"Uma Réplica só tem os dados se o banco principal estiver ligado nela. Sem esse fio, ela recebe consultas e não tem o que responder.",
 			"Depois da queda, cada servidor precisa de um caminho até a réplica: ligue todos nos dois bancos. O que só conhece o principal fica sem banco."
 		],
 		lesson: {
 			title: "Réplica e failover",
-			body: "Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar escritas. A troca não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica mal ligada é pior que nenhuma: dá a impressão de segurança e ainda atrapalha as leituras."
+			body: "Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica mal ligada é pior que nenhuma: dá a impressão de segurança e ainda atrapalha as leituras."
 		}
 	},
 	"dia-das-maes": {
@@ -11025,8 +11059,8 @@ var levels = {
 		scenario: "O movimento sobe até 15 telas e 4 comentários por segundo. São sempre as mesmas 3 telas, e cada cópia no cache vale por 7 s.",
 		phases: ["Antes do jogo", "Bola rolando"],
 		hints: [
-			"Montar uma tela ocupa um núcleo do banco por 1,5 s, e chegam 5 pedidos por segundo da mesma tela. Se todo mundo que não acha a cópia for ao banco, são 7 ou 8 montando a mesma coisa ao mesmo tempo.",
-			"Se um busca e os outros esperam, quem espera ocupa 200 MB de memória do servidor. São 15 pedidos por segundo, parados por uns 2 s: uns 6 GB.",
+			"Montar uma tela ocupa um núcleo do banco por 1,5 s, e chegam 5 pedidos por segundo da mesma tela. Se todo mundo que não acha a cópia for ao banco, são 7 ou 8 montando a mesma coisa ao mesmo tempo, isso se o banco entregar em 1,5 s. Com os núcleos ocupados ele demora mais, e a pilha cresce.",
+			"Se um busca e os outros esperam, quem espera ocupa 200 MB de memória do servidor. São 15 pedidos por segundo, e a espera passa de 2 s: o servidor chega a uns 7 GB.",
 			"Se os outros recebem a antiga, ninguém espera. Mas enquanto o banco monta a nova, todo mundo recebe placar vencido. Cada comentário prende um núcleo do banco por uns 0,4 s: com poucos núcleos, a tela nova fica na fila atrás deles."
 		],
 		lesson: {
@@ -11968,11 +12002,7 @@ var pt = {
 	},
 	refill: {
 		pick: "Quando a cópia vence",
-		names: {
-			all: "Todos buscam",
-			one: "Um busca, os outros esperam",
-			stale: "Um busca, os outros recebem a antiga"
-		},
+		names: REFILL_NAMES,
 		short: {
 			all: "todos buscam",
 			one: "um busca",
@@ -11980,7 +12010,7 @@ var pt = {
 		},
 		does: {
 			all: "Quem chega e não acha cópia em dia vai ao banco, mesmo que outro já tenha ido.",
-			one: "Só o primeiro vai ao banco. Os outros ficam parados no cache até a cópia nova chegar.",
+			one: "Só o primeiro vai ao banco. Os outros esperam a cópia nova chegar.",
 			stale: "Só o primeiro vai ao banco. Enquanto isso, os outros recebem a cópia vencida."
 		},
 		note: "Trocar não custa nada. Todo cache novo começa com todos buscando.",

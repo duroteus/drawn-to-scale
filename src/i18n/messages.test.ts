@@ -475,6 +475,11 @@ describe('tamanho de máquina e níveis', () => {
   it('as lições de escala citam os preços que o jogo cobra', () => {
     // Quatro servidores pequenos e um balanceador contra um servidor grande.
     expect(pt.levels['saiu-no-jornal'].lesson.body).toContain('custam R$ 440 e têm as mesmas 12 vagas de um servidor G, que custa R$ 500')
+    // "Failover" aparecia só no título da lição: o corpo diz o que a palavra quer dizer.
+    expect(pt.levels['banco-tropecou'].lesson.title).toBe('Réplica e failover')
+    expect(pt.levels['banco-tropecou'].lesson.body).toContain('ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham.')
+    expect(en.levels['banco-tropecou'].lesson.body).toContain("it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail.")
+    expect(en.levels['banco-tropecou'].hints[0]).toContain('do not fit in a single server, nor in two small ones, and the large machine blows the budget')
     expect(en.levels['saiu-no-jornal'].lesson.body).toContain('cost $440 and have the same 12 slots as an L server, which costs $500')
     expect(pt.levels['maquina-maior'].lesson.body).toContain('o projeto fica em R$ 420')
     expect(pt.levels['maquina-maior'].lesson.body).toContain('escala horizontal: R$ 440')
@@ -1094,6 +1099,14 @@ describe('português', () => {
     }
     const [DB, CACHE] = [2, 3]
     const same: Cause = { ...cause('memory', DB, 114), waste: { kind: 'same', count: 215, of: 377 } }
+
+    it('a escolha "um busca" não diz onde os outros esperam: quem espera ocupa a memória do servidor, não a do cache', () => {
+      // Dizia "ficam parados no cache": lido ao pé da letra, a memória a comprar seria a do cache.
+      expect(pt.refill.does.one).toBe('Só o primeiro vai ao banco. Os outros esperam a cópia nova chegar.')
+      expect(en.refill.does.one).toBe('Only the first goes to the database. The others wait for the new copy to arrive.')
+      expect(pt.refill.does.one).not.toContain('no cache')
+      expect(en.refill.does.one).not.toContain('in the cache')
+    })
 
     it('o requisito fala das telas em dia, e a nota diz o que é o resto', () => {
       const fresh: Requirement = { type: 'fresh', min: 0.8 }

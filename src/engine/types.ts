@@ -471,6 +471,14 @@ export interface Blame {
    */
   cores?: 'free' | 'short'
   /**
+   * Modo avançado, memória cheia de um servidor: o cache (posição no desenho) onde os pedidos
+   * que enchiam a memória esperavam a cópia nova que um deles foi buscar no banco. Quem espera
+   * ali continua dentro do servidor. A espera dura o tempo de montar a cópia: um banco maior
+   * não encurta isso, então aqui não vale `behind`. Só com a escolha "um busca, os outros
+   * esperam".
+   */
+  copyAt?: number
+  /**
    * Queda de um servidor: nenhum destes pedidos estava dentro dele quando caiu, nem foi mandado
    * antes de dar tempo de perceber. Continuaram indo pra ele porque quem manda não tinha outro
    * pra onde mandar. Essa perda dá pra zerar: não é a que a queda sempre leva.

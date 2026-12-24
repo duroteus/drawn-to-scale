@@ -383,6 +383,7 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
       return `${N} recusou ${count(c.count, 'operação', 'operações')}: chegou mais do que dava pra responder.`
     }
     case 'memory':
+      if (c.copyAt !== undefined) return `${N} recusou ${pedidos}: a memória estava tomada por pedidos esperando a cópia nova ${ofThe(design.nodes[c.copyAt])}.`
       return c.behind === undefined
         ? `${N} recusou ${pedidos}: ${c.count === 1 ? 'ele não cabia' : 'eles não cabiam'} na memória.`
         : `${N} recusou ${pedidos}: a memória estava tomada por pedidos esperando ${the(design.nodes[c.behind])}.`
@@ -514,6 +515,10 @@ function repeated(c: Cause, design: Design): string {
 function heldNotQueued(c: Cause, node: PieceNode): string {
   // Chega mais do que os núcleos dão conta: os pedidos se acumulam até a memória encher.
   if (c.cores === 'short') return ` Nessas horas chegava mais trabalho do que os núcleos ${ofThe(node)} dão conta: os pedidos se acumulavam lá dentro até não caber mais nenhum.`
+  // Esperando a cópia do cache: a espera dura o tempo de montar, e quem espera segue na memória.
+  if (c.copyAt !== undefined) {
+    return ` Nessas horas quase ninguém esperava a vez num núcleo: os pedidos que enchiam a memória esperavam a cópia nova que um deles foi buscar no banco. Enquanto ela não chega, cada um continua ocupando a memória ${ofThe(node)}.`
+  }
   // Com a peça que segurava identificada, quem conta isso é a frase sobre ela.
   if (c.cores !== 'free' || c.behind !== undefined) return ''
   const held = node.kind === 'server' ? 'já estavam sendo atendidos, ou aguardavam a resposta de outra peça' : 'já estavam sendo atendidos'
@@ -533,6 +538,9 @@ function roomier(node: PieceNode): string {
   const where = [...up, ...across].join(', ou ')
   return where ? `: ${where}` : ', e esta já é a máquina com mais memória do catálogo'
 }
+
+/** Os nomes da escolha do cache, como aparecem na tela: o laudo cita um deles. */
+const REFILL_NAMES = { all: 'Todos buscam', one: 'Um busca, os outros esperam', stale: 'Um busca, os outros recebem a antiga' }
 
 /** Parado no cache, esperando alguém trazer do banco a cópia nova. Consultar o cache é quase de graça: a espera ali é sempre essa. */
 const awaitsCopy = (node: PieceNode) => node.kind === 'cache' && chosen(node, 'refill') !== 'all'
@@ -859,8 +867,10 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         // Encheu com núcleo sobrando: mais núcleos não tiram nenhum pedido de lá.
         if (c.cores === 'free') {
           const fix = `Pra evitar, o servidor precisa de mais memória, e não de mais núcleos${roomier(node)}.`
+          // Esperando a cópia do cache: a outra saída é ninguém esperar, e aí a conta muda de lugar.
+          const swap = c.copyAt === undefined ? '' : ` Ou clique no cache e escolha "${REFILL_NAMES.stale}": aí ninguém espera, e o que se paga é resposta vencida.`
           // Com todos os servidores da prancha já na folha, dividir com mais um não é saída.
-          return scope.room('server') ? say(`${fix} Mais servidores dividindo os pedidos com ele, atrás de um balanceador, também ajudam.`, ['lb']) : say(fix)
+          return scope.room('server') ? say(`${fix} Mais servidores dividindo os pedidos com ele, atrás de um balanceador, também ajudam.${swap}`, ['lb']) : say(`${fix}${swap}`)
         }
         return say(`Pra evitar, o servidor precisa de ${more}, de mais núcleos, pra que os pedidos saiam antes de encher, ou de mais servidores dividindo os pedidos com ele, atrás de um balanceador.`, ['lb'])
       }
@@ -1116,13 +1126,13 @@ const levels: Record<LevelId, LevelText> = {
     scenario: 'As consultas sobem de 5 pra 12 por segundo, e as compras de 1,5 pra 2,5. Aos 14 s, no meio do pico, o banco principal cai e não volta.',
     phases: ['Manhã normal', 'Pico da manhã', 'Sem o banco principal'],
     hints: [
-      'Comece pelo pico: 12 consultas por segundo não cabem num servidor só, e a máquina grande estoura o orçamento. E sem cache toda consulta vai até o banco.',
+      'Comece pelo pico: 12 consultas por segundo não cabem num servidor só, nem em dois pequenos, e a máquina grande estoura o orçamento. E sem cache toda consulta vai até o banco.',
       'Uma Réplica só tem os dados se o banco principal estiver ligado nela. Sem esse fio, ela recebe consultas e não tem o que responder.',
       'Depois da queda, cada servidor precisa de um caminho até a réplica: ligue todos nos dois bancos. O que só conhece o principal fica sem banco.',
     ],
     lesson: {
       title: 'Réplica e failover',
-      body: 'Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar escritas. A troca não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica mal ligada é pior que nenhuma: dá a impressão de segurança e ainda atrapalha as leituras.',
+      body: 'Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica mal ligada é pior que nenhuma: dá a impressão de segurança e ainda atrapalha as leituras.',
     },
   },
   'dia-das-maes': {
@@ -1672,8 +1682,8 @@ const levels: Record<LevelId, LevelText> = {
     scenario: 'O movimento sobe até 15 telas e 4 comentários por segundo. São sempre as mesmas 3 telas, e cada cópia no cache vale por 7 s.',
     phases: ['Antes do jogo', 'Bola rolando'],
     hints: [
-      'Montar uma tela ocupa um núcleo do banco por 1,5 s, e chegam 5 pedidos por segundo da mesma tela. Se todo mundo que não acha a cópia for ao banco, são 7 ou 8 montando a mesma coisa ao mesmo tempo.',
-      'Se um busca e os outros esperam, quem espera ocupa 200 MB de memória do servidor. São 15 pedidos por segundo, parados por uns 2 s: uns 6 GB.',
+      'Montar uma tela ocupa um núcleo do banco por 1,5 s, e chegam 5 pedidos por segundo da mesma tela. Se todo mundo que não acha a cópia for ao banco, são 7 ou 8 montando a mesma coisa ao mesmo tempo, isso se o banco entregar em 1,5 s. Com os núcleos ocupados ele demora mais, e a pilha cresce.',
+      'Se um busca e os outros esperam, quem espera ocupa 200 MB de memória do servidor. São 15 pedidos por segundo, e a espera passa de 2 s: o servidor chega a uns 7 GB.',
       'Se os outros recebem a antiga, ninguém espera. Mas enquanto o banco monta a nova, todo mundo recebe placar vencido. Cada comentário prende um núcleo do banco por uns 0,4 s: com poucos núcleos, a tela nova fica na fila atrás deles.',
     ],
     lesson: {
@@ -2519,11 +2529,11 @@ export const pt: Messages = {
 
   refill: {
     pick: 'Quando a cópia vence',
-    names: { all: 'Todos buscam', one: 'Um busca, os outros esperam', stale: 'Um busca, os outros recebem a antiga' },
+    names: REFILL_NAMES,
     short: { all: 'todos buscam', one: 'um busca', stale: 'usa a antiga' },
     does: {
       all: 'Quem chega e não acha cópia em dia vai ao banco, mesmo que outro já tenha ido.',
-      one: 'Só o primeiro vai ao banco. Os outros ficam parados no cache até a cópia nova chegar.',
+      one: 'Só o primeiro vai ao banco. Os outros esperam a cópia nova chegar.',
       stale: 'Só o primeiro vai ao banco. Enquanto isso, os outros recebem a cópia vencida.',
     },
     note: 'Trocar não custa nada. Todo cache novo começa com todos buscando.',

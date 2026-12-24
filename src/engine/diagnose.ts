@@ -149,7 +149,7 @@ function sameAs(c: Cause, design: Design): string {
   const node = design.nodes[c.node]
   const limit = c.reason === 'late' ? `${c.req.max}/${c.req.kinds?.join('+') ?? ''}` : ''
   const tried = 'after' in c ? `${c.after}/${c.tries}` : ''
-  const parts = [c.reason, node.kind, c.job, node.size ?? 1, node.machine ?? '', node.locked ?? false, c.behind ?? '', c.load?.parts[0].kind ?? '', c.spare === undefined ? '' : 'spare', c.waste?.kind ?? '', c.cores ?? '', c.stranded ?? '', limit, tried]
+  const parts = [c.reason, node.kind, c.job, node.size ?? 1, node.machine ?? '', node.locked ?? false, c.behind ?? '', c.load?.parts[0].kind ?? '', c.spare === undefined ? '' : 'spare', c.waste?.kind ?? '', c.cores ?? '', c.copyAt ?? '', c.stranded ?? '', limit, tried]
   return parts.join('|')
 }
 

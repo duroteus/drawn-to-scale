@@ -208,8 +208,12 @@ const DATA_FULL = 0.8
  * `behind`: era um servidor nessa segunda situação, e o banco ou a réplica que ele chama
  * (posição no desenho) estava com todos os núcleos ocupados e com fila. Os pedidos só saem do
  * servidor quando o banco responde: quem precisa de conserto é o banco.
+ *
+ * `copyAt`: era um servidor nessa segunda situação, e o que os pedidos esperavam era a cópia
+ * nova num cache (posição no desenho) em que um busca e os outros esperam. Vem no lugar de
+ * `behind`: o conserto é a memória do servidor, ou trocar a escolha do cache.
  */
-function memoryBlame(run: SimRun, design: Design, level: Level, node: number): Pick<Blame, 'cores' | 'behind'> {
+function memoryBlame(run: SimRun, design: Design, level: Level, node: number): Pick<Blame, 'cores' | 'behind' | 'copyAt'> {
   if (!level.packets) return {}
   const { frames } = run
   const at: number[] = []
@@ -227,15 +231,32 @@ function memoryBlame(run: SimRun, design: Design, level: Level, node: number): P
   if (piece.kind !== 'server') return { cores: 'free' }
   let behind: number | undefined
   let most = 0
+  // Quantos pedidos estavam dentro do banco (ou da réplica) mais cheio, somando as recusas.
+  let inData = 0
+  // E quantos estavam parados num cache, esperando a cópia que um deles foi buscar.
+  let copyAt: number | undefined
+  let parked = 0
   design.wires.forEach((w) => {
     if (w.from !== piece.id) return
     const i = design.nodes.findIndex((n) => n.id === w.to)
-    const kind = design.nodes[i].kind
-    if (kind !== 'db' && kind !== 'replica') return
-    const { slots } = specOf(design.nodes[i], level.packets)
+    const called = design.nodes[i]
+    if (called.kind === 'cache' && chosen(called, 'refill') === 'one') {
+      const held = at.reduce((sum, frame) => sum + frames.queue[frame + i], 0)
+      const holding = at.filter((frame) => frames.queue[frame + i] > 0).length
+      if (holding >= at.length * DATA_FULL && held > parked) [copyAt, parked] = [i, held]
+      return
+    }
+    if (called.kind !== 'db' && called.kind !== 'replica') return
+    const { slots } = specOf(called, level.packets)
     const full = at.filter((frame) => frames.up[frame + i] !== 0 && frames.busy[frame + i] >= slots && frames.queue[frame + i] > 0).length
+    inData = Math.max(inData, at.reduce((sum, frame) => sum + frames.busy[frame + i] + frames.queue[frame + i], 0))
     if (full > most) [behind, most] = [i, full]
   })
+  // Mais gente esperando a cópia do que dentro do banco: é essa espera que enche a memória, e
+  // ela dura o tempo de montar a cópia. Medido no Placar da final, com "um busca, os outros
+  // esperam": o servidor chega a 7,2 GB com banco de 2, de 4 ou de 8 núcleos, e nas recusas
+  // havia uns 13 pedidos parados no cache contra 4 dentro do banco.
+  if (copyAt !== undefined && parked > inData) return { cores: 'free', copyAt }
   return most >= at.length * DATA_FULL ? { cores: 'free', behind } : { cores: 'free' }
 }
 

@@ -361,6 +361,25 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(failed(res)).toEqual(['success'])
   })
 
+  it('8: a dica 1 diz que dois pequenos não bastam, e o que cabe no orçamento obedecendo às dicas passa', () => {
+    expect(pt.levels['banco-tropecou'].hints[0]).toContain('não cabem num servidor só, nem em dois pequenos, e a máquina grande estoura o orçamento')
+    // Com tudo ligado como as dicas 2 e 3 mandam, sobram duas montagens dentro de R$ 800:
+    // três servidores pequenos, ou um pequeno e um médio.
+    expect(attempt('banco-tropecou', (d) => bank(d)).res.verdict.passed).toBe(true)
+    const mixed = attempt('banco-tropecou', (d) => {
+      bank(d, { servers: 2 })
+      d.resize(d.design.nodes.find((n) => n.kind === 'server')!.id, 2)
+    })
+    expect(mixed.res.verdict.passed).toBe(true)
+    // Dois médios e quatro pequenos atendem, mas passam do orçamento.
+    const twoMedium = attempt('banco-tropecou', (d) => {
+      bank(d, { servers: 2 })
+      for (const s of d.design.nodes.filter((n) => n.kind === 'server')) d.resize(s.id, 2)
+    })
+    expect(failed(twoMedium.res)).toEqual(['budget'])
+    expect(failed(attempt('banco-tropecou', (d) => bank(d, { servers: 4 })).res)).toEqual(['budget'])
+  })
+
   it('8: a máquina grande no lugar do balanceador não cabe no orçamento', () => {
     const { res } = attempt('banco-tropecou', (d) => {
       const server = d.add('server', 480, 300)

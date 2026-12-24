@@ -355,6 +355,7 @@ function cause(c: Cause, design: Design, words: Vocab): string {
       return `${N} refused ${count(c.count, 'operation', 'operations')}: more came in than it could answer.`
     }
     case 'memory':
+      if (c.copyAt !== undefined) return `${N} refused ${requests}: its memory was taken by requests waiting for the new copy from ${the(design.nodes[c.copyAt])}.`
       return c.behind === undefined
         ? `${N} refused ${requests}: ${one ? 'it' : 'they'} did not fit in its memory.`
         : `${N} refused ${requests}: its memory was taken by requests waiting for ${the(design.nodes[c.behind])}.`
@@ -477,6 +478,9 @@ function repeated(c: Cause, design: Design): string {
   return `${out}${n} asked for what another one was already fetching.`
 }
 
+/** The names of the cache choice, as shown on screen: the report quotes one of them. */
+const REFILL_NAMES = { all: 'Everyone fetches it', one: 'One fetches it, the others wait', stale: 'One fetches it, the others get the old one' }
+
 const awaitsCopy = (node: PieceNode) => node.kind === 'cache' && chosen(node, 'refill') !== 'all'
 const AWAITING = ' They were held in the cache, waiting for the new copy one of them went to fetch from the database.'
 
@@ -501,6 +505,10 @@ function explain(c: Cause, design: Design, scope: Scope): string {
 function heldNotQueued(c: Cause, node: PieceNode): string {
   // More arrives than the cores can handle: requests pile up until memory is full.
   if (c.cores === 'short') return ` At those moments more work was arriving than the cores of ${the(node)} can handle: requests piled up inside until no more fit.`
+  // Waiting for the cache's copy: the wait lasts as long as the build, and whoever waits stays in memory.
+  if (c.copyAt !== undefined) {
+    return ` At those moments hardly anyone was waiting for a core: the requests filling the memory were waiting for the new copy one of them went to fetch from the database. Until it arrives, each one keeps taking up the memory of ${the(node)}.`
+  }
   // With the part that was holding them identified, the sentence about it tells this.
   if (c.cores !== 'free' || c.behind !== undefined) return ''
   const held = node.kind === 'server' ? 'were already being handled, or were waiting for another part to answer' : 'were already being handled'
@@ -802,8 +810,10 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         // Full with cores to spare: more cores take no request out of it.
         if (c.cores === 'free') {
           const fix = `To avoid it, the server needs more memory, not more cores${roomier(node)}.`
+          // Waiting for the cache's copy: the other way out is nobody waiting, and then the bill moves.
+          const swap = c.copyAt === undefined ? '' : ` Or click the cache and choose "${REFILL_NAMES.stale}": then nobody waits, and what you pay with is expired answers.`
           // With every server of the sheet already placed, sharing with one more is no way out.
-          return scope.room('server') ? say(`${fix} More servers sharing the requests with it behind a load balancer help too.`, ['lb']) : say(fix)
+          return scope.room('server') ? say(`${fix} More servers sharing the requests with it behind a load balancer help too.${swap}`, ['lb']) : say(`${fix}${swap}`)
         }
         return say(`To avoid it, the server needs ${more}, more cores, so that requests leave before it fills up, or more servers sharing the requests with it behind a load balancer.`, ['lb'])
       }
@@ -1059,13 +1069,13 @@ const levels: Record<LevelId, LevelText> = {
     scenario: "Lookups climb from 5 to 12 per second, and orders from 1.5 to 2.5. At 14 s, in the middle of the peak, the primary database goes down and doesn't come back.",
     phases: ['A normal morning', 'Morning peak', 'No primary database'],
     hints: [
-      'Start with the peak: 12 lookups per second do not fit in a single server, and the large machine blows the budget. And without a cache every lookup goes all the way to the database.',
+      'Start with the peak: 12 lookups per second do not fit in a single server, nor in two small ones, and the large machine blows the budget. And without a cache every lookup goes all the way to the database.',
       'A Replica only has the data if the primary database is connected to it. Without that wire, it gets lookups and has nothing to answer with.',
       'After the crash, every server needs a path to the replica: connect all of them to both databases. One that only knows the primary is left with no database.',
     ],
     lesson: {
       title: 'Replicas and failover',
-      body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. The switch isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a badly connected replica is worse than none: it gives a false sense of safety and still gets in the way of reads.",
+      body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a badly connected replica is worse than none: it gives a false sense of safety and still gets in the way of reads.",
     },
   },
   'dia-das-maes': {
@@ -1615,8 +1625,8 @@ const levels: Record<LevelId, LevelText> = {
     scenario: 'Traffic climbs to 15 screens and 4 comments per second. They are always the same 3 screens, and each copy in the cache is good for 7 s.',
     phases: ['Before the match', 'Ball in play'],
     hints: [
-      'Building a screen holds a database core for 1.5 s, and 5 requests per second arrive for the same screen. If everyone who misses the copy goes to the database, that is 7 or 8 building the same thing at the same time.',
-      'If one fetches it and the others wait, each one waiting takes 200 MB of server memory. That is 15 requests per second, held for about 2 s: around 6 GB.',
+      'Building a screen holds a database core for 1.5 s, and 5 requests per second arrive for the same screen. If everyone who misses the copy goes to the database, that is 7 or 8 building the same thing at the same time, and only if the database delivers in 1.5 s. With its cores busy it takes longer, and the pile grows.',
+      'If one fetches it and the others wait, each one waiting takes 200 MB of server memory. That is 15 requests per second, and the wait runs past 2 s: the server gets to around 7 GB.',
       'If the others get the old one, nobody waits. But while the database builds the new one, everyone gets an expired score. Each comment holds a database core for about 0.4 s: with few cores, the new screen is left in line behind them.',
     ],
     lesson: {
@@ -2450,11 +2460,11 @@ export const en: Messages = {
 
   refill: {
     pick: 'When the copy expires',
-    names: { all: 'Everyone fetches it', one: 'One fetches it, the others wait', stale: 'One fetches it, the others get the old one' },
+    names: REFILL_NAMES,
     short: { all: 'all fetch', one: 'one fetches', stale: 'uses old copy' },
     does: {
       all: 'Any request that finds no current copy goes to the database, even if another one already went.',
-      one: 'Only the first goes to the database. The others are held in the cache until the new copy arrives.',
+      one: 'Only the first goes to the database. The others wait for the new copy to arrive.',
       stale: 'Only the first goes to the database. Meanwhile, the others get the expired copy.',
     },
     note: 'Switching costs nothing. Every new cache starts with everyone fetching.',

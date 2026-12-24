@@ -289,6 +289,87 @@ describe('memória cheia: o laudo diz por que encheu', () => {
     expect(run.says(c).fix).toContain('precisa de mais memória, e não de mais núcleos')
   })
 
+  /** O placar com um servidor, o cache em "um busca, os outros esperam" (ou na escolha dada) e o banco. */
+  function scoreboard(server: MachineId, database: MachineId, refill: 'all' | 'one' | 'stale' = 'one') {
+    const level = sheet('placar')
+    const d = new Draft(level)
+    const s = d.add('server', 480, 300)
+    const db = d.add('db', 920, 300)
+    const cache = d.add('cache', 700, 60)
+    d.machine(s, server).machine(db, database)
+    // Todo cache novo começa com todos buscando.
+    if (refill !== 'all') d.choose(cache, 'refill', refill)
+    d.wire('client-1', s).wire(s, db).wire(s, cache)
+    const at = (kind: 'server' | 'cache') => d.design.nodes.findIndex((n) => n.kind === kind)
+    const tried = rehearse(level, d.design)
+    // O máximo de memória que o servidor chegou a usar, em GB, com uma casa: é o que a peça mostra.
+    return { ...tried, cache: at('cache'), memory: Math.round(tried.run.stats[at('server')].peakMem / 100) / 10 }
+  }
+
+  it('no placar, quem espera a cópia enche o servidor com qualquer banco: o laudo não manda aumentar o banco', () => {
+    // O que o servidor precisa segurar não muda com o banco: 7,2 GB com 2, 4 ou 8 núcleos.
+    const roomy = (['C2', 'C4', 'C8'] as const).map((database) => scoreboard('M4', database))
+    expect(roomy.map((r) => r.memory)).toEqual([7.2, 7.2, 7.2])
+    expect(roomy.every((r) => r.full('server').length === 0)).toBe(true)
+    // Com 4 GB ele recusa, e trocar só o banco não aprova: 91,7%, 92,6% e 92,6%.
+    const small = (['C2', 'C4', 'C8'] as const).map((database) => scoreboard('C4', database))
+    expect(small.map((r) => r.passed)).toEqual([false, false, false])
+    expect(small.map((r) => Math.round(r.success * 1000) / 10)).toEqual([91.7, 92.6, 92.6])
+    // Era aqui que o laudo dizia "esperando o Banco" e mandava comprar um banco maior.
+    const run = small[0]
+    const [c] = run.full('server')
+    expect(c.behind).toBeUndefined()
+    expect(c.copyAt).toBe(run.cache)
+    expect(c.cores).toBe('free')
+    const said = run.says(c)
+    expect(said.line).toBe('O Servidor A recusou 36 pedidos: a memória estava tomada por pedidos esperando a cópia nova do Cache.')
+    expect(said.why).toContain('esperavam a cópia nova que um deles foi buscar no banco. Enquanto ela não chega, cada um continua ocupando a memória do Servidor A.')
+    expect(said.fix).toBe(
+      'Pra evitar, o servidor precisa de mais memória, e não de mais núcleos: um tamanho acima, ou uma máquina de outra família com os mesmos núcleos e mais memória. Mais servidores dividindo os pedidos com ele, atrás de um balanceador, também ajudam. Ou clique no cache e escolha "Um busca, os outros recebem a antiga": aí ninguém espera, e o que se paga é resposta vencida.',
+    )
+    expect(said.fix).toContain(`"${pt.refill.names.stale}"`)
+    expect(said.root).toBe('capacity')
+    const english = run.inEnglish(c)
+    expect(english.line).toBe('Server A refused 36 requests: its memory was taken by requests waiting for the new copy from the Cache.')
+    expect(english.fix).toContain(`Or click the cache and choose "${en.refill.names.stale}": then nobody waits, and what you pay with is expired answers.`)
+  })
+
+  it('no placar, cada saída que o laudo da espera pela cópia oferece funciona como ele diz', () => {
+    // Mais memória: um tamanho acima, ou outra família com os mesmos núcleos.
+    expect(scoreboard('C8', 'C2').passed).toBe(true)
+    expect(scoreboard('G4', 'C2').passed).toBe(true)
+    // Recebendo a antiga ninguém espera: o servidor de 4 GB atende tudo, e a conta vai pro placar vencido.
+    const stale = scoreboard('C4', 'C2', 'stale')
+    expect(stale.success).toBe(1)
+    expect(stale.full('server')).toEqual([])
+    expect(stale.failed).toEqual(['fresh'])
+    // Com todos buscando não há espera pela cópia: aí quem segura é mesmo o banco.
+    const all = scoreboard('C4', 'C8', 'all')
+    const [c] = all.full('server')
+    expect(c.copyAt).toBeUndefined()
+    expect(c.behind).toBe(all.db)
+  })
+
+  it('no placar, as contas das dicas 1 e 2 são as do ensaio', () => {
+    const hints = [pt, en].map((t) => t.levels.placar.hints)
+    // Dica 1: 5 por segundo vezes 1,5 s dá 7 ou 8, isso com o banco entregando no tempo. Com os
+    // núcleos ocupados a pilha atrás da mesma tela cresce: 13 com 8 núcleos, 17 com 4, 25 com 2.
+    const pile = (database: MachineId): number => {
+      const event = scoreboard('G4', database, 'all').run.events.find((e) => e.code === 'refill')
+      return event?.code === 'refill' ? event.others + 1 : 0
+    }
+    expect((['C8', 'C4', 'C2'] as const).map(pile)).toEqual([13, 17, 25])
+    expect(hints[0][0]).toContain('são 7 ou 8 montando a mesma coisa ao mesmo tempo, isso se o banco entregar em 1,5 s. Com os núcleos ocupados ele demora mais, e a pilha cresce.')
+    expect(hints[1][0]).toContain('that is 7 or 8 building the same thing at the same time, and only if the database delivers in 1.5 s. With its cores busy it takes longer, and the pile grows.')
+    // Dica 2: o servidor chega a 7,2 GB. A conta antiga dizia "uns 6 GB", e com 6 GB não passa
+    // folgado: um servidor de 4 GB e um de 2 GB reprovam.
+    expect(scoreboard('M4', 'C2').memory).toBe(7.2)
+    expect(hints[0][1]).toContain('São 15 pedidos por segundo, e a espera passa de 2 s: o servidor chega a uns 7 GB.')
+    expect(hints[1][1]).toContain('That is 15 requests per second, and the wait runs past 2 s: the server gets to around 7 GB.')
+    // 15 pedidos por segundo, de 200 MB, parados 2 s, dariam 6 GB: o que se mede é mais.
+    expect(scoreboard('M4', 'C2').memory).toBeGreaterThan(15 * 0.2 * 2)
+  })
+
   it('quando faltam as duas coisas por instantes, valem as duas saídas, e quem já é da família de memória não é mandado pra ela', () => {
     const design = farm(close, ['M4', 'M4'], 'M2')
     const scope = scopeOf(close, design)
