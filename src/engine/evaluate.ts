@@ -1,9 +1,9 @@
-import { balanceOf, chosen, insistsNow, specOf, workMs } from './pieces.ts'
+import { TIMING, balanceOf, chosen, insistsNow, specOf, workMs } from './pieces.ts'
 import { grouped, heldBy, loadOf, unused } from './diagnose.ts'
 import type { Unhelpful } from './diagnose.ts'
 import { removePiece } from './design.ts'
 import { simulate } from './simulate.ts'
-import type { Cause, Check, CrashCase, Design, Level, PieceKind, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
+import type { Blame, Cause, Check, CrashCase, Design, Level, PieceKind, ReqKind, ReqRec, Requirement, SimResult, SimRun, TimeLimit, Verdict } from './types.ts'
 
 export function costOf(design: Design, level?: Pick<Level, 'packets'>): number {
   let total = 0
@@ -171,6 +171,110 @@ function spareBeside(run: SimRun, design: Design, level: Level, node: number): n
 }
 
 /**
+ * Quantos pedidos, em média, podem estar esperando núcleo numa peça que recusa por memória pra
+ * ainda valer dizer que não é núcleo o que falta. Medido em umas 300 montagens de cada prancha
+ * avançada: onde a memória enche de pedido parado esperando outra peça (o placar com um só
+ * buscando a cópia, o fechamento do mês), a média fica abaixo de 0,25; onde enche porque os
+ * núcleos não dão conta do que chega, passa de 1. No meio ficam as rajadas, em que as duas
+ * coisas faltam: nelas o laudo continua oferecendo as duas saídas.
+ */
+const FEW_WAITING = 0.5
+
+/**
+ * Em que fatia das recusas o banco que o servidor chama precisa ter estado sem núcleo livre, e
+ * com fila, pra valer dizer que era ele quem segurava. Medido nas pranchas avançadas: quando o
+ * banco não dá conta, fica de 84% pra cima; quando o servidor é que é pequeno pro que precisa
+ * segurar, de 66% pra baixo.
+ */
+const DATA_FULL = 0.8
+
+/**
+ * Por que a memória desta peça encheu. Olha o quadro seguinte a cada recusa, que já conta quem
+ * chegou junto com o pedido recusado.
+ *
+ * `cores: 'short'`: entre a primeira e a última recusa chegou mais trabalho do que os núcleos
+ * da peça dão conta. É isso que enche a memória, com fila ou sem: uma memória pequena demais
+ * nem deixa a fila se formar (um banco de 2 núcleos e 2 GB recusa o terceiro relatório sem
+ * ninguém esperando, e mesmo assim não daria conta com memória de sobra). Só no banco e na
+ * réplica. Medido nas sete pranchas avançadas que já existiam, em 167 bancos assim: trocar
+ * só a memória melhora o ensaio em 2, e trocar só os núcleos, em 107. No servidor a conta não
+ * fecha tão bem (só memória melhora 42 de 261, quase tudo em rajada, que mais memória segura
+ * até os núcleos darem conta): lá o laudo continua oferecendo as duas saídas.
+ *
+ * `cores: 'free'`: o trabalho cabia, e quase ninguém lá dentro esperava a vez num núcleo. A
+ * memória estava tomada por pedidos que esperavam outra peça responder (o servidor, esperando
+ * o banco) ou que estavam em atendimento (o banco, montando). Mais núcleos não esvaziam nada.
+ *
+ * `behind`: era um servidor nessa segunda situação, e o banco ou a réplica que ele chama
+ * (posição no desenho) estava com todos os núcleos ocupados e com fila. Os pedidos só saem do
+ * servidor quando o banco responde: quem precisa de conserto é o banco.
+ */
+function memoryBlame(run: SimRun, design: Design, level: Level, node: number): Pick<Blame, 'cores' | 'behind'> {
+  if (!level.packets) return {}
+  const { frames } = run
+  const at: number[] = []
+  for (const fx of run.fx) {
+    if (fx.node !== node || fx.type !== 'reject') continue
+    const frame = Math.min(frames.count - 1, Math.floor(fx.t / frames.dt) + 1) * frames.n
+    // Com defeito, a peça devolve erro sem olhar a memória: essa recusa não é desta conta.
+    if (frames.up[frame + node] !== 2) at.push(frame)
+  }
+  if (!at.length) return {}
+  const piece = design.nodes[node]
+  if (work(run, design, level.packets, node, at.map((frame) => (frame / frames.n) * frames.dt)) > 1) return piece.kind === 'server' ? {} : { cores: 'short' }
+  const waiting = at.reduce((sum, frame) => sum + frames.queue[frame + node], 0)
+  if (waiting >= at.length * FEW_WAITING) return {}
+  if (piece.kind !== 'server') return { cores: 'free' }
+  let behind: number | undefined
+  let most = 0
+  design.wires.forEach((w) => {
+    if (w.from !== piece.id) return
+    const i = design.nodes.findIndex((n) => n.id === w.to)
+    const kind = design.nodes[i].kind
+    if (kind !== 'db' && kind !== 'replica') return
+    const { slots } = specOf(design.nodes[i], level.packets)
+    const full = at.filter((frame) => frames.up[frame + i] !== 0 && frames.busy[frame + i] >= slots && frames.queue[frame + i] > 0).length
+    if (full > most) [behind, most] = [i, full]
+  })
+  return most >= at.length * DATA_FULL ? { cores: 'free', behind } : { cores: 'free' }
+}
+
+/** O intervalo mínimo, em ms, em que se mede se o trabalho que chega cabe nos núcleos. */
+const WORK_SPAN = 2000
+
+/**
+ * O trabalho que chegou na peça entre a primeira e a última recusa, dividido pelo que os
+ * núcleos dela dão conta nesse intervalo. Acima de 1, nem com memória de sobra ela atenderia
+ * tudo: faltam núcleos também.
+ */
+function work(run: SimRun, design: Design, packets: NonNullable<Level['packets']>, node: number, refusals: number[]): number {
+  const piece = design.nodes[node]
+  let [from, to] = [Math.min(...refusals), Math.max(...refusals)]
+  // Uma recusa só, ou várias no mesmo instante: olha um pouco antes e um pouco depois.
+  if (to - from < WORK_SPAN) [from, to] = [(from + to - WORK_SPAN) / 2, (from + to + WORK_SPAN) / 2]
+  let ms = 0
+  for (const hop of run.hops) {
+    if (hop.dir !== 1 || hop.shape === 'aux' || hop.t1 < from || hop.t1 > to || design.wires[hop.wire].to !== piece.id) continue
+    ms += workMs(piece.kind, hop.kind, packets)
+  }
+  return ms / (specOf(piece, packets).slots * (to - from))
+}
+
+/**
+ * Os pedidos perdidos na queda de um servidor foram todos mandados depois que dava pra saber
+ * dela? Então nenhum estava lá dentro, nem a caminho: quem manda só conhecia esse servidor.
+ */
+function strandedAt(run: SimRun, design: Design, node: number, reqs: ReqRec[]): boolean {
+  if (design.nodes[node].kind !== 'server' || !reqs.length) return false
+  const falls = run.events.flatMap((e) => (e.code === 'crash' && e.node === node ? [e.t] : []))
+  if (!falls.length) return false
+  return reqs.every((r) => {
+    const fell = falls.findLast((t) => t <= r.t0)
+    return fell !== undefined && r.t0 >= fell + TIMING.detect
+  })
+}
+
+/**
  * Quanto do que chegou nesta peça era repetição, se era bastante: o aplicativo mandando de novo
  * na hora, ou vários pedidos buscando a mesma coisa no banco.
  */
@@ -220,6 +324,7 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
   }
   const all = [...map.values()].sort((a, b) => b.count - a.count)
   for (const c of all) {
+    if (c.reason === 'down' && strandedAt(run, design, c.node, members.get(c) ?? [])) c.stranded = true
     if (level.retry && (c.reason === 'timeout' || c.reason === 'no-answer')) {
       // Sem nova tentativa, quem desiste é o aplicativo, na primeira. Com elas, ele insiste até a última.
       const insists = design.nodes.some((n) => n.kind === 'client' && chosen(n, 'retry') !== 'never')
@@ -249,6 +354,9 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
     if (spare !== undefined) c.spare = spare
     const waste = wasteAt(run, design, level, c.node)
     if (waste) c.waste = waste
+    if (c.reason === 'memory') {
+      Object.assign(c, memoryBlame(run, design, level, c.node))
+    }
   }
   // Causas iguais em peças iguais pesam juntas: três servidores que recusaram 3 pedidos cada
   // explicam mais do ensaio do que uma peça sozinha que recusou 8.

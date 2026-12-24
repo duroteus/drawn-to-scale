@@ -56,7 +56,7 @@ export const STAGE_IDS = [
  * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
  * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
  */
-export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar', 'rastreio'] as const
+export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar', 'rastreio', 'fechamento'] as const
 
 export type AdvancedId = (typeof ADVANCED_IDS)[number]
 
@@ -1412,6 +1412,51 @@ export const ADVANCED: AdvancedLevel[] = [
     packets: {
       read: { mb: 0.5, mem: 5, scan: 2.4 },
       write: { mb: 1, mem: 5 },
+    },
+    weights: { time: 0.3, cost: 0.7 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Fechamento do mês: o gargalo é a memória, não o núcleo. Um relatório quase não gasta
+    // núcleo do servidor (0,1 s), mas fica lá dentro uns 1,5 s esperando o banco montar, e
+    // ocupa 1 GB enquanto espera: a 3 por segundo, são 4,5 GB só de espera. Com 4 GB os
+    // núcleos ficam parados e a memória enche, e dobrar os núcleos sem mexer na memória dá
+    // exatamente no mesmo (quem conta isso é a primeira dica, não a história: o diagnóstico é
+    // do jogador). Com 8 GB nos servidores os relatórios passam todos pro banco, e
+    // aí é ele que enche: ele monta (3,5 núcleos) e segura (3 GB) ao mesmo tempo.
+    // Um servidor sai do ar antes de chegar o primeiro pedido, e pode ser qualquer um: não
+    // se perde nada na queda, ela só tira uma máquina da conta. Sem isso, um servidor só
+    // bastava, e a prancha se resolvia trocando duas máquinas. Com isso, cada servidor
+    // precisa segurar tudo sozinho, e a conta da memória tem saída em três famílias: subir
+    // de tamanho na de computação até achar os 8 GB estoura o orçamento, a geral passa, e a
+    // de memória, com menos núcleos, passa custando menos. Não há fila nem worker: aqui
+    // ninguém refaz o que foi recusado, e toda recusa por memória é um pedido perdido.
+    kind: 'advanced',
+    id: 'fechamento',
+    number: 9,
+    seed: 931,
+    duration: 24,
+    drain: 10,
+    traffic: {
+      [USERS]: [
+        { kind: 'read', rate: [[0, 0], [2, 0], [2, 1], [6, 1], [10, 3], [24, 3]] },
+        { kind: 'write', rate: [[0, 0], [2, 0], [2, 0.5], [6, 0.5], [10, 2], [24, 2]] },
+      ],
+    },
+    events: [{ at: 0.5, type: 'crash', target: { kind: 'server', pick: 'each' } }],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 24, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99 },
+      { type: 'p95', max: 4000, kinds: ['read'] },
+      { type: 'budget', max: 1100 },
+    ],
+    inventory: { lb: 1, server: 3, db: 1 },
+    packets: {
+      read: { mb: 1, mem: 1000, scan: 8 },
+      write: { mb: 1, mem: 50 },
     },
     weights: { time: 0.3, cost: 0.7 },
     preset: design([p('client', 1, 40, 300)], []),

@@ -83,10 +83,12 @@ const SLOW_DB = /com mais núcleos, o banco/
  * mudar e nenhuma palavra daqui aparecer nele, o teste deste programa acusa.
  */
 const WAYS: [says: RegExp, way: (d: Desk) => Build[]][] = [
-  [/máquina maior|mais núcleos(?!, o banco)/, (d) => upgrade(d, cores(d.sheet))],
+  // "E não de mais núcleos" é o conselho dizendo que núcleo não resolve: não conta como saída.
+  [/máquina maior|(?<!não de )mais núcleos(?!, o banco)/, (d) => upgrade(d, cores(d.sheet))],
   [SLOW_DB, (d) => upgrade(d, cores(d.sheet), d.build.findIndex((p) => p.kind === 'db'))],
   [/servidores maiores/, (d) => d.build.flatMap((p, i) => (p.kind === 'server' && i !== d.accused ? upgrade(d, cores(d.sheet), i) : []))],
-  [/mais memória/, (d) => upgrade(d, (p) => (typeof p.power === 'string' ? d.sheet.game.MACHINES[p.power].gb : 0))],
+  // "Só mais memória troca a recusa por espera" é o conselho avisando do que não resolve.
+  [/(?<!Só )mais memória/, (d) => upgrade(d, (p) => (typeof p.power === 'string' ? d.sheet.game.MACHINES[p.power].gb : 0))],
   [/mais servidores|mais de um servidor/, moreServers],
   [/até (?:um|cada) servidor|a peça que vai receber/, once('server')],
   [/um cache/, once('cache')],

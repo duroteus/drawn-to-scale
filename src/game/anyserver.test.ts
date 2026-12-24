@@ -17,7 +17,7 @@ vi.stubGlobal('requestAnimationFrame', () => 0)
 vi.stubGlobal('cancelAnimationFrame', () => {})
 
 /** As pranchas em que qualquer servidor pode falhar. */
-const ANY_SERVER = ['embarque', 'matricula', 'ultimo-dia', 'deploy']
+const ANY_SERVER = ['embarque', 'matricula', 'ultimo-dia', 'deploy', 'fechamento']
 
 const sheet = (id: string): AdvancedLevel => ADVANCED.find((l) => l.id === id)!
 

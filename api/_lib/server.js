@@ -2569,6 +2569,88 @@ var ADVANCED = [
 			cost: .7
 		},
 		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		kind: "advanced",
+		id: "fechamento",
+		number: 9,
+		seed: 931,
+		duration: 24,
+		drain: 10,
+		traffic: { [USERS$1]: [{
+			kind: "read",
+			rate: [
+				[0, 0],
+				[2, 0],
+				[2, 1],
+				[6, 1],
+				[10, 3],
+				[24, 3]
+			]
+		}, {
+			kind: "write",
+			rate: [
+				[0, 0],
+				[2, 0],
+				[2, .5],
+				[6, .5],
+				[10, 2],
+				[24, 2]
+			]
+		}] },
+		events: [{
+			at: .5,
+			type: "crash",
+			target: {
+				kind: "server",
+				pick: "each"
+			}
+		}],
+		phases: [{
+			from: 0,
+			to: 6,
+			tone: "calm"
+		}, {
+			from: 6,
+			to: 24,
+			tone: "peak"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .99
+			},
+			{
+				type: "p95",
+				max: 4e3,
+				kinds: ["read"]
+			},
+			{
+				type: "budget",
+				max: 1100
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 3,
+			db: 1
+		},
+		packets: {
+			read: {
+				mb: 1,
+				mem: 1e3,
+				scan: 8
+			},
+			write: {
+				mb: 1,
+				mem: 50
+			}
+		},
+		weights: {
+			time: .3,
+			cost: .7
+		},
+		preset: design([p("client", 1, 40, 300)], [])
 	}
 ];
 /** Toda folha que se joga: as pranchas, as etapas de entrevista e as pranchas avançadas. */
@@ -3383,6 +3465,8 @@ function sameAs(c, design) {
 		c.load?.parts[0].kind ?? "",
 		c.spare === void 0 ? "" : "spare",
 		c.waste?.kind ?? "",
+		c.cores ?? "",
+		c.stranded ?? "",
 		limit,
 		tried
 	].join("|");
@@ -4901,6 +4985,104 @@ function spareBeside(run, design, level, node) {
 	return most.free && most.free >= queued * SPARE ? most.i : void 0;
 }
 /**
+* Quantos pedidos, em média, podem estar esperando núcleo numa peça que recusa por memória pra
+* ainda valer dizer que não é núcleo o que falta. Medido em umas 300 montagens de cada prancha
+* avançada: onde a memória enche de pedido parado esperando outra peça (o placar com um só
+* buscando a cópia, o fechamento do mês), a média fica abaixo de 0,25; onde enche porque os
+* núcleos não dão conta do que chega, passa de 1. No meio ficam as rajadas, em que as duas
+* coisas faltam: nelas o laudo continua oferecendo as duas saídas.
+*/
+var FEW_WAITING = .5;
+/**
+* Em que fatia das recusas o banco que o servidor chama precisa ter estado sem núcleo livre, e
+* com fila, pra valer dizer que era ele quem segurava. Medido nas pranchas avançadas: quando o
+* banco não dá conta, fica de 84% pra cima; quando o servidor é que é pequeno pro que precisa
+* segurar, de 66% pra baixo.
+*/
+var DATA_FULL = .8;
+/**
+* Por que a memória desta peça encheu. Olha o quadro seguinte a cada recusa, que já conta quem
+* chegou junto com o pedido recusado.
+*
+* `cores: 'short'`: entre a primeira e a última recusa chegou mais trabalho do que os núcleos
+* da peça dão conta. É isso que enche a memória, com fila ou sem: uma memória pequena demais
+* nem deixa a fila se formar (um banco de 2 núcleos e 2 GB recusa o terceiro relatório sem
+* ninguém esperando, e mesmo assim não daria conta com memória de sobra). Só no banco e na
+* réplica. Medido nas sete pranchas avançadas que já existiam, em 167 bancos assim: trocar
+* só a memória melhora o ensaio em 2, e trocar só os núcleos, em 107. No servidor a conta não
+* fecha tão bem (só memória melhora 42 de 261, quase tudo em rajada, que mais memória segura
+* até os núcleos darem conta): lá o laudo continua oferecendo as duas saídas.
+*
+* `cores: 'free'`: o trabalho cabia, e quase ninguém lá dentro esperava a vez num núcleo. A
+* memória estava tomada por pedidos que esperavam outra peça responder (o servidor, esperando
+* o banco) ou que estavam em atendimento (o banco, montando). Mais núcleos não esvaziam nada.
+*
+* `behind`: era um servidor nessa segunda situação, e o banco ou a réplica que ele chama
+* (posição no desenho) estava com todos os núcleos ocupados e com fila. Os pedidos só saem do
+* servidor quando o banco responde: quem precisa de conserto é o banco.
+*/
+function memoryBlame(run, design, level, node) {
+	if (!level.packets) return {};
+	const { frames } = run;
+	const at = [];
+	for (const fx of run.fx) {
+		if (fx.node !== node || fx.type !== "reject") continue;
+		const frame = Math.min(frames.count - 1, Math.floor(fx.t / frames.dt) + 1) * frames.n;
+		if (frames.up[frame + node] !== 2) at.push(frame);
+	}
+	if (!at.length) return {};
+	const piece = design.nodes[node];
+	if (work(run, design, level.packets, node, at.map((frame) => frame / frames.n * frames.dt)) > 1) return piece.kind === "server" ? {} : { cores: "short" };
+	if (at.reduce((sum, frame) => sum + frames.queue[frame + node], 0) >= at.length * FEW_WAITING) return {};
+	if (piece.kind !== "server") return { cores: "free" };
+	let behind;
+	let most = 0;
+	design.wires.forEach((w) => {
+		if (w.from !== piece.id) return;
+		const i = design.nodes.findIndex((n) => n.id === w.to);
+		const kind = design.nodes[i].kind;
+		if (kind !== "db" && kind !== "replica") return;
+		const { slots } = specOf(design.nodes[i], level.packets);
+		const full = at.filter((frame) => frames.up[frame + i] !== 0 && frames.busy[frame + i] >= slots && frames.queue[frame + i] > 0).length;
+		if (full > most) [behind, most] = [i, full];
+	});
+	return most >= at.length * DATA_FULL ? {
+		cores: "free",
+		behind
+	} : { cores: "free" };
+}
+/** O intervalo mínimo, em ms, em que se mede se o trabalho que chega cabe nos núcleos. */
+var WORK_SPAN = 2e3;
+/**
+* O trabalho que chegou na peça entre a primeira e a última recusa, dividido pelo que os
+* núcleos dela dão conta nesse intervalo. Acima de 1, nem com memória de sobra ela atenderia
+* tudo: faltam núcleos também.
+*/
+function work(run, design, packets, node, refusals) {
+	const piece = design.nodes[node];
+	let [from, to] = [Math.min(...refusals), Math.max(...refusals)];
+	if (to - from < WORK_SPAN) [from, to] = [(from + to - WORK_SPAN) / 2, (from + to + WORK_SPAN) / 2];
+	let ms = 0;
+	for (const hop of run.hops) {
+		if (hop.dir !== 1 || hop.shape === "aux" || hop.t1 < from || hop.t1 > to || design.wires[hop.wire].to !== piece.id) continue;
+		ms += workMs(piece.kind, hop.kind, packets);
+	}
+	return ms / (specOf(piece, packets).slots * (to - from));
+}
+/**
+* Os pedidos perdidos na queda de um servidor foram todos mandados depois que dava pra saber
+* dela? Então nenhum estava lá dentro, nem a caminho: quem manda só conhecia esse servidor.
+*/
+function strandedAt(run, design, node, reqs) {
+	if (design.nodes[node].kind !== "server" || !reqs.length) return false;
+	const falls = run.events.flatMap((e) => e.code === "crash" && e.node === node ? [e.t] : []);
+	if (!falls.length) return false;
+	return reqs.every((r) => {
+		const fell = falls.findLast((t) => t <= r.t0);
+		return fell !== void 0 && r.t0 >= fell + TIMING.detect;
+	});
+}
+/**
 * Quanto do que chegou nesta peça era repetição, se era bastante: o aplicativo mandando de novo
 * na hora, ou vários pedidos buscando a mesma coisa no banco.
 */
@@ -4969,6 +5151,7 @@ function causes(run, design, level, checks) {
 	}
 	const all = [...map.values()].sort((a, b) => b.count - a.count);
 	for (const c of all) {
+		if (c.reason === "down" && strandedAt(run, design, c.node, members.get(c) ?? [])) c.stranded = true;
 		if (level.retry && (c.reason === "timeout" || c.reason === "no-answer")) {
 			const insists = design.nodes.some((n) => n.kind === "client" && chosen(n, "retry") !== "never");
 			c.after = (c.reason === "timeout" ? level.retry.patience : level.retry.answer) * 1e3;
@@ -4991,6 +5174,7 @@ function causes(run, design, level, checks) {
 		if (spare !== void 0) c.spare = spare;
 		const waste = wasteAt(run, design, level, c.node);
 		if (waste) c.waste = waste;
+		if (c.reason === "memory") Object.assign(c, memoryBlame(run, design, level, c.node));
 	}
 	const ranked = grouped(all, design).sort((a, b) => b.total - a.total).flatMap((group) => group.members);
 	const late = ranked.filter((c) => SERVED.includes(c.reason));
@@ -5621,6 +5805,15 @@ var SOLUTIONS = {
 		const replica = d.add("replica", 920, 420);
 		d.machine(server, "G2").machine(db, "C4").machine(replica, "C2");
 		d.wire(USERS, server).wire(server, db).wire(db, replica).wire(server, replica);
+	},
+	fechamento: (d) => {
+		const lb = d.add("lb", 260, 300);
+		const db = d.add("db", 920, 300);
+		d.machine(db, "G4").wire(USERS, lb);
+		for (const y of [180, 420]) {
+			const s = d.add("server", 480, y);
+			d.machine(s, "G4").wire(lb, s).wire(s, db);
+		}
 	},
 	"encurtador-1": (d) => shortener(d, 1),
 	"encurtador-2": (d) => shortener(d, 2),
@@ -6674,7 +6867,7 @@ function failure$1(ev, design) {
 		case "overload":
 			if (node.kind === "server") return `${N} is full: ${specOf(node).slots} slots busy and the waiting line full. It started refusing requests.`;
 			return `${N} is full: more is coming in than it can answer. It started refusing.`;
-		case "memory": return `${N} ran out of memory: the requests inside it take up all of it. It started refusing.`;
+		case "memory": return `${N} ran out of memory for one more request: the ones inside it take up the rest. It started refusing.`;
 		case "fault": return `${N} is broken: it answers with an error right away.`;
 		case "limited": return `${N} cut a request: too many came from the same address.`;
 		case "breaker-open": return `${N} is open: it refuses right away, without calling the outside service.`;
@@ -6707,7 +6900,7 @@ function cause$1(c, design, words) {
 		case "overload":
 			if (node.kind === "server") return c.behind === void 0 ? `${N} refused ${requests}: slots busy and the waiting line full.` : `${N} refused ${requests}: its slots were held waiting for ${the$1(design.nodes[c.behind])}.`;
 			return `${N} refused ${count(c.count, "operation", "operations")}: more came in than it could answer.`;
-		case "memory": return `${N} refused ${requests}: its memory was all taken.`;
+		case "memory": return c.behind === void 0 ? `${N} refused ${requests}: ${one ? "it" : "they"} did not fit in its memory.` : `${N} refused ${requests}: its memory was taken by requests waiting for ${the$1(design.nodes[c.behind])}.`;
 		case "fault": return `${N} answered ${requests} with an error: it was on the broken release.`;
 		case "limited": return `${N} cut ${requests}: too many came from the same address.`;
 		case "breaker-open": return `${N} refused ${requests} right away: it was open, protecting the servers.`;
@@ -6783,7 +6976,30 @@ function explain$1(c, design, scope) {
 	const other = design.nodes[c.behind];
 	const slot = `a slot on ${the$1(design.nodes[c.node])}`;
 	if (other.kind === "partner") return `${base} Meanwhile, ${the$1(other)} was slow, taking ${secs$1(RESILIENCE.stall)} to answer: each request that depends on it holds ${slot} all that time.`;
+	if (c.reason === "memory") return `${base} Meanwhile, ${the$1(other)} had every core busy and a line waiting: each request keeps taking memory on ${the$1(design.nodes[c.node])} until ${the$1(other)} answers.`;
 	return `${base} Meanwhile, ${the$1(other)} had every slot busy: each request holds ${slot} until ${the$1(other)} answers.`;
+}
+/**
+* Memory filled up with no line for a core: says what was taking it. Only the server waits for
+* another part; in the database, whatever is inside without waiting for a core is being handled.
+*/
+function heldNotQueued$1(c, node) {
+	if (c.cores === "short") return ` At those moments more work was arriving than the cores of ${the$1(node)} can handle: requests piled up inside until no more fit.`;
+	if (c.cores !== "free" || c.behind !== void 0) return "";
+	return ` At those moments hardly anyone was waiting for a core: the requests filling the memory ${node.kind === "server" ? "were already being handled, or were waiting for another part to answer" : "were already being handled"}.`;
+}
+/**
+* Where to find more memory: the next machine up in the same family and, without paying for
+* cores, one from another family with the same cores. Only says what the catalogue has for
+* this part's machine. Comes with its punctuation, to follow "needs more memory, not more cores".
+*/
+function roomier$1(node) {
+	const mine = machineOf(node);
+	const others = Object.values(MACHINES).filter((m) => m.gb > mine.gb);
+	const up = others.some((m) => m.family === mine.family) ? ["one size up"] : [];
+	const across = others.some((m) => m.vcpu === mine.vcpu) ? ["a machine from another family with the same cores and more memory"] : [];
+	const where = [...up, ...across].join(", or ");
+	return where ? `: ${where}` : ", and this is already the machine with the most memory in the catalogue";
 }
 /** What happened at the part of the cause, without looking at its neighbors. */
 function explainPiece$1(c, design, scope) {
@@ -6797,13 +7013,15 @@ function explainPiece$1(c, design, scope) {
 			const what = node.kind === "server" ? "requests" : "operations";
 			return `${The$1(node)} handles ${spec.slots} ${what} at a time and keeps ${spec.queue} more in the waiting line. Anything that arrives with all of that taken is refused right away.`;
 		}
-		case "memory": return `${The$1(node)} has ${format$1.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${beside$1(c, design)}${repeated$1(c, design)}`;
+		case "memory": return `${The$1(node)} has ${format$1.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${heldNotQueued$1(c, node)}${beside$1(c, design)}${repeated$1(c, design)}`;
 		case "fault": return `A broken release was published on ${the$1(node)}: while it is there, everything that arrives comes back with an error right away. The part stays up and answers fast, so its neighbors notice nothing and keep sending requests.`;
 		case "limited": return `The limiter counts the requests from each address: past ${SPECS.limiter.cap} per second, it cuts the rest right away. That is how it holds back a bot without getting in the way of people using the site normally.`;
 		case "breaker-open": return `The breaker opens after ${SPECS.breaker.cap} failures in a row from the outside service. Open, it refuses right away without calling the service: the request fails, but fast, and the server isn't left stuck waiting. After ${secs$1(RESILIENCE.open)} it goes half-open: it lets a single request through, to test whether the service is back.`;
 		case "breaker-timeout": return `The breaker waits ${secs$1(RESILIENCE.wait)} for the outside service and gives up. These are the requests it still let through: after ${SPECS.breaker.cap} in a row, it opens.`;
 		case "no-partner": return node.kind === "breaker" ? "The breaker sits between the server and the outside service. With no wire to the service, it has nobody to pass the request on to." : "On this sheet, saving depends on an outside service. With no wire from the server to it (directly or through a breaker), the write comes back with an error.";
-		case "down": return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs$1(TIMING.detect)} to notice: until then, they keep sending requests to it.`;
+		case "down":
+			if (c.stranded) return `${The$1(node)} went down. While it was out, whoever sends the requests had no other server to send them to: they kept going to ${the$1(node)}, and were lost.`;
+			return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs$1(TIMING.detect)} to notice: until then, they keep sending requests to it.`;
 		case "db-down": {
 			const data = dataOf(design, node);
 			const stranger = data.standby && !data.heir ? data.standby : null;
@@ -6947,13 +7165,19 @@ function repeatLess$1({ kind, short }, node, design) {
 }
 function advise$1(c, design, scope) {
 	const node = design.nodes[c.node];
-	if (c.behind !== void 0) return advise$1({
-		reason: "overload",
-		node: c.behind,
-		count: c.count,
-		job: false,
-		...c.load ? { load: c.load } : {}
-	}, design, scope);
+	if (c.behind !== void 0) {
+		const other = advise$1({
+			reason: "overload",
+			node: c.behind,
+			count: c.count,
+			job: false,
+			...c.load ? { load: c.load } : {}
+		}, design, scope);
+		return c.reason === "memory" ? {
+			...other,
+			fix: `${other.fix} If the refusals go on after that, it is the memory of ${the$1(node)} that is too small for what arrives.`
+		} : other;
+	}
 	const say = (fix, needs = []) => ({
 		fix,
 		note: missing$1(needs, scope)
@@ -6990,16 +7214,24 @@ function advise$1(c, design, scope) {
 			if (node.kind === "partner") return say("The outside service isn't yours: you can't make it faster. A breaker between the server and it gives up early and, after a few failures, stops calling: the error comes fast and the servers stay free for everything else.", ["breaker"]);
 			return say(`To avoid it, this part of the design needs less waiting: more ${scope.machines ? "cores" : "slots"}, or fewer requests reaching it.`);
 		case "memory": {
-			const more = "more memory (a bigger machine, or one from the Memory family)";
+			const more = machineOf(node).family === "memory" ? "more memory (a bigger machine)" : "more memory (a bigger machine, or one from the Memory family)";
 			if (node.kind === "server") {
 				if (node.locked) return say(SHARE_LOAD$1, ["lb"]);
+				if (c.cores === "free") {
+					const fix = `To avoid it, the server needs more memory, not more cores${roomier$1(node)}.`;
+					return scope.room("server") ? say(`${fix} More servers sharing the requests with it behind a load balancer help too.`, ["lb"]) : say(fix);
+				}
 				return say(`To avoid it, the server needs ${more}, more cores, so that requests leave before it fills up, or more servers sharing the requests with it behind a load balancer.`, ["lb"]);
 			}
 			const { ways, needs } = fewerReads$1(node, design, scope);
-			return say(`To avoid it, ${the$1({
+			const piece = the$1({
 				kind: node.kind,
 				tag: ""
-			}).toLowerCase()} needs ${more} or a shorter wait inside it: ${format$1.list(["more cores answer faster", ...ways])}.`, needs);
+			}).toLowerCase();
+			const fewer = ways.length ? ` Fewer reads reaching it help too: ${format$1.list(ways)}.` : "";
+			if (c.cores === "short") return say(`To avoid it, ${piece} needs more cores, so that requests leave before memory fills up: a bigger machine brings both. More memory alone trades the refusals for waiting.${fewer}`, needs);
+			if (c.cores === "free") return say(`To avoid it, ${piece} needs more memory, not more cores${roomier$1(node)}.${fewer}`, needs);
+			return say(`To avoid it, ${piece} needs ${more} or a shorter wait inside it: ${format$1.list(["more cores answer faster", ...ways])}.`, needs);
 		}
 		case "fault": return say(`It can't go to zero: while the fault lasts, whatever reaches ${the$1(node)} comes back with an error. Its share can get smaller: with more servers behind the load balancer, each one gets less. And the algorithm matters: on "least connections", a server that fails fast always looks free and ends up getting more.`, ["lb"]);
 		case "limited": return say("Here the cut is the fix itself: it is the limiter doing its job. It would only be a problem if it cut real people.");
@@ -7007,6 +7239,7 @@ function advise$1(c, design, scope) {
 		case "breaker-timeout": return say("It can't go to zero: these are the requests the breaker has to let through to notice the slowness and, later, to test whether the service is back.");
 		case "no-partner": return node.kind === "breaker" ? say("To avoid it, pull a wire from the breaker to the outside service.", ["partner"]) : say("To avoid it, connect the server to the outside service: directly, or through a breaker.", ["partner"]);
 		case "down":
+			if (c.stranded) return say("To avoid it, put more servers behind a load balancer: when one goes down, the load balancer notices and sends the requests to the others.", ["lb"]);
 			if (node.kind === "server") return say(`${unavoidable} It can get smaller: with more servers behind a load balancer, each one carries fewer requests, and the others keep answering.`, ["lb"]);
 			if (node.kind === "db" && sharesReads(design, node)) return say(`${unavoidable} The replica connected to the database and to the servers already shrinks the loss: reads are shared between the two, so fewer requests were in the main database when it went down.`);
 			if (node.kind === "db") return say(`${unavoidable} It can get smaller: with a replica connected to the database and to the servers, reads are shared between the two, so fewer requests are in the main database when it goes down.`, ["replica"]);
@@ -7715,6 +7948,26 @@ var levels$1 = {
 			title: "A replica splits the reads, not the writes",
 			body: "When the database can no longer keep up, a bigger machine is the simple way out. But the catalog moves in doubles: from 4 cores you jump to 8 and pay for all 8, even if you need a little over 5. A read replica lets you buy less. In exchange, it only reads: every write stays on the main database. So there are two sums to do. The main database has to handle all of the writes plus its share of the reads; the replica, only its share. Here the share follows the cores, and that is why swapping the two does not work and why adding replicas does not relieve the writes. In a real system you choose the split yourself: you can send all of the reads to the replicas and leave the main database with only the writes. And the copy reaches the replica a little late (replication lag): someone who has just written may read the old data for a moment."
 		}
+	},
+	fechamento: {
+		title: "Month-end close",
+		ask: "Deliver the closing reports for as little as possible, even with one server down.",
+		story: [
+			"An online accounting system, used by accounting firms. All month the accountants post entries, and on the last business day everyone asks for the closing reports.",
+			"Building a report is hard work for the database: it reads 8 MB to deliver 1. And a report takes up a lot: 1 GB of memory on each machine it goes through, while it is inside.",
+			"At the last close the system refused reports all day. And today one server was down first thing in the morning: the whole close runs without it. Here cost weighs more than time."
+		],
+		scenario: "Before traffic starts, one server goes down and does not come back. It can be any of them: the design has to survive each one going down. At the close, traffic climbs to 3 reports and 2 entries per second.",
+		phases: ["Morning", "Month-end close"],
+		hints: [
+			"During the test, watch the servers: the cores sit free most of the time, and memory fills up until one more report does not fit. Handling a report holds one core of the server for 0.1 s (1 MB, at 10 MB per second). The rest of the time the report waits for the database, and waiting takes no core: it takes memory. That is why a server with twice the cores and the same memory refuses the very same requests.",
+			"The memory math: what arrives per second, times how long each one stays inside, times what each one takes. That is 3 reports per second, about 1.5 s inside the server (0.1 s being handled, 1 s for the database to build it, and the trip there and back over the wire) and 1 GB each: 4.5 GB, before any headroom for the peak. With one server down, whoever is left holds all of that. A 4 GB machine will not do.",
+			"Three families have an 8 GB machine: compare the cores and the price of each. The database is a different case. It holds the reports too (3 per second, 1 s each: 3 GB, before headroom, and with 4 GB it refuses as well), but it works: 3 cores to build the reports and half a core more for the entries. It needs both."
+		],
+		lesson: {
+			title: "Cores work, memory holds",
+			body: "When a system refuses requests, the reflex is to buy cores. Here that does nothing: the server hardly works, it waits for the database, and each report waiting takes 1 GB. Doubling the cores does not take a single report out of memory. The memory math is a different one: what arrives per second, times the time inside, times what each request takes. And the machine family comes from the ratio between the two sums: compute has 1 GB per core, general has 2, memory has 4. Going up in size until you find the missing memory works, but it charges for cores that will sit idle: in the compute family it does not even fit the budget, and in the general one it fits, at a higher price. The server only holds, and comes out cheaper in the memory family. The database builds and holds at the same time, in the ratio of the general one. That is how machines are sold in the cloud: in general purpose, compute optimized and memory optimized families."
+		}
 	}
 };
 var advanced$1 = {
@@ -7796,6 +8049,16 @@ var advanced$1 = {
 		write: {
 			one: "update",
 			many: "updates"
+		}
+	} },
+	fechamento: { requests: {
+		read: {
+			one: "report",
+			many: "reports"
+		},
+		write: {
+			one: "entry",
+			many: "entries"
 		}
 	} }
 };
@@ -9031,7 +9294,7 @@ function failure(ev, design) {
 		case "overload":
 			if (node.kind === "server") return `${N} lotou: ${specOf(node).slots} vagas ocupadas e fila de espera cheia. Começou a recusar pedidos.`;
 			return `${N} lotou: chega mais do que dá pra responder. Começou a recusar.`;
-		case "memory": return `${N} ficou sem memória: os pedidos que estão lá dentro ocupam tudo. Começou a recusar.`;
+		case "memory": return `${N} ficou sem memória pra mais um pedido: os que estão lá dentro ocupam o resto. Começou a recusar.`;
 		case "fault": return `${N} está com defeito: responde erro na hora.`;
 		case "limited": return `${N} cortou um pedido: veio demais do mesmo endereço.`;
 		case "breaker-open": return `${N} está aberto: recusa na hora, sem chamar o serviço de fora.`;
@@ -9065,7 +9328,7 @@ function cause(c, design, requests) {
 		case "overload":
 			if (node.kind === "server") return c.behind === void 0 ? `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.` : `${N} recusou ${pedidos}: as vagas estavam presas esperando ${the(design.nodes[c.behind])}.`;
 			return `${N} recusou ${count(c.count, "operação", "operações")}: chegou mais do que dava pra responder.`;
-		case "memory": return `${N} recusou ${pedidos}: a memória estava toda ocupada.`;
+		case "memory": return c.behind === void 0 ? `${N} recusou ${pedidos}: ${c.count === 1 ? "ele não cabia" : "eles não cabiam"} na memória.` : `${N} recusou ${pedidos}: a memória estava tomada por pedidos esperando ${the(design.nodes[c.behind])}.`;
 		case "fault": return `${N} respondeu erro em ${pedidos}: estava com a versão com defeito.`;
 		case "limited": return `${N} cortou ${pedidos}: vieram demais do mesmo endereço.`;
 		case "breaker-open": return `${N} recusou ${pedidos} na hora: estava aberto, protegendo os servidores.`;
@@ -9103,7 +9366,7 @@ function mark(c) {
 		case "no-entry": return "sem ligação";
 		case "no-db": return "sem banco";
 		case "overload": return `recusou ${c.count}`;
-		case "memory": return `memória cheia: ${c.count}`;
+		case "memory": return `faltou memória: ${c.count}`;
 		case "fault": return `defeito: ${c.count} com erro`;
 		case "limited": return `cortou ${c.count}`;
 		case "breaker-open": return `aberto: recusou ${c.count}`;
@@ -9136,6 +9399,28 @@ function repeated(c, design) {
 	if (kind === "again") return `${out}${count(n, "era tentativa repetida", "eram tentativas repetidas")}: o aplicativo manda de novo, e a que ele largou continua na fila.`;
 	return `${out}${count(n, "pedia", "pediam")} o que outro já estava buscando.`;
 }
+/**
+* A memória encheu sem fila por núcleo: diz o que ocupava ela. Só o servidor espera outra peça;
+* no banco, quem está lá dentro sem esperar núcleo está sendo atendido.
+*/
+function heldNotQueued(c, node) {
+	if (c.cores === "short") return ` Nessas horas chegava mais trabalho do que os núcleos ${ofThe(node)} dão conta: os pedidos se acumulavam lá dentro até não caber mais nenhum.`;
+	if (c.cores !== "free" || c.behind !== void 0) return "";
+	return ` Nessas horas quase ninguém esperava a vez num núcleo: os pedidos que enchiam a memória ${node.kind === "server" ? "já estavam sendo atendidos, ou aguardavam a resposta de outra peça" : "já estavam sendo atendidos"}.`;
+}
+/**
+* Onde achar mais memória: na máquina de cima da mesma família e, sem pagar por núcleo, numa de
+* outra família com os mesmos núcleos. Só diz o que existe no catálogo pra máquina desta peça.
+* Vem com a pontuação, pra continuar a frase "precisa de mais memória, e não de mais núcleos".
+*/
+function roomier(node) {
+	const mine = machineOf(node);
+	const others = Object.values(MACHINES).filter((m) => m.gb > mine.gb);
+	const up = others.some((m) => m.family === mine.family) ? ["um tamanho acima"] : [];
+	const across = others.some((m) => m.vcpu === mine.vcpu) ? ["uma máquina de outra família com os mesmos núcleos e mais memória"] : [];
+	const where = [...up, ...across].join(", ou ");
+	return where ? `: ${where}` : ", e esta já é a máquina com mais memória do catálogo";
+}
 /** Parado no cache, esperando alguém trazer do banco a cópia nova. Consultar o cache é quase de graça: a espera ali é sempre essa. */
 var awaitsCopy = (node) => node.kind === "cache" && chosen(node, "refill") !== "all";
 var AWAITING = " Estavam parados no cache, esperando a cópia nova que um deles foi buscar no banco.";
@@ -9149,6 +9434,7 @@ function explain(c, design, scope) {
 	const other = design.nodes[c.behind];
 	const slot = `a vaga ${ofThe(design.nodes[c.node])}`;
 	if (other.kind === "partner") return `${base} Enquanto isso, ${the(other)} estava lento, levando ${secs(RESILIENCE.stall)} pra responder: cada pedido que depende dele segura ${slot} esse tempo todo.`;
+	if (c.reason === "memory") return `${base} Enquanto isso, ${the(other)} estava com todos os núcleos ocupados e com fila: cada pedido continua ocupando a memória ${ofThe(design.nodes[c.node])} até ${the(other)} responder.`;
 	return `${base} Enquanto isso, ${the(other)} estava com todas as vagas ocupadas: cada pedido segura ${slot} até ${the(other)} responder.`;
 }
 /** O que aconteceu na peça da causa, sem olhar pras vizinhas. */
@@ -9163,13 +9449,15 @@ function explainPiece(c, design, scope) {
 			const what = node.kind === "server" ? "pedidos" : "operações";
 			return `${The(node)} atende ${spec.slots} ${what} de cada vez e deixa mais ${spec.queue} na espera. O que chega com tudo isso ocupado é recusado na hora.`;
 		}
-		case "memory": return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.${beside(c, design)}${repeated(c, design)}`;
+		case "memory": return `${The(node)} tem ${format.number(machineOf(node).gb)} GB de memória, e cada pedido ocupa um pedaço dela enquanto está lá dentro, esperando ou sendo atendido. Quando o próximo não cabe, é recusado na hora.${heldNotQueued(c, node)}${beside(c, design)}${repeated(c, design)}`;
 		case "fault": return `Uma versão com defeito foi publicada ${inThe(node)}: enquanto ela está lá, tudo que chega volta com erro na hora. A peça continua no ar e responde rápido, então os vizinhos não percebem nada e seguem mandando pedidos.`;
 		case "limited": return `O limitador conta os pedidos de cada endereço: passou de ${SPECS.limiter.cap} por segundo, corta o resto na hora. É assim que ele segura um robô sem atrapalhar quem usa o site normalmente.`;
 		case "breaker-open": return `O disjuntor abre depois de ${SPECS.breaker.cap} falhas seguidas do serviço de fora. Aberto, recusa na hora, sem chamar o serviço: o pedido falha, mas rápido, e o servidor não fica preso esperando. Passados ${secs(RESILIENCE.open)} ele fica meio aberto: deixa um pedido só passar, pra testar se o serviço voltou.`;
 		case "breaker-timeout": return `O disjuntor espera o serviço de fora por ${secs(RESILIENCE.wait)} e desiste. Esses são os pedidos que ele ainda deixou passar: depois de ${SPECS.breaker.cap} desistências seguidas, ele abre.`;
 		case "no-partner": return node.kind === "breaker" ? "O disjuntor fica no meio do caminho entre o servidor e o serviço de fora. Sem fio até o serviço, ele não tem pra quem repassar." : "Nesta prancha, gravar depende de um serviço de fora. Sem fio do servidor até ele (direto ou passando por um disjuntor), a gravação volta com erro.";
-		case "down": return `Quando uma peça cai, o que estava dentro dela se perde. E os vizinhos levam ${secs(TIMING.detect)} pra perceber a queda: até lá, continuam mandando pedidos pra ela.`;
+		case "down":
+			if (c.stranded) return `${The(node)} caiu. Enquanto esteve fora do ar, quem manda os pedidos não tinha outro servidor pra onde mandar: eles continuaram indo ${toThe(node)}, e se perderam.`;
+			return `Quando uma peça cai, o que estava dentro dela se perde. E os vizinhos levam ${secs(TIMING.detect)} pra perceber a queda: até lá, continuam mandando pedidos pra ela.`;
 		case "db-down": {
 			const data = dataOf(design, node);
 			const stranger = data.standby && !data.heir ? data.standby : null;
@@ -9325,13 +9613,19 @@ function repeatLess({ kind, short }, node, design) {
 */
 function advise(c, design, scope) {
 	const node = design.nodes[c.node];
-	if (c.behind !== void 0) return advise({
-		reason: "overload",
-		node: c.behind,
-		count: c.count,
-		job: false,
-		...c.load ? { load: c.load } : {}
-	}, design, scope);
+	if (c.behind !== void 0) {
+		const other = advise({
+			reason: "overload",
+			node: c.behind,
+			count: c.count,
+			job: false,
+			...c.load ? { load: c.load } : {}
+		}, design, scope);
+		return c.reason === "memory" ? {
+			...other,
+			fix: `${other.fix} Se as recusas continuarem depois disso, é a memória ${ofThe(node)} que é pouca pro que chega.`
+		} : other;
+	}
 	const say = (fix, needs = []) => ({
 		fix,
 		note: missing(needs, scope)
@@ -9368,16 +9662,24 @@ function advise(c, design, scope) {
 			if (node.kind === "partner") return say("O serviço de fora não é seu: não dá pra deixar ele mais rápido. Um disjuntor entre o servidor e ele desiste cedo e, depois de algumas falhas, para de chamar: o erro vem rápido e os servidores ficam livres pro resto.", ["breaker"]);
 			return say(`Pra evitar, essa parte do desenho precisa de menos espera: mais ${scope.machines ? "núcleos" : "vagas"}, ou menos pedidos chegando nela.`);
 		case "memory": {
-			const more = "mais memória (uma máquina maior, ou da família Memória)";
+			const more = machineOf(node).family === "memory" ? "mais memória (uma máquina maior)" : "mais memória (uma máquina maior, ou da família Memória)";
 			if (node.kind === "server") {
 				if (node.locked) return say(SHARE_LOAD, ["lb"]);
+				if (c.cores === "free") {
+					const fix = `Pra evitar, o servidor precisa de mais memória, e não de mais núcleos${roomier(node)}.`;
+					return scope.room("server") ? say(`${fix} Mais servidores dividindo os pedidos com ele, atrás de um balanceador, também ajudam.`, ["lb"]) : say(fix);
+				}
 				return say(`Pra evitar, o servidor precisa de ${more}, de mais núcleos, pra que os pedidos saiam antes de encher, ou de mais servidores dividindo os pedidos com ele, atrás de um balanceador.`, ["lb"]);
 			}
 			const { ways, needs } = fewerReads(node, design, scope);
-			return say(`Pra evitar, ${the({
+			const piece = the({
 				kind: node.kind,
 				tag: ""
-			}).toLowerCase()} precisa de ${more} ou de menos espera lá dentro: ${format.list(["mais núcleos atendem mais rápido", ...ways])}.`, needs);
+			}).toLowerCase();
+			const fewer = ways.length ? ` Também ajuda chegar menos leitura: ${format.list(ways)}.` : "";
+			if (c.cores === "short") return say(`Pra evitar, ${piece} precisa de mais núcleos, pra que os pedidos saiam antes de a memória encher: uma máquina maior traz as duas coisas. Só mais memória troca a recusa por espera.${fewer}`, needs);
+			if (c.cores === "free") return say(`Pra evitar, ${piece} precisa de mais memória, e não de mais núcleos${roomier(node)}.${fewer}`, needs);
+			return say(`Pra evitar, ${piece} precisa de ${more} ou de menos espera lá dentro: ${format.list(["mais núcleos atendem mais rápido", ...ways])}.`, needs);
 		}
 		case "fault": return say(`Não dá pra zerar: enquanto o defeito durar, o que chega ${inThe(node)} volta com erro. Dá pra diminuir a fatia dessa peça: com mais servidores atrás do balanceador, cada um recebe menos. E o algoritmo importa: em "menos conexões", quem erra rápido parece sempre livre e acaba recebendo mais.`, ["lb"]);
 		case "limited": return say("Aqui o corte é o próprio conserto: é o limitador fazendo o trabalho dele. Só seria problema se cortasse gente de verdade.");
@@ -9385,6 +9687,7 @@ function advise(c, design, scope) {
 		case "breaker-timeout": return say("Não dá pra zerar: são os pedidos que o disjuntor precisa deixar passar pra perceber a lentidão e, depois, pra testar se o serviço voltou.");
 		case "no-partner": return node.kind === "breaker" ? say("Pra evitar, puxe um fio do disjuntor até o serviço de fora.", ["partner"]) : say("Pra evitar, ligue o servidor no serviço de fora: direto, ou passando por um disjuntor.", ["partner"]);
 		case "down":
+			if (c.stranded) return say("Pra evitar, ponha mais servidores atrás de um balanceador: quando um cai, o balanceador percebe e manda os pedidos pros outros.", ["lb"]);
 			if (node.kind === "server") return say(`${unavoidable} Dá pra diminuir: com mais servidores atrás de um balanceador, cada um carrega menos pedidos, e os outros seguem atendendo.`, ["lb"]);
 			if (node.kind === "db" && sharesReads(design, node)) return say(`${unavoidable} A réplica ligada no banco e nos servidores já diminui a perda: as leituras se dividem entre os dois, então menos pedidos estavam no principal na hora da queda.`);
 			if (node.kind === "db") return say(`${unavoidable} Dá pra diminuir: com uma réplica ligada no banco e nos servidores, as leituras se dividem entre os dois, e menos pedidos estão no principal na hora em que ele cai.`, ["replica"]);
@@ -10093,6 +10396,26 @@ var levels = {
 			title: "A réplica divide a leitura, não a gravação",
 			body: "Quando o banco não dá mais conta, subir a máquina é o caminho simples. Mas o catálogo anda em dobros: de 4 núcleos você pula pra 8 e paga pelos 8, mesmo precisando de pouco mais de 5. A réplica de leitura (read replica) deixa comprar menos. Em troca, ela só lê: toda gravação continua no banco principal. Por isso são duas contas. O principal precisa dar conta da gravação inteira e da fatia dele da leitura; a réplica, só da fatia dela. Aqui a fatia segue os núcleos, e é por isso que trocar as duas de lugar não funciona e que juntar réplicas não alivia a gravação. Num sistema de verdade é você quem escolhe a divisão: dá pra mandar toda a leitura pras réplicas e deixar o principal só com a gravação. E a cópia chega na réplica com um pequeno atraso (replication lag): quem acabou de gravar pode ler o dado antigo por um instante."
 		}
+	},
+	fechamento: {
+		title: "Fechamento do mês",
+		ask: "Entregar os relatórios do fechamento gastando o mínimo, mesmo com um servidor fora do ar.",
+		story: [
+			"Um sistema de contabilidade online, usado por escritórios. O mês inteiro os contadores registram lançamentos, e no último dia útil todos pedem os relatórios de fechamento.",
+			"Montar um relatório dá trabalho pro banco: ele lê 8 MB pra entregar 1. E o relatório ocupa muito: 1 GB de memória em cada máquina por onde passa, enquanto está lá dentro.",
+			"No fechamento passado o sistema recusou relatório o dia inteiro. E hoje um servidor amanheceu fora do ar: o fechamento inteiro roda sem ele. Aqui o custo pesa mais que o tempo."
+		],
+		scenario: "Antes de o movimento começar, um servidor cai e não volta. Pode ser qualquer um: o projeto precisa aguentar a queda de cada um deles. No fechamento, o movimento sobe até 3 relatórios e 2 lançamentos por segundo.",
+		phases: ["Manhã", "Fechamento"],
+		hints: [
+			"Durante o ensaio, olhe os servidores: os núcleos passam a maior parte do tempo livres, e a memória enche até não caber mais um relatório. Tratar um relatório ocupa um núcleo do servidor por 0,1 s (1 MB, a 10 MB por segundo). O resto do tempo o relatório fica esperando o banco, e esperar não gasta núcleo: gasta memória. Por isso um servidor com o dobro de núcleos e a mesma memória recusa os mesmos pedidos.",
+			"A conta da memória: o que chega por segundo, vezes o tempo que cada um passa lá dentro, vezes o que cada um ocupa. São 3 relatórios por segundo, uns 1,5 s dentro do servidor (0,1 s sendo tratado, 1 s do banco montando, e a ida e a volta pelo fio) e 1 GB cada: 4,5 GB, fora a folga do pico. Com um servidor fora do ar, quem sobra segura tudo isso. Máquina de 4 GB não dá.",
+			"De 8 GB tem máquina em três famílias: compare os núcleos e o preço de cada uma. O banco é outro caso. Ele também segura os relatórios (3 por segundo, 1 s cada: 3 GB, fora a folga, e com 4 GB ele também recusa), mas trabalha: 3 núcleos pra montar os relatórios e mais meio pros lançamentos. Precisa das duas coisas."
+		],
+		lesson: {
+			title: "Núcleo trabalha, memória segura",
+			body: "Quando o sistema recusa pedido, o reflexo é comprar núcleo. Aqui não adianta: o servidor quase não trabalha, ele espera o banco, e cada relatório esperando ocupa 1 GB. Dobrar os núcleos não tira nenhum relatório da memória. A conta da memória é outra: o que chega por segundo, vezes o tempo lá dentro, vezes o que cada pedido ocupa. E a família da máquina sai da proporção entre as duas contas: a de computação tem 1 GB por núcleo, a geral tem 2, a de memória tem 4. Subir de tamanho até achar a memória que falta funciona, mas cobra por núcleos que vão ficar parados: na família de computação nem cabe no orçamento, e na geral cabe, custando mais. O servidor só segura, e sai mais barato na família de memória. O banco monta e segura ao mesmo tempo, na proporção da geral. Na nuvem as máquinas são vendidas assim: em famílias de uso geral, otimizadas pra computação e otimizadas pra memória."
+		}
 	}
 };
 var advanced = {
@@ -10188,6 +10511,16 @@ var advanced = {
 			one: "atualização",
 			many: "atualizações",
 			female: true
+		}
+	} },
+	fechamento: { requests: {
+		read: {
+			one: "relatório",
+			many: "relatórios"
+		},
+		write: {
+			one: "lançamento",
+			many: "lançamentos"
 		}
 	} }
 };
@@ -11236,7 +11569,8 @@ var CARD_ART = {
 	deploy: "lb",
 	resultado: "db",
 	placar: "cache",
-	rastreio: "replica"
+	rastreio: "replica",
+	fechamento: "server"
 };
 // src/share/models.gen.ts
 /**

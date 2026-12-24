@@ -266,6 +266,20 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.machine(server, 'G2').machine(db, 'C4').machine(replica, 'C2')
     d.wire(USERS, server).wire(server, db).wire(db, replica).wire(server, replica)
   },
+  fechamento: (d) => {
+    // A conta da memória, sem trocar de família: quem sobra depois da queda segura uns
+    // 4,5 GB de relatório esperando o banco, e o banco, que monta e segura, uns 3 GB e 3,5
+    // núcleos. Com a folga do pico, 8 GB em cada um: a máquina geral de 4 núcleos, em dois
+    // servidores e no banco. Dá pra fazer melhor: o servidor não usa os núcleos, e a
+    // família de memória tem os mesmos 8 GB com 2, por menos.
+    const lb = d.add('lb', 260, 300)
+    const db = d.add('db', 920, 300)
+    d.machine(db, 'G4').wire(USERS, lb)
+    for (const y of [180, 420]) {
+      const s = d.add('server', 480, y)
+      d.machine(s, 'G4').wire(lb, s).wire(s, db)
+    }
+  },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),
   'encurtador-3': (d) => shortener(d, 3),

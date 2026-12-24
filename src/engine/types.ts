@@ -450,7 +450,8 @@ export interface Blame {
    * Esta peça lotou esperando outra: enquanto os pedidos dela se perdiam (ou demoravam), a
    * peça que ela chama (posição no desenho) estava segurando. Um banco ou uma réplica, com
    * todas as vagas ocupadas, ou o serviço de fora, lento. Quem precisa de conserto é a outra.
-   * Só no modo básico.
+   * No modo avançado, só quando a memória de um servidor enche de pedidos esperando um banco
+   * que está com todos os núcleos ocupados.
    */
   behind?: number
   /**
@@ -458,6 +459,23 @@ export interface Blame {
    * nela nesse intervalo, do tipo que mais veio pro que menos veio. É o que escolhe a saída.
    */
   load?: { of: number; parts: { kind: Load; count: number }[] }
+  /**
+   * Modo avançado, memória cheia: o que os núcleos desta peça têm a ver com isso.
+   * - `free`: nas horas em que ela recusou, quase ninguém lá dentro esperava a vez num núcleo,
+   *   e o trabalho que chegava cabia nos núcleos dela. O que enchia a memória eram pedidos
+   *   esperando outra peça responder, ou sendo atendidos: mais núcleos não tiram nenhum de lá.
+   * - `short`: banco ou réplica em que chegava mais trabalho do que os núcleos dão conta. Os
+   *   pedidos se acumulam até não caber mais nenhum: só mais memória troca a recusa por espera.
+   * Sem nenhum dos dois, podem faltar as duas coisas (uma rajada no servidor, por exemplo):
+   * valem as duas saídas.
+   */
+  cores?: 'free' | 'short'
+  /**
+   * Queda de um servidor: nenhum destes pedidos estava dentro dele quando caiu, nem foi mandado
+   * antes de dar tempo de perceber. Continuaram indo pra ele porque quem manda não tinha outro
+   * pra onde mandar. Essa perda dá pra zerar: não é a que a queda sempre leva.
+   */
+  stranded?: true
 }
 
 /**

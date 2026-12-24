@@ -141,7 +141,7 @@ function sameAs(c: Cause, design: Design): string {
   const node = design.nodes[c.node]
   const limit = c.reason === 'late' ? `${c.req.max}/${c.req.kinds?.join('+') ?? ''}` : ''
   const tried = 'after' in c ? `${c.after}/${c.tries}` : ''
-  const parts = [c.reason, node.kind, c.job, node.size ?? 1, node.machine ?? '', node.locked ?? false, c.behind ?? '', c.load?.parts[0].kind ?? '', c.spare === undefined ? '' : 'spare', c.waste?.kind ?? '', limit, tried]
+  const parts = [c.reason, node.kind, c.job, node.size ?? 1, node.machine ?? '', node.locked ?? false, c.behind ?? '', c.load?.parts[0].kind ?? '', c.spare === undefined ? '' : 'spare', c.waste?.kind ?? '', c.cores ?? '', c.stranded ?? '', limit, tried]
   return parts.join('|')
 }
 
@@ -161,7 +161,8 @@ export function grouped(causes: readonly Cause[], design: Design): CauseGroup[] 
 
 /**
  * Uma peça que está na folha, custa, e não ajudou neste ensaio:
- * - `idle`: não recebeu nenhum pedido (está solta, ou sobrando);
+ * - `idle`: não recebeu nenhum pedido (está solta, ou sobrando). Não vale pra peça ligada que
+ *   esteve fora do ar: essa não recebeu porque caiu;
  * - `no-cut`: limitador que deixou passar tudo: não veio ninguém pra cortar;
  * - `no-hit`: cache ou CDN que quase nunca tinha a resposta: aqui pouco se repete;
  * - `never-open`: disjuntor que não abriu nem desistiu de nenhuma chamada: o serviço de fora não travou;
@@ -206,10 +207,20 @@ export function unused(run: SimRun, design: Design): Unhelpful[] {
     }
     return total < ENOUGH_LOOKUPS || hits >= total * FEW_HITS
   }
+  // Ligada, mas fora do ar em algum momento do ensaio: se não recebeu nada, foi por isso.
+  const fell = (node: PieceNode, i: number): boolean => {
+    if (!design.wires.some((w) => w.to === node.id)) return false
+    for (let f = 0; f < frames.count; f++) if (frames.up[f * frames.n + i] === 0) return true
+    return false
+  }
   design.nodes.forEach((node, i) => {
     if (node.kind === 'client') return
     const { received, rejected, hits, misses } = stats[i]
-    if (received === 0) return void out.push({ node: i, why: 'idle' })
+    if (received === 0) {
+      // A peça que caiu antes de chegar o primeiro pedido não está solta nem sobrando.
+      if (!fell(node, i)) out.push({ node: i, why: 'idle' })
+      return
+    }
     if (node.fixed) return
     if (node.kind === 'limiter' && rejected === 0) return void out.push({ node: i, why: 'no-cut', passed: received })
     if (node.kind === 'cache' || node.kind === 'cdn') {

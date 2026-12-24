@@ -1,5 +1,5 @@
 import type { WireRefusal } from '../engine/design.ts'
-import { chosen, costAt, machineOf, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
+import { chosen, costAt, machineOf, MACHINES, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../engine/types.ts'
 import { INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
@@ -287,7 +287,7 @@ function failure(ev: Extract<SimEvent, { code: 'fail' }>, design: Design): strin
       }
       return `${N} is full: more is coming in than it can answer. It started refusing.`
     case 'memory':
-      return `${N} ran out of memory: the requests inside it take up all of it. It started refusing.`
+      return `${N} ran out of memory for one more request: the ones inside it take up the rest. It started refusing.`
     case 'fault':
       return `${N} is broken: it answers with an error right away.`
     case 'limited':
@@ -347,7 +347,9 @@ function cause(c: Cause, design: Design, words: Vocab): string {
       }
       return `${N} refused ${count(c.count, 'operation', 'operations')}: more came in than it could answer.`
     case 'memory':
-      return `${N} refused ${requests}: its memory was all taken.`
+      return c.behind === undefined
+        ? `${N} refused ${requests}: ${one ? 'it' : 'they'} did not fit in its memory.`
+        : `${N} refused ${requests}: its memory was taken by requests waiting for ${the(design.nodes[c.behind])}.`
     case 'fault':
       return `${N} answered ${requests} with an error: it was on the broken release.`
     case 'limited':
@@ -471,7 +473,38 @@ function explain(c: Cause, design: Design, scope: Scope): string {
   const other = design.nodes[c.behind]
   const slot = `a slot on ${the(design.nodes[c.node])}`
   if (other.kind === 'partner') return `${base} Meanwhile, ${the(other)} was slow, taking ${secs(RESILIENCE.stall)} to answer: each request that depends on it holds ${slot} all that time.`
+  // Advanced mode: waiting for the database holds no server core, it holds memory.
+  if (c.reason === 'memory') {
+    return `${base} Meanwhile, ${the(other)} had every core busy and a line waiting: each request keeps taking memory on ${the(design.nodes[c.node])} until ${the(other)} answers.`
+  }
   return `${base} Meanwhile, ${the(other)} had every slot busy: each request holds ${slot} until ${the(other)} answers.`
+}
+
+/**
+ * Memory filled up with no line for a core: says what was taking it. Only the server waits for
+ * another part; in the database, whatever is inside without waiting for a core is being handled.
+ */
+function heldNotQueued(c: Cause, node: PieceNode): string {
+  // More arrives than the cores can handle: requests pile up until memory is full.
+  if (c.cores === 'short') return ` At those moments more work was arriving than the cores of ${the(node)} can handle: requests piled up inside until no more fit.`
+  // With the part that was holding them identified, the sentence about it tells this.
+  if (c.cores !== 'free' || c.behind !== undefined) return ''
+  const held = node.kind === 'server' ? 'were already being handled, or were waiting for another part to answer' : 'were already being handled'
+  return ` At those moments hardly anyone was waiting for a core: the requests filling the memory ${held}.`
+}
+
+/**
+ * Where to find more memory: the next machine up in the same family and, without paying for
+ * cores, one from another family with the same cores. Only says what the catalogue has for
+ * this part's machine. Comes with its punctuation, to follow "needs more memory, not more cores".
+ */
+function roomier(node: PieceNode): string {
+  const mine = machineOf(node)
+  const others = Object.values(MACHINES).filter((m) => m.gb > mine.gb)
+  const up = others.some((m) => m.family === mine.family) ? ['one size up'] : []
+  const across = others.some((m) => m.vcpu === mine.vcpu) ? ['a machine from another family with the same cores and more memory'] : []
+  const where = [...up, ...across].join(', or ')
+  return where ? `: ${where}` : ', and this is already the machine with the most memory in the catalogue'
 }
 
 /** What happened at the part of the cause, without looking at its neighbors. */
@@ -489,7 +522,7 @@ function explainPiece(c: Cause, design: Design, scope: Scope): string {
       return `${The(node)} handles ${spec.slots} ${what} at a time and keeps ${spec.queue} more in the waiting line. Anything that arrives with all of that taken is refused right away.`
     }
     case 'memory':
-      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${beside(c, design)}${repeated(c, design)}`
+      return `${The(node)} has ${format.number(machineOf(node).gb)} GB of memory, and each request takes a piece of it while it is inside, waiting or being handled. When the next one doesn't fit, it is refused right away.${heldNotQueued(c, node)}${beside(c, design)}${repeated(c, design)}`
     case 'fault':
       return `A broken release was published on ${the(node)}: while it is there, everything that arrives comes back with an error right away. The part stays up and answers fast, so its neighbors notice nothing and keep sending requests.`
     case 'limited':
@@ -503,6 +536,7 @@ function explainPiece(c: Cause, design: Design, scope: Scope): string {
         ? 'The breaker sits between the server and the outside service. With no wire to the service, it has nobody to pass the request on to.'
         : 'On this sheet, saving depends on an outside service. With no wire from the server to it (directly or through a breaker), the write comes back with an error.'
     case 'down':
+      if (c.stranded) return `${The(node)} went down. While it was out, whoever sends the requests had no other server to send them to: they kept going to ${the(node)}, and were lost.`
       return `When a part goes down, whatever was inside it is lost. And its neighbors take ${secs(TIMING.detect)} to notice: until then, they keep sending requests to it.`
     case 'db-down': {
       const data = dataOf(design, node)
@@ -672,7 +706,11 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
   const node = design.nodes[c.node]
   // Filled up waiting for another part: more slots here only lengthen the wait. The advice is the other
   // part's, without repeating why: the cause line and the explanation already say who was holding.
-  if (c.behind !== undefined) return advise({ reason: 'overload', node: c.behind, count: c.count, job: false, ...(c.load ? { load: c.load } : {}) }, design, scope)
+  if (c.behind !== undefined) {
+    const other = advise({ reason: 'overload', node: c.behind, count: c.count, job: false, ...(c.load ? { load: c.load } : {}) }, design, scope)
+    // Its memory can be too small for what arrives too, even with the other part answering in time.
+    return c.reason === 'memory' ? { ...other, fix: `${other.fix} If the refusals go on after that, it is the memory of ${the(node)} that is too small for what arrives.` } : other
+  }
   const say = (fix: string, needs: Remedy[] = []) => ({ fix, note: missing(needs, scope) })
   const unavoidable = "It can't go to zero: a crash always takes whatever was inside the part."
   if (c.waste) return say(repeatLess(c.waste, node, design), c.waste.kind === 'same' ? ['cache'] : [])
@@ -719,13 +757,27 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       return say(`To avoid it, this part of the design needs less waiting: more ${scope.machines ? 'cores' : 'slots'}, or fewer requests reaching it.`)
     }
     case 'memory': {
-      const more = 'more memory (a bigger machine, or one from the Memory family)'
+      const more = machineOf(node).family === 'memory' ? 'more memory (a bigger machine)' : 'more memory (a bigger machine, or one from the Memory family)'
       if (node.kind === 'server') {
         if (node.locked) return say(SHARE_LOAD, ['lb'])
+        // Full with cores to spare: more cores take no request out of it.
+        if (c.cores === 'free') {
+          const fix = `To avoid it, the server needs more memory, not more cores${roomier(node)}.`
+          // With every server of the sheet already placed, sharing with one more is no way out.
+          return scope.room('server') ? say(`${fix} More servers sharing the requests with it behind a load balancer help too.`, ['lb']) : say(fix)
+        }
         return say(`To avoid it, the server needs ${more}, more cores, so that requests leave before it fills up, or more servers sharing the requests with it behind a load balancer.`, ['lb'])
       }
       const { ways, needs } = fewerReads(node, design, scope)
-      return say(`To avoid it, ${the({ kind: node.kind, tag: '' }).toLowerCase()} needs ${more} or a shorter wait inside it: ${format.list(['more cores answer faster', ...ways])}.`, needs)
+      const piece = the({ kind: node.kind, tag: '' }).toLowerCase()
+      const fewer = ways.length ? ` Fewer reads reaching it help too: ${format.list(ways)}.` : ''
+      if (c.cores === 'short') {
+        return say(`To avoid it, ${piece} needs more cores, so that requests leave before memory fills up: a bigger machine brings both. More memory alone trades the refusals for waiting.${fewer}`, needs)
+      }
+      if (c.cores === 'free') {
+        return say(`To avoid it, ${piece} needs more memory, not more cores${roomier(node)}.${fewer}`, needs)
+      }
+      return say(`To avoid it, ${piece} needs ${more} or a shorter wait inside it: ${format.list(['more cores answer faster', ...ways])}.`, needs)
     }
     case 'fault':
       return say(
@@ -743,6 +795,8 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
         ? say('To avoid it, pull a wire from the breaker to the outside service.', ['partner'])
         : say('To avoid it, connect the server to the outside service: directly, or through a breaker.', ['partner'])
     case 'down':
+      // Nothing was inside it: what was lost was for want of another server, and that can go to zero.
+      if (c.stranded) return say('To avoid it, put more servers behind a load balancer: when one goes down, the load balancer notices and sends the requests to the others.', ['lb'])
       if (node.kind === 'server') {
         return say(`${unavoidable} It can get smaller: with more servers behind a load balancer, each one carries fewer requests, and the others keep answering.`, ['lb'])
       }
@@ -1485,6 +1539,26 @@ const levels: Record<LevelId, LevelText> = {
       body: 'When the database can no longer keep up, a bigger machine is the simple way out. But the catalog moves in doubles: from 4 cores you jump to 8 and pay for all 8, even if you need a little over 5. A read replica lets you buy less. In exchange, it only reads: every write stays on the main database. So there are two sums to do. The main database has to handle all of the writes plus its share of the reads; the replica, only its share. Here the share follows the cores, and that is why swapping the two does not work and why adding replicas does not relieve the writes. In a real system you choose the split yourself: you can send all of the reads to the replicas and leave the main database with only the writes. And the copy reaches the replica a little late (replication lag): someone who has just written may read the old data for a moment.',
     },
   },
+  fechamento: {
+    title: 'Month-end close',
+    ask: 'Deliver the closing reports for as little as possible, even with one server down.',
+    story: [
+      'An online accounting system, used by accounting firms. All month the accountants post entries, and on the last business day everyone asks for the closing reports.',
+      'Building a report is hard work for the database: it reads 8 MB to deliver 1. And a report takes up a lot: 1 GB of memory on each machine it goes through, while it is inside.',
+      'At the last close the system refused reports all day. And today one server was down first thing in the morning: the whole close runs without it. Here cost weighs more than time.',
+    ],
+    scenario: 'Before traffic starts, one server goes down and does not come back. It can be any of them: the design has to survive each one going down. At the close, traffic climbs to 3 reports and 2 entries per second.',
+    phases: ['Morning', 'Month-end close'],
+    hints: [
+      'During the test, watch the servers: the cores sit free most of the time, and memory fills up until one more report does not fit. Handling a report holds one core of the server for 0.1 s (1 MB, at 10 MB per second). The rest of the time the report waits for the database, and waiting takes no core: it takes memory. That is why a server with twice the cores and the same memory refuses the very same requests.',
+      'The memory math: what arrives per second, times how long each one stays inside, times what each one takes. That is 3 reports per second, about 1.5 s inside the server (0.1 s being handled, 1 s for the database to build it, and the trip there and back over the wire) and 1 GB each: 4.5 GB, before any headroom for the peak. With one server down, whoever is left holds all of that. A 4 GB machine will not do.',
+      'Three families have an 8 GB machine: compare the cores and the price of each. The database is a different case. It holds the reports too (3 per second, 1 s each: 3 GB, before headroom, and with 4 GB it refuses as well), but it works: 3 cores to build the reports and half a core more for the entries. It needs both.',
+    ],
+    lesson: {
+      title: 'Cores work, memory holds',
+      body: 'When a system refuses requests, the reflex is to buy cores. Here that does nothing: the server hardly works, it waits for the database, and each report waiting takes 1 GB. Doubling the cores does not take a single report out of memory. The memory math is a different one: what arrives per second, times the time inside, times what each request takes. And the machine family comes from the ratio between the two sums: compute has 1 GB per core, general has 2, memory has 4. Going up in size until you find the missing memory works, but it charges for cores that will sit idle: in the compute family it does not even fit the budget, and in the general one it fits, at a higher price. The server only holds, and comes out cheaper in the memory family. The database builds and holds at the same time, in the ratio of the general one. That is how machines are sold in the cloud: in general purpose, compute optimized and memory optimized families.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1534,6 +1608,12 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'lookup', many: 'lookups' },
       write: { one: 'update', many: 'updates' },
+    },
+  },
+  fechamento: {
+    requests: {
+      read: { one: 'report', many: 'reports' },
+      write: { one: 'entry', many: 'entries' },
     },
   },
 }
