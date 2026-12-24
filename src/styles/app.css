@@ -1086,7 +1086,8 @@ button.cases__row:hover {
 }
 
 /* Papel milimetrado: linha fina a cada 20, mais forte a cada 100. A malha é uma camada do
-   palco inteiro (ver gridStyle em Board.tsx), cortada na borda dele pra não criar rolagem. */
+   palco inteiro, cortada na borda dele pra não criar rolagem. Cada linha é uma caixa de 1 px
+   (ver Grid em Board.tsx): desenhada como fundo e encolhida com a folha, a malha saía manchada. */
 .board__grid {
   position: absolute;
   inset: 0;
@@ -1094,17 +1095,27 @@ button.cases__row:hover {
   pointer-events: none;
 }
 
-.board__grid > div {
+.board__grid > i,
+.board__grid > b {
   position: absolute;
-  transform-origin: 0 0;
-  background-image:
-    linear-gradient(var(--grid-major) 1px, transparent 1px), linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
-    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size:
-    100px 100px,
-    100px 100px,
-    20px 20px,
-    20px 20px;
+  background: var(--grid);
+}
+
+.board__grid > i {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.board__grid > b {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+/* A linha forte é a fina com mais uma demão por cima, como era no fundo de antes. */
+.board__grid > .is-major {
+  background: linear-gradient(var(--grid), var(--grid)), var(--grid-major);
 }
 
 .board__sheet {

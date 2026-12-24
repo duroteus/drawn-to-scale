@@ -60,6 +60,12 @@ export const boardView = {
     return { left: tx / k, top: ty / k, right: (w - tx) / k - SHEET.w, bottom: (h - ty) / k - SHEET.h }
   },
 
+  /** O ponto da tela cai na parte visível do palco, com a folha ou com a margem dela embaixo? */
+  onStage(clientX: number, clientY: number): boolean {
+    const rect = this.el?.getBoundingClientRect()
+    return rect !== undefined && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
+  },
+
   /** O ponto da tela cai dentro da folha (e dentro da parte visível dela)? */
   contains(clientX: number, clientY: number): boolean {
     const rect = this.el?.getBoundingClientRect()
@@ -95,4 +101,29 @@ export function fitSheet(w: number, h: number): Fit {
     layout,
     scroll: stageW > w || stageH > h,
   }
+}
+
+/** Uma linha da malha: onde ela fica no palco, em pixels, e se é das fortes (uma a cada 100 da folha). */
+export interface GridLine {
+  at: number
+  major: boolean
+}
+
+/**
+ * As linhas da malha do palco inteiro, em pixels do palco. São as mesmas linhas em que as
+ * peças se encaixam, e cobrem também as margens em volta da folha.
+ *
+ * A posição vem exata, com fração. Quem desenha põe cada linha numa caixa própria, e é o
+ * navegador que arredonda a caixa pro pixel do aparelho: com a folha encolhida ou esticada o
+ * passo da malha não dá um número inteiro de pixels (18,9, por exemplo), e a malha desenhada
+ * como um fundo só saía manchada, com umas linhas fortes e outras fracas.
+ */
+export function gridLines(fit: Fit): { columns: GridLine[]; rows: GridLine[] } {
+  const step = SHEET.grid * fit.k
+  const every = (offset: number, size: number): GridLine[] => {
+    const out: GridLine[] = []
+    for (let i = Math.ceil(-offset / step); offset + i * step < size; i++) out.push({ at: Math.round((offset + i * step) * 1000) / 1000, major: i % 5 === 0 })
+    return out
+  }
+  return { columns: every(fit.tx, fit.w), rows: every(fit.ty, fit.h) }
 }

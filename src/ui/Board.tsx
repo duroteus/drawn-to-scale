@@ -9,7 +9,7 @@ import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setP
 import { clearWireRefusal, connect, connectMarked, connectRest, designOf, drawnOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, learnedSeveral, sawSeveralTip, setDrawingOnly, severalTip, spliceAt } from '../state/ui.ts'
-import { boardView, fitSheet } from './boardView.ts'
+import { boardView, fitSheet, gridLines } from './boardView.ts'
 import type { Fit } from './boardView.ts'
 import { Icon } from './Symbol.tsx'
 import { Model, Wastebasket } from './art.tsx'
@@ -219,21 +219,22 @@ function Tools() {
 }
 
 /**
- * A malha do palco inteiro. É desenhada nas unidades da folha e encolhida junto com ela
- * (a mesma escala), então as linhas daqui são as mesmas em que as peças se encaixam. Ela
- * começa numa linha forte à esquerda e acima da folha, pra cobrir também as margens.
+ * A malha do palco inteiro: papel milimetrado, com uma linha fina a cada 20 e uma mais forte a
+ * cada 100. Cada linha é uma caixa de 1 px: o navegador encaixa a caixa no pixel do aparelho,
+ * e todas saem com a mesma força em qualquer tamanho de tela.
  */
-function gridStyle(fit: Fit): CSSProperties {
-  const major = 100 * fit.k
-  const left = fit.tx - Math.ceil(fit.tx / major) * major
-  const top = fit.ty - Math.ceil(fit.ty / major) * major
-  return {
-    left,
-    top,
-    width: Math.ceil((fit.w - left) / fit.k),
-    height: Math.ceil((fit.h - top) / fit.k),
-    transform: `scale(${fit.k})`,
-  }
+function Grid({ fit }: { fit: Fit }) {
+  const { columns, rows } = useMemo(() => gridLines(fit), [fit])
+  return (
+    <div className="board__grid" aria-hidden="true">
+      {columns.map((line) => (
+        <i key={`x${line.at}`} className={line.major ? 'is-major' : undefined} style={{ left: line.at }} />
+      ))}
+      {rows.map((line) => (
+        <b key={`y${line.at}`} className={line.major ? 'is-major' : undefined} style={{ top: line.at }} />
+      ))}
+    </div>
+  )
 }
 
 /**
@@ -520,9 +521,7 @@ export function Board() {
         <div className="board__stage" style={{ width: fit.w, height: fit.h }}>
           {/* A malha cobre o palco inteiro, e não só a folha. As cantoneiras marcam até onde
               vai a folha, que é onde as peças podem ficar. */}
-          <div className="board__grid" aria-hidden="true">
-            <div style={gridStyle(fit)} />
-          </div>
+          <Grid fit={fit} />
           <div
             key={levelId}
             className="board__sheet"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canSplice, freeSpot, spliceInto } from './design.ts'
+import { PIECE, SHEET, canSplice, covers, freeSpot, spliceInto } from './design.ts'
 import type { Design, PieceKind } from './types.ts'
 
 const piece = (kind: PieceKind, x: number, y: number) => ({ id: `${kind}-1`, kind, tag: '', x, y })
@@ -43,6 +43,70 @@ describe('lugar de uma peça nova', () => {
       // O fio corre em y = 334: a peça fica toda acima ou toda abaixo dele, com folga.
       expect(spot.y - 14 > 334 || spot.y + 104 < 334 || spot.x + 116 < 100 || spot.x + 4 > 980).toBe(true)
     }
+  })
+})
+
+describe('lugar vago mais perto', () => {
+  const server = (n: number, x: number, y: number) => ({ id: `server-${n}`, kind: 'server' as const, tag: '', x, y })
+  /** Dois servidores, um embaixo do outro. */
+  const stack: Design = { nodes: [server(1, 440, 260), server(2, 440, 380)], wires: [] }
+
+  it('peça nova solta em cima de duas fica ao lado delas, e não do outro lado da folha', () => {
+    // Antes ia parar em y = 40: a procura andava de 120 em 120 e pulava o lugar vago logo acima.
+    expect(freeSpot(stack, 447, 277, { near: true })).toEqual({ x: 440, y: 140 })
+  })
+
+  it('solta meio em cima de outra, anda só o que falta pra sair de cima', () => {
+    // Cobria 20 da vizinha da esquerda: vai 40 pra direita (20 da malha, mais a folga).
+    expect(freeSpot({ nodes: [server(1, 440, 260)], wires: [] }, 540, 260, { near: true })).toEqual({ x: 580, y: 260 })
+  })
+
+  it('do clique, as peças iguais formam uma coluna antes de ir pro lado', () => {
+    let design: Design = { nodes: [], wires: [] }
+    const spots: { x: number; y: number }[] = []
+    for (let n = 1; n <= 6; n++) {
+      const spot = freeSpot(design, 480, 240)
+      spots.push(spot)
+      design = { nodes: [...design.nodes, server(n, spot.x, spot.y)], wires: [] }
+    }
+    expect(spots.slice(0, 5)).toEqual([{ x: 480, y: 240 }, { x: 480, y: 360 }, { x: 480, y: 120 }, { x: 480, y: 480 }, { x: 480, y: 0 }])
+    expect(spots[5]).toEqual({ x: 620, y: 240 })
+  })
+
+  it('peça que muda de lugar não cobre outra: vai pro lado mais perto, com a folga de uma peça nova', () => {
+    expect(freeSpot(stack, 440, 260, { moving: 'server-2' })).toEqual({ x: 440, y: 380 })
+    expect(freeSpot(stack, 430, 250, { moving: 'server-2' })).toEqual({ x: 440, y: 380 })
+    expect(freeSpot(stack, 520, 262, { moving: 'server-2' })).toEqual({ x: 580, y: 260 })
+  })
+
+  it('posta encostada na vizinha de propósito, fica onde foi posta', () => {
+    expect(freeSpot(stack, 440, 360, { moving: 'server-2' })).toEqual({ x: 440, y: 360 })
+    expect(freeSpot(stack, 560, 260, { moving: 'server-2' })).toEqual({ x: 560, y: 260 })
+    expect(freeSpot(stack, 320, 262, { moving: 'server-2' })).toEqual({ x: 320, y: 260 })
+  })
+
+  it('ela mesma não é obstáculo, e pode cruzar fio', () => {
+    expect(freeSpot(stack, 440, 380, { moving: 'server-2' })).toEqual({ x: 440, y: 380 })
+    const wired: Design = { nodes: [piece('client', 40, 300), piece('db', 920, 300), server(1, 480, 60)], wires: [wire('client-1', 'db-1')] }
+    expect(freeSpot(wired, 480, 300, { moving: 'server-1' })).toEqual({ x: 480, y: 300 })
+    expect(freeSpot(wired, 480, 300)).not.toEqual({ x: 480, y: 300 })
+  })
+
+  it('o lugar achado está sempre na malha, dentro da folha e sem cobrir ninguém', () => {
+    let design: Design = { nodes: [], wires: [] }
+    for (let n = 1; n <= 30; n++) {
+      const spot = freeSpot(design, 1090, 570, { near: true })
+      expect(spot.x % SHEET.grid === 0 && spot.y % SHEET.grid === 0, `peça ${n}`).toBe(true)
+      expect(spot.x >= 0 && spot.x <= SHEET.w - PIECE.w && spot.y >= 0 && spot.y <= SHEET.h - PIECE.h, `peça ${n}`).toBe(true)
+      expect(covers(design, spot.x, spot.y), `peça ${n}`).toBe(false)
+      design = { nodes: [...design.nodes, server(n, spot.x, spot.y)], wires: [] }
+    }
+  })
+
+  it('folha lotada: fica onde foi pedido', () => {
+    const nodes = []
+    for (let x = 0; x <= SHEET.w - PIECE.w; x += 100) for (let y = 0; y <= SHEET.h - PIECE.h; y += 80) nodes.push(server(nodes.length, x, y))
+    expect(freeSpot({ nodes, wires: [] }, 333, 222, { near: true })).toEqual({ x: 340, y: 220 })
   })
 })
 

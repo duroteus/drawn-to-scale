@@ -46,7 +46,8 @@ export function Parts() {
       if (!dragged.current && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return
       if (!dragged.current) peek(null)
       dragged.current = true
-      const over = boardView.contains(ev.clientX, ev.clientY)
+      // A margem em volta da folha também vale: a peça pousa na borda mais perto.
+      const over = boardView.onStage(ev.clientX, ev.clientY)
       setGhost({ kind, x: ev.clientX, y: ev.clientY, over })
       // Em cima de um fio em que esta peça pode entrar, o fio acende.
       const design = designOf(game.get())
@@ -57,7 +58,7 @@ export function Parts() {
       if (ev.pointerId !== e.pointerId) return
       const into = spliceAt.get()
       stop.current?.()
-      if (!dragged.current || ev.type !== 'pointerup' || !boardView.contains(ev.clientX, ev.clientY)) return
+      if (!dragged.current || ev.type !== 'pointerup' || !boardView.onStage(ev.clientX, ev.clientY)) return
       const p = boardView.toSheet(ev.clientX, ev.clientY)
       // O cursor segura a miniatura pelo meio dela, não pelo meio da peça inteira.
       place(kind, { x: p.x - PIECE.w / 2, y: p.y - MODEL.cy }, into)

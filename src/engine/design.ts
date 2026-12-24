@@ -149,33 +149,57 @@ function onWire(design: Design, px: number, py: number): boolean {
   })
 }
 
+/** A folga que uma peça guarda das vizinhas quando é o jogo que escolhe o lugar dela. */
+const GAP = 4
+
 /**
- * Acha um lugar livre perto de (x, y) pra uma peça nova: sem cobrir outra peça e sem
- * ficar em cima de um fio. Se o único problema é um fio, a peça sobe ou desce o mínimo
- * pra sair de cima dele.
+ * Pra peça que vai pro lugar de costume, andar de lado custa o dobro de subir ou descer:
+ * as iguais formam uma coluna, e só depois de a coluna encher vem outra ao lado.
  */
-export function freeSpot(design: Design, x: number, y: number): { x: number; y: number } {
-  const overlaps = (px: number, py: number) =>
-    design.nodes.some((n) => Math.abs(n.x - px) < PIECE.w + 4 && Math.abs(n.y - py) < PIECE.h + 4)
-  const busy = (px: number, py: number) => overlaps(px, py) || onWire(design, px, py)
+const SIDEWAYS = 2
+
+export interface Landing {
+  /** A peça que está mudando de lugar. Ela mesma não é obstáculo, e pode cruzar fio. */
+  moving?: string
+  /** O lugar foi escolhido com o cursor: vale o livre mais perto dele, pra qualquer lado. */
+  near?: boolean
+}
+
+/** Uma peça posta em (px, py) cobriria outra? `moving` é ela mesma, quando já está na folha. */
+export function covers(design: Design, px: number, py: number, moving?: string, gap = 0): boolean {
+  return design.nodes.some((n) => n.id !== moving && Math.abs(n.x - px) < PIECE.w + gap && Math.abs(n.y - py) < PIECE.h + gap)
+}
+
+/**
+ * O lugar livre mais perto de (x, y), na malha e dentro da folha. Peça nova não cobre outra
+ * peça nem fica em cima de um fio (peça em cima de fio parece ligada nele, e não está). Peça
+ * que muda de lugar só não pode cobrir outra: duas no mesmo lugar parecem uma só. Quem a
+ * põe encostada na vizinha de propósito, pode; solta em cima da vizinha, ela vai pro lado com
+ * a mesma folga de uma peça nova.
+ *
+ * Todo lugar da malha entra na procura, do mais perto pro mais longe: a peça nunca vai parar
+ * longe havendo um lugar vago ao lado.
+ */
+export function freeSpot(design: Design, x: number, y: number, { moving, near = moving !== undefined }: Landing = {}): { x: number; y: number } {
+  const fresh = moving === undefined
+  const overlaps = (px: number, py: number) => covers(design, px, py, moving, GAP)
+  const busy = fresh ? (px: number, py: number) => overlaps(px, py) || onWire(design, px, py) : overlaps
   const start = clampToSheet(x, y)
-  if (!busy(start.x, start.y)) return start
-  if (!overlaps(start.x, start.y)) {
-    for (let step = 1; step <= 8; step++) {
-      for (const dir of [1, -1]) {
-        const p = clampToSheet(start.x, start.y + dir * step * SHEET.grid)
-        if (p.y !== start.y && !busy(p.x, p.y)) return p
-      }
+  if (fresh ? !busy(start.x, start.y) : !covers(design, start.x, start.y, moving)) return start
+  const side = near ? 1 : SIDEWAYS
+  const cells: { x: number; y: number; dx: number; dy: number; far: number }[] = []
+  for (let cx = 0; cx <= SHEET.w - PIECE.w; cx += SHEET.grid) {
+    for (let cy = 0; cy <= SHEET.h - PIECE.h; cy += SHEET.grid) {
+      const [dx, dy] = [cx - start.x, cy - start.y]
+      cells.push({ x: cx, y: cy, dx, dy, far: Math.hypot(dx * side, dy) })
     }
   }
+  // No empate, primeiro quem só sobe ou desce, depois embaixo antes de em cima, e à direita antes da esquerda.
+  cells.sort((a, b) => a.far - b.far || Math.abs(a.dx) - Math.abs(b.dx) || b.dy - a.dy || b.dx - a.dx)
   // Primeiro um lugar sem peça e sem fio; não havendo, um sem peça (a folha está cheia de fios).
   for (const taken of [busy, overlaps]) {
-    for (let ring = 1; ring < 12; ring++) {
-      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        const p = clampToSheet(x + dx * ring * (PIECE.w + 24) * 0.5, y + dy * ring * (PIECE.h + 20))
-        if (!taken(p.x, p.y)) return p
-      }
-    }
+    const cell = cells.find((c) => !taken(c.x, c.y))
+    if (cell) return { x: cell.x, y: cell.y }
   }
   return start
 }

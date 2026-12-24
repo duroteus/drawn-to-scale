@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ADVANCED, LEVELS, levelById } from '../game/levels.ts'
-import { advancedOpen, chooseMachine, connect, designOf, dragEnd, dragTo, furthestOpen, game, isUnlocked, openSheet, place, relock, undo, unlockEverything } from './game.ts'
+import { advancedOpen, chooseMachine, connect, designOf, dragEnd, dragTo, furthestOpen, game, isUnlocked, nudge, openSheet, place, relock, undo, unlockEverything } from './game.ts'
 
 // O relógio da reprodução usa o quadro de animação do navegador; aqui ele não precisa rodar.
 vi.stubGlobal('requestAnimationFrame', () => 0)
@@ -114,6 +114,38 @@ describe('arrastar uma peça', () => {
     dragEnd()
     expect(server()).toMatchObject(before)
     expect(game.get().past.length).toBe(steps)
+  })
+
+  it('solta em cima de outra peça, para ao lado dela: duas no mesmo lugar parecem uma só', () => {
+    place('db')
+    const db = designOf(game.get()).nodes.find((n) => n.id === 'db-1')!
+    const steps = game.get().past.length
+    dragTo('server-1', db.x + 3, db.y - 4)
+    dragEnd()
+    const now = server()!
+    expect(Math.abs(now.x - db.x) >= 120 || Math.abs(now.y - db.y) >= 100).toBe(true)
+    expect(Math.hypot(now.x - db.x, now.y - db.y)).toBeLessThanOrEqual(120)
+    expect(game.get().past.length).toBe(steps + 1)
+    undo()
+    expect(server()).not.toMatchObject({ x: now.x, y: now.y })
+  })
+
+  it('pelo teclado, pula por cima da peça que está no caminho, e sem lugar até a borda fica onde está', () => {
+    place('db')
+    const put = (spots: Record<string, { x: number; y: number }>) =>
+      game.set((s) => ({ ...s, designs: { ...s.designs, 'no-ar': { ...designOf(s), nodes: designOf(s).nodes.map((n) => ({ ...n, ...spots[n.id] })) } } }))
+    put({ 'db-1': { x: 500, y: 300 }, 'server-1': { x: 380, y: 300 } })
+    nudge('server-1', 20, 0)
+    expect(server()).toMatchObject({ x: 620, y: 300 })
+    // O banco na borda da direita: depois dele não há lugar, e o servidor não sai de onde está.
+    put({ 'db-1': { x: 980, y: 300 }, 'server-1': { x: 860, y: 300 } })
+    const steps = game.get().past.length
+    nudge('server-1', 20, 0)
+    expect(server()).toMatchObject({ x: 860, y: 300 })
+    expect(game.get().past.length).toBe(steps)
+    // Sem ninguém no caminho, anda uma casa, como sempre.
+    nudge('server-1', 0, -20)
+    expect(server()).toMatchObject({ x: 860, y: 280 })
   })
 
   it('sem folga, não sai da folha', () => {

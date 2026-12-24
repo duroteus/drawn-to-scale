@@ -1,4 +1,4 @@
-import { addPiece, addWire, canAdd, clampToSheet, dragPiece, freeSpot, movePiece, removePiece, resolveWire, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, clampToSheet, covers, dragPiece, freeSpot, movePiece, removePiece, resolveWire, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { CHOICES, canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
@@ -487,7 +487,9 @@ export function place(kind: PieceKind, at?: { x: number; y: number }, into?: str
     }
   }
   const home = homeOf(kind, level, layout)
-  const spot = freeSpot(designOf(s), at?.x ?? home.x, at?.y ?? home.y)
+  // Solta com o cursor, a peça fica no lugar vago mais perto dele. Vinda do clique, vai pro
+  // lugar de costume do tipo dela, e as iguais se empilham numa coluna.
+  const spot = at ? freeSpot(designOf(s), at.x, at.y, { near: true }) : freeSpot(designOf(s), home.x, home.y)
   const { design, id } = addPiece(designOf(s), kind, spot.x, spot.y)
   commit(design, { type: 'piece', id })
 }
@@ -532,9 +534,10 @@ export function dragEnd(action: 'move' | 'remove' | 'cancel' = 'move', into?: st
     const before = start.nodes.find((n) => n.id === id)!
     const now = latest.nodes.find((n) => n.id === id)!
     // Ao soltar, a peça encaixa na linha mais próxima da malha. Solta fora da folha, sem
-    // chegar na lixeira, ela volta pra dentro, na borda mais próxima.
-    const inside = clampToSheet(now.x, now.y)
-    const settled = inside.x === now.x && inside.y === now.y ? latest : movePiece(latest, id, now.x, now.y)
+    // chegar na lixeira, ela volta pra dentro, na borda mais próxima. Solta em cima de outra
+    // peça, vai pro lugar vago mais perto: duas no mesmo lugar parecem uma só.
+    const inside = action === 'move' ? freeSpot(latest, now.x, now.y, { moving: id }) : clampToSheet(now.x, now.y)
+    const settled = inside.x === now.x && inside.y === now.y ? latest : movePiece(latest, id, inside.x, inside.y)
     const moved = before.x !== inside.x || before.y !== inside.y
     const spliced = action === 'move' && into ? spliceInto(settled, id, into) : null
     const next = action === 'remove' ? removePiece(start, id) : spliced ? spliced : action === 'move' && moved ? settled : start
@@ -549,12 +552,24 @@ export function dragEnd(action: 'move' | 'remove' | 'cancel' = 'move', into?: st
   })
 }
 
-/** Move com o teclado, um passo de grade por vez. */
+/**
+ * Move com o teclado, um passo de grade por vez. Com outra peça no caminho, pula por cima
+ * dela até o próximo lugar vago; sem lugar até a borda, fica onde está.
+ */
 export function nudge(id: string, dx: number, dy: number): void {
   const s = game.get()
   if (s.mode !== 'edit') return
-  const node = designOf(s).nodes.find((n) => n.id === id)
-  if (node) commit(movePiece(designOf(s), id, node.x + dx, node.y + dy))
+  const design = designOf(s)
+  const node = design.nodes.find((n) => n.id === id)
+  if (!node) return
+  let at = { x: node.x, y: node.y }
+  for (;;) {
+    const next = clampToSheet(at.x + dx, at.y + dy)
+    if (next.x === at.x && next.y === at.y) return
+    at = next
+    if (!covers(design, at.x, at.y, id)) break
+  }
+  commit(movePiece(design, id, at.x, at.y))
 }
 
 /** Liga duas peças. Devolve se deu certo; se não deu, o motivo vai pra linha de voz. */
