@@ -204,6 +204,15 @@ export function freeSpot(design: Design, x: number, y: number, { moving, near = 
   return start
 }
 
+/**
+ * Onde uma peça nova, solta com o cursor em (x, y), vai ficar. Entrando no meio de um fio
+ * (`splicing`), fica onde foi solta; senão, no lugar vago mais perto. É a mesma conta de quem
+ * mostra o encaixe durante o arrasto e de quem põe a peça: o lugar mostrado é o lugar em que ela fica.
+ */
+export function dropSpot(design: Design, x: number, y: number, splicing = false): { x: number; y: number } {
+  return splicing ? clampToSheet(x, y) : freeSpot(design, x, y, { near: true })
+}
+
 export function addPiece(design: Design, kind: PieceKind, x: number, y: number): { design: Design; id: string } {
   const id = nextId(design, kind)
   const pos = clampToSheet(x, y)

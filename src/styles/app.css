@@ -1118,6 +1118,37 @@ button.cases__row:hover {
   background: linear-gradient(var(--grid), var(--grid)), var(--grid-major);
 }
 
+/* O encaixe: as casas da malha em que a peça na mão vai ficar. Um papel um pouco mais escuro,
+   as linhas de dentro mais fortes e um contorno. Pula de casa em casa, sem deslizar: é o
+   "clique" de onde ela para. */
+.board__landing {
+  position: absolute;
+  background: rgb(39 43 140 / 0.07);
+  pointer-events: none;
+}
+
+.board__landing > i,
+.board__landing > b {
+  position: absolute;
+  background: var(--rule-soft);
+}
+
+.board__landing > i {
+  top: 0;
+  width: 1px;
+  height: calc(100% + 1px);
+}
+
+.board__landing > b {
+  left: 0;
+  width: calc(100% + 1px);
+  height: 1px;
+}
+
+.board__landing > .is-edge {
+  background: var(--ink-2);
+}
+
 .board__sheet {
   position: absolute;
   top: 0;

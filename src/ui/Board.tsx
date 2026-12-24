@@ -8,7 +8,7 @@ import { useT } from '../i18n/index.ts'
 import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setProvider } from '../i18n/provider.ts'
 import { clearWireRefusal, connect, connectMarked, connectRest, designOf, drawnOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
-import { drawingOnly, learnedSeveral, sawSeveralTip, setDrawingOnly, severalTip, spliceAt } from '../state/ui.ts'
+import { drawingOnly, landingAt, learnedSeveral, sawSeveralTip, setDrawingOnly, severalTip, spliceAt } from '../state/ui.ts'
 import { boardView, fitSheet, gridLines } from './boardView.ts'
 import type { Fit } from './boardView.ts'
 import { Icon } from './Symbol.tsx'
@@ -237,6 +237,28 @@ function Grid({ fit }: { fit: Fit }) {
   )
 }
 
+const CELLS = { across: PIECE.w / SHEET.grid, down: PIECE.h / SHEET.grid }
+
+/**
+ * Onde a peça na mão vai encaixar: as casas da malha que ela vai ocupar, com as linhas mais
+ * fortes e um contorno. Fica no palco, e não dentro da folha encolhida, pelas mesmas contas
+ * da malha: assim as linhas do destaque caem exatamente em cima das linhas dela.
+ */
+function Landing({ fit, at }: { fit: Fit; at: { x: number; y: number } }) {
+  const step = SHEET.grid * fit.k
+  const edge = (i: number, last: number) => (i === 0 || i === last ? 'is-edge' : undefined)
+  return (
+    <div className="board__landing" aria-hidden="true" style={{ left: fit.tx + at.x * fit.k, top: fit.ty + at.y * fit.k, width: PIECE.w * fit.k, height: PIECE.h * fit.k }}>
+      {Array.from({ length: CELLS.across + 1 }, (_, i) => (
+        <i key={`x${i}`} className={edge(i, CELLS.across)} style={{ left: i * step }} />
+      ))}
+      {Array.from({ length: CELLS.down + 1 }, (_, i) => (
+        <b key={`y${i}`} className={edge(i, CELLS.down)} style={{ top: i * step }} />
+      ))}
+    </div>
+  )
+}
+
 /**
  * O recado ao lado da primeira ponta: ensina a ligar em várias de uma vez. Fica embaixo da peça,
  * ou em cima quando ela está no pé da folha, e nunca sai pelos lados. Aparece, fica uns segundos
@@ -273,6 +295,8 @@ export function Board() {
   const peeked = useStore(game, (s) => s.peek)
   // O fio em que a peça na mão entra se for solta agora.
   const splice = useStore(spliceAt, (v) => v)
+  // As casas em que a peça na mão vai encaixar se for solta agora.
+  const landing = useStore(landingAt, (v) => v)
   const [ref, fit] = useFit()
   const trash = useRef<HTMLDivElement>(null)
   const [pull, setPull] = useState<Pull | null>(null)
@@ -522,6 +546,7 @@ export function Board() {
           {/* A malha cobre o palco inteiro, e não só a folha. As cantoneiras marcam até onde
               vai a folha, que é onde as peças podem ficar. */}
           <Grid fit={fit} />
+          {editing && landing && <Landing fit={fit} at={landing} />}
           <div
             key={levelId}
             className="board__sheet"

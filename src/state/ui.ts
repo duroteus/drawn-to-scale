@@ -119,3 +119,10 @@ function readFlag(key: string): boolean {
  * esse fio: sem o aviso, a ligação automática seria uma surpresa.
  */
 export const spliceAt = createStore<string | null>(null)
+
+/**
+ * Onde a peça na mão vai encaixar se for solta agora, nas unidades da folha. A folha destaca
+ * essas casas da malha: a peça acompanha o cursor solta, e só encaixa ao soltar, então sem o
+ * destaque não dá pra saber em que linha ela vai parar.
+ */
+export const landingAt = createStore<{ x: number; y: number } | null>(null)

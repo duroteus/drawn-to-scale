@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { PIECE, addedCount, canSplice } from '../engine/design.ts'
+import { PIECE, addedCount, canSplice, dropSpot } from '../engine/design.ts'
 import { DEFAULT_MACHINE, SPECS, machineCost, usesMachine } from '../engine/pieces.ts'
 import type { PieceKind } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
@@ -10,7 +10,7 @@ import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
 import { MODEL, wireAt } from './geometry.ts'
-import { spliceAt } from '../state/ui.ts'
+import { landingAt, spliceAt } from '../state/ui.ts'
 
 interface Ghost {
   kind: PieceKind
@@ -24,6 +24,9 @@ interface Ghost {
  * sobram e quanto custa cada uma. Clicar acrescenta a peça no lugar de costume;
  * arrastar tira ela da bandeja e deixa escolher onde pousar.
  */
+/** O canto da peça quando o cursor está em `p`: ele segura a miniatura pelo meio dela, não pelo meio da peça inteira. */
+const held = (p: { x: number; y: number }) => ({ x: p.x - PIECE.w / 2, y: p.y - MODEL.cy })
+
 export function Parts() {
   const level = useStore(game, levelOf)
   const design = useStore(game, designOf)
@@ -51,17 +54,20 @@ export function Parts() {
       setGhost({ kind, x: ev.clientX, y: ev.clientY, over })
       // Em cima de um fio em que esta peça pode entrar, o fio acende.
       const design = designOf(game.get())
-      const wire = over ? wireAt(design, boardView.toSheet(ev.clientX, ev.clientY)) : null
-      spliceAt.set(wire && canSplice(design, kind, wire.id) ? wire.id : null)
+      const p = boardView.toSheet(ev.clientX, ev.clientY)
+      const wire = over ? wireAt(design, p) : null
+      const into = wire && canSplice(design, kind, wire.id) ? wire.id : null
+      spliceAt.set(into)
+      // E as casas da malha em que ela vai encaixar se for solta agora ficam destacadas.
+      const at = held(p)
+      landingAt.set(over ? dropSpot(design, at.x, at.y, into !== null) : null)
     }
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return
       const into = spliceAt.get()
       stop.current?.()
       if (!dragged.current || ev.type !== 'pointerup' || !boardView.onStage(ev.clientX, ev.clientY)) return
-      const p = boardView.toSheet(ev.clientX, ev.clientY)
-      // O cursor segura a miniatura pelo meio dela, não pelo meio da peça inteira.
-      place(kind, { x: p.x - PIECE.w / 2, y: p.y - MODEL.cy }, into)
+      place(kind, held(boardView.toSheet(ev.clientX, ev.clientY)), into)
     }
     stop.current = () => {
       window.removeEventListener('pointermove', move)
@@ -69,6 +75,7 @@ export function Parts() {
       window.removeEventListener('pointercancel', end)
       stop.current = null
       spliceAt.set(null)
+      landingAt.set(null)
       setGhost(null)
     }
     window.addEventListener('pointermove', move)

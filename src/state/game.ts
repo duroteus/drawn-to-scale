@@ -1,4 +1,4 @@
-import { addPiece, addWire, canAdd, clampToSheet, covers, dragPiece, freeSpot, movePiece, removePiece, resolveWire, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
+import { addPiece, addWire, canAdd, clampToSheet, covers, dragPiece, dropSpot, freeSpot, movePiece, removePiece, resolveWire, spliceInto, removeWire, resizePiece, restore, setChoice, setMachine, stepSize } from '../engine/design.ts'
 import { runTest } from '../engine/evaluate.ts'
 import { CHOICES, canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
@@ -489,7 +489,7 @@ export function place(kind: PieceKind, at?: { x: number; y: number }, into?: str
   const home = homeOf(kind, level, layout)
   // Solta com o cursor, a peça fica no lugar vago mais perto dele. Vinda do clique, vai pro
   // lugar de costume do tipo dela, e as iguais se empilham numa coluna.
-  const spot = at ? freeSpot(designOf(s), at.x, at.y, { near: true }) : freeSpot(designOf(s), home.x, home.y)
+  const spot = at ? dropSpot(designOf(s), at.x, at.y) : freeSpot(designOf(s), home.x, home.y)
   const { design, id } = addPiece(designOf(s), kind, spot.x, spot.y)
   commit(design, { type: 'piece', id })
 }
@@ -515,6 +515,16 @@ export function dragTo(id: string, x: number, y: number, room?: Room): void {
     drag.latest = next
     return { ...s, designs: { ...s.designs, [designKey(levelOf(s))]: next } }
   })
+}
+
+/**
+ * Onde a peça que está na mão vai encaixar se for solta agora. É a mesma conta de `dragEnd`:
+ * o lugar que a folha destaca durante o arrasto é o lugar em que a peça fica.
+ */
+export function landingOf(id: string): { x: number; y: number } | null {
+  const design = designOf(game.get())
+  const node = design.nodes.find((n) => n.id === id)
+  return node ? freeSpot(design, node.x, node.y, { moving: id }) : null
 }
 
 /**

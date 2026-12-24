@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ADVANCED, LEVELS, levelById } from '../game/levels.ts'
-import { advancedOpen, chooseMachine, connect, designOf, dragEnd, dragTo, furthestOpen, game, isUnlocked, nudge, openSheet, place, relock, undo, unlockEverything } from './game.ts'
+import { advancedOpen, chooseMachine, connect, designOf, dragEnd, dragTo, furthestOpen, game, isUnlocked, landingOf, nudge, openSheet, place, relock, undo, unlockEverything } from './game.ts'
 
 // O relógio da reprodução usa o quadro de animação do navegador; aqui ele não precisa rodar.
 vi.stubGlobal('requestAnimationFrame', () => 0)
@@ -146,6 +146,19 @@ describe('arrastar uma peça', () => {
     // Sem ninguém no caminho, anda uma casa, como sempre.
     nudge('server-1', 0, -20)
     expect(server()).toMatchObject({ x: 860, y: 280 })
+  })
+
+  it('o encaixe mostrado durante o arrasto é o lugar em que a peça fica ao soltar', () => {
+    place('db')
+    const db = designOf(game.get()).nodes.find((n) => n.id === 'db-1')!
+    // Um lugar vago, um pouquinho pro lado, em cima do banco, quase em cima dele, e fora da folha.
+    for (const [x, y] of [[333, 217], [server()!.x + 6, server()!.y + 5], [db.x + 3, db.y - 4], [db.x - 70, db.y + 40], [5000, -300], [-80, 9000]]) {
+      dragTo('server-1', x, y, room)
+      const shown = landingOf('server-1')
+      dragEnd()
+      expect(server(), `solta em (${x}, ${y})`).toMatchObject(shown!)
+    }
+    expect(landingOf('não-existe')).toBeNull()
   })
 
   it('sem folga, não sai da folha', () => {

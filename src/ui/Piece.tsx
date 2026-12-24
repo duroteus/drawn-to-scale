@@ -6,13 +6,13 @@ import type { Level, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
 import type { ChoiceTexts } from '../i18n/types.ts'
 import { clockView } from '../state/clock.ts'
-import { designOf, dragEnd, dragTo, game, levelOf, nudge, pickEndpoint, select, shownRun } from '../state/game.ts'
+import { designOf, dragEnd, dragTo, game, landingOf, levelOf, nudge, pickEndpoint, select, shownRun } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { boardView } from './boardView.ts'
 import { Model } from './art.tsx'
 import { center, reachOf, wireAt } from './geometry.ts'
 import { TAP, detailFor } from '../state/narrow.ts'
-import { spliceAt } from '../state/ui.ts'
+import { landingAt, spliceAt } from '../state/ui.ts'
 
 interface Live {
   busy: number
@@ -262,6 +262,7 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
       if (!drag.current?.moved) return
       drag.current = null
       spliceAt.set(null)
+      landingAt.set(null)
       dragEnd('cancel')
       setHeld(null)
     }
@@ -273,6 +274,7 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
     return () => {
       window.removeEventListener('keydown', escape)
       window.removeEventListener('blur', cancel)
+      landingAt.set(null)
       if (drag.current?.moved) dragEnd('cancel')
     }
   }, [moving])
@@ -323,6 +325,8 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
     dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k, node.fixed ? undefined : boardView.room())
     // Em cima de um fio em que ela pode entrar, o fio acende (e é nele que ela entra ao soltar).
     spliceAt.set(binned ? null : spliceFor(node.id))
+    // As casas da malha em que ela vai encaixar ficam destacadas. Em cima da lixeira, nenhuma.
+    landingAt.set(binned ? null : landingOf(node.id))
   }
 
   function onPointerUp(e: PointerEvent<HTMLDivElement>) {
@@ -337,6 +341,7 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
     if (dropped && trashRef.current) swallow(e.currentTarget, trashRef.current, boardView.fit.k)
     const into = remove ? null : spliceAt.get()
     spliceAt.set(null)
+    landingAt.set(null)
     dragEnd(e.type !== 'pointerup' ? 'cancel' : remove ? 'remove' : 'move', into)
     if (remove) return
     setSettling(true)

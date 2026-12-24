@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PIECE, SHEET, canSplice, covers, freeSpot, spliceInto } from './design.ts'
+import { PIECE, SHEET, canSplice, covers, dropSpot, freeSpot, spliceInto } from './design.ts'
 import type { Design, PieceKind } from './types.ts'
 
 const piece = (kind: PieceKind, x: number, y: number) => ({ id: `${kind}-1`, kind, tag: '', x, y })
@@ -101,6 +101,17 @@ describe('lugar vago mais perto', () => {
       expect(covers(design, spot.x, spot.y), `peça ${n}`).toBe(false)
       design = { nodes: [...design.nodes, server(n, spot.x, spot.y)], wires: [] }
     }
+  })
+
+  it('peça nova solta com o cursor: no lugar vago mais perto, ou onde foi solta quando entra num fio', () => {
+    expect(dropSpot(stack, 447, 277)).toEqual(freeSpot(stack, 447, 277, { near: true }))
+    expect(dropSpot(stack, 447, 277)).toEqual({ x: 440, y: 140 })
+    // Em cima do fio dos usuários pro servidor, entrando nele: fica ali mesmo, na malha.
+    expect(dropSpot(line, 263, 297, true)).toEqual({ x: 260, y: 300 })
+    expect(dropSpot(line, 263, 297)).not.toEqual({ x: 260, y: 300 })
+    // Fora da folha, vem pra borda mais perto.
+    expect(dropSpot({ nodes: [], wires: [] }, 600, -60)).toEqual({ x: 600, y: 0 })
+    expect(dropSpot({ nodes: [], wires: [] }, 5000, 5000, true)).toEqual({ x: 980, y: 480 })
   })
 
   it('folha lotada: fica onde foi pedido', () => {
