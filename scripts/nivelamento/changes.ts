@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { GameLevel } from '../../src/game/levels.ts'
-import { loadGame, requestsOf } from './game.ts'
+import { HOME, loadGame, requestsOf } from './game.ts'
 import type { Game } from './game.ts'
 import { difficulty } from './players.ts'
 import { drawBuilds } from './probes.ts'
@@ -22,6 +22,9 @@ async function gameAt(root: string, version: string): Promise<Game> {
   try {
     const files = execFileSync('git', ['-C', root, 'archive', version, 'src', 'package.json'], { maxBuffer: 2 ** 29, stdio: ['ignore', 'pipe', 'ignore'] })
     execFileSync('tar', ['-xf', '-', '-C', dir], { input: files })
+    // O jogo importa bibliotecas (o estado usa o React): a cópia da versão antiga acha elas pelas desta pasta.
+    const libraries = [join(root, 'node_modules'), join(HOME, 'node_modules')].find((path) => existsSync(path))
+    if (libraries) symlinkSync(libraries, join(dir, 'node_modules'))
     return await loadGame(dir)
   } catch (cause) {
     throw new Error(`Não deu pra ler a versão "${version}" no git de ${root}. Diga quais pranchas quer, ou "todas".`, { cause })
