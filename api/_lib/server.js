@@ -66,6 +66,11 @@ var WHOLE_MENU = {
 	count: 400,
 	skew: 0
 };
+/** Cada pessoa consulta a própria encomenda: quase nenhuma consulta se repete. */
+var PARCELS = {
+	count: 400,
+	skew: 0
+};
 var LEVELS = [
 	{
 		id: "no-ar",
@@ -2489,6 +2494,79 @@ var ADVANCED = [
 		weights: {
 			time: .45,
 			cost: .55
+		},
+		preset: design([p("client", 1, 40, 300)], [])
+	},
+	{
+		kind: "advanced",
+		id: "rastreio",
+		number: 8,
+		seed: 931,
+		duration: 28,
+		drain: 8,
+		traffic: { [USERS$1]: [{
+			kind: "read",
+			rate: [
+				[0, 6],
+				[6, 6],
+				[9, 14],
+				[28, 14]
+			],
+			keys: PARCELS,
+			burst: 5
+		}, {
+			kind: "write",
+			rate: [
+				[0, 2],
+				[6, 2],
+				[9, 4],
+				[28, 4]
+			]
+		}] },
+		events: [],
+		phases: [{
+			from: 0,
+			to: 6,
+			tone: "calm"
+		}, {
+			from: 6,
+			to: 28,
+			tone: "peak"
+		}],
+		requirements: [
+			{
+				type: "success",
+				min: .99
+			},
+			{
+				type: "p95",
+				max: 2200
+			},
+			{
+				type: "budget",
+				max: 700
+			}
+		],
+		inventory: {
+			lb: 1,
+			server: 2,
+			db: 1,
+			replica: 2
+		},
+		packets: {
+			read: {
+				mb: .5,
+				mem: 5,
+				scan: 2.4
+			},
+			write: {
+				mb: 1,
+				mem: 5
+			}
+		},
+		weights: {
+			time: .3,
+			cost: .7
 		},
 		preset: design([p("client", 1, 40, 300)], [])
 	}
@@ -5537,6 +5615,13 @@ var SOLUTIONS = {
 		d.machine(server, "G4").machine(db, "C2").choose(cache, "refill", "one");
 		d.wire(USERS, server).wire(server, db).wire(server, cache);
 	},
+	rastreio: (d) => {
+		const server = d.add("server", 480, 300);
+		const db = d.add("db", 920, 200);
+		const replica = d.add("replica", 920, 420);
+		d.machine(server, "G2").machine(db, "C4").machine(replica, "C2");
+		d.wire(USERS, server).wire(server, db).wire(db, replica).wire(server, replica);
+	},
 	"encurtador-1": (d) => shortener(d, 1),
 	"encurtador-2": (d) => shortener(d, 2),
 	"encurtador-3": (d) => shortener(d, 3),
@@ -7610,6 +7695,26 @@ var levels$1 = {
 			title: "The copy expires for everyone at once",
 			body: "While the copy is good, the cache holds back the traffic. The moment it expires, the requests go straight through and all land on the database, to build the same thing: that is a cache stampede. Letting only one fetch it takes care of the database, and then the bill moves somewhere else. If the others wait, you pay in memory and in response time. If they get the old copy, nobody waits, and you pay with an out-of-date score. Neither is always the right one: it depends on what the customer would rather have, a wait or something a little old."
 		}
+	},
+	rastreio: {
+		title: "Where's my parcel",
+		ask: "Get through Christmas week within the budget.",
+		story: [
+			"A delivery company is heading into Christmas week. Each customer looks up their own parcel, and the sorting centers write an update at every step of the package.",
+			"Last Christmas tracking got slow, and a lot of people gave up waiting. This year the budget is tight, and a database costs double the catalog price.",
+			"A replica is a copy of the database, and it also costs double. It only answers lookups: the updates all stay on the main database, and the lookups are split between the two in proportion to the cores of each."
+		],
+		scenario: "Traffic climbs to 14 lookups and 4 updates per second. The lookups arrive in batches of 5.",
+		phases: ["Ordinary week", "Christmas week"],
+		hints: [
+			"Do the math for each part at the peak. The server handles 11 MB per second: 1.1 cores, so 1 is not enough. On the database, each lookup makes it read 2.4 MB, and 14 per second is 33.6 MB per second: 4.2 cores. Each update writes 1 MB, and 4 per second is 1 core. Together, 5.2: that does not fit in 4, and the 8-core database costs $720.",
+			"With a replica there are two sums to do. The database keeps all of the updates plus its share of the lookups; the replica, only its share. The share follows the cores: with both the same size, half of the lookups go to each. That is why the size of each one matters: a database that is too small cannot handle the updates plus its share, and a replica that is too small leaves too many lookups on the database.",
+			"A 4-core database and a 2-core replica: 4 out of every 6 lookups stay on the database, 2.8 cores, plus 1 for the updates. That is 3.8 out of 4, and the replica ends up with 1.4 out of 2. The same two machines swapped cost the same and do not pass: the 2-core database would get 1.4 of the lookups and 1 of the updates. Memory is plentiful on this sheet: for each part, the cheapest machine with those cores is the one from the Compute family."
+		],
+		lesson: {
+			title: "A replica splits the reads, not the writes",
+			body: "When the database can no longer keep up, a bigger machine is the simple way out. But the catalog moves in doubles: from 4 cores you jump to 8 and pay for all 8, even if you need a little over 5. A read replica lets you buy less. In exchange, it only reads: every write stays on the main database. So there are two sums to do. The main database has to handle all of the writes plus its share of the reads; the replica, only its share. Here the share follows the cores, and that is why swapping the two does not work and why adding replicas does not relieve the writes. In a real system you choose the split yourself: you can send all of the reads to the replicas and leave the main database with only the writes. And the copy reaches the replica a little late (replication lag): someone who has just written may read the old data for a moment."
+		}
 	}
 };
 var advanced$1 = {
@@ -7681,6 +7786,16 @@ var advanced$1 = {
 		write: {
 			one: "comment",
 			many: "comments"
+		}
+	} },
+	rastreio: { requests: {
+		read: {
+			one: "lookup",
+			many: "lookups"
+		},
+		write: {
+			one: "update",
+			many: "updates"
 		}
 	} }
 };
@@ -8277,8 +8392,12 @@ var en = {
 			const memory = `It has ${m.gb} GB of memory.`;
 			switch (kind) {
 				case "server": return [`Handles ${mbps(SPEED.handle)}: ${SPEED.handle} per core, with ${cores}.`, `${memory} Each request takes up its share while it is in here, including while waiting for the database.`];
-				case "db":
-				case "replica": return [`Reads ${mbps(SPEED.read)} and writes ${format$1.number(SPEED.write * m.vcpu)}: ${SPEED.read} and ${SPEED.write} per core, with ${cores}.`, memory];
+				case "db": return [`Reads ${mbps(SPEED.read)} and writes ${format$1.number(SPEED.write * m.vcpu)}: ${SPEED.read} and ${SPEED.write} per core, with ${cores}.`, memory];
+				case "replica": return [
+					`Reads ${mbps(SPEED.read)}: ${SPEED.read} per core, with ${cores}. It does not write: it only takes over the writes if the main database goes down.`,
+					"Shares the reads with the database in proportion to the cores of each.",
+					memory
+				];
 				case "worker": return [`Processes ${mbps(SPEED.job)} of tasks: ${SPEED.job} per core, with ${cores}.`, `${memory} Each task takes up its share until the result is saved to the database.`];
 				case "cache": return packets.read ? [`Keeps up to ${format$1.number(Math.floor(memoryOf(m) / packets.read.mb))} answers: ${m.gb} GB of memory, ${format$1.number(packets.read.mb)} MB per answer.`] : [memory];
 				default: return [];
@@ -9954,6 +10073,26 @@ var levels = {
 			title: "A cópia vence pra todo mundo junto",
 			body: "Enquanto a cópia vale, o cache segura o movimento. No instante em que ela vence, os pedidos passam direto por ele e caem todos no banco, pra montar a mesma coisa: é o estouro do cache (cache stampede). Deixar um só buscar resolve o banco, e aí a conta muda de lugar. Se os outros esperam, você paga em memória e em tempo de resposta. Se recebem a cópia antiga, ninguém espera, e você paga em placar atrasado. Nenhuma das duas é a certa sempre: depende do que o cliente aceita melhor, esperar ou ver uma coisa um pouco velha."
 		}
+	},
+	rastreio: {
+		title: "Cadê minha encomenda",
+		ask: "Aguentar a semana do Natal dentro do orçamento.",
+		story: [
+			"Uma transportadora entra na semana do Natal. Cada cliente consulta a própria encomenda, e os centros de distribuição gravam uma atualização a cada passo do pacote.",
+			"No Natal passado o rastreio ficou lento, e muita gente desistiu de esperar. O orçamento deste ano é curto, e banco custa o dobro do preço do catálogo.",
+			"A réplica é uma cópia do banco, e também custa o dobro. Ela só responde consulta: as atualizações ficam todas no banco principal, e as consultas se dividem entre os dois na proporção dos núcleos de cada um."
+		],
+		scenario: "O movimento sobe até 14 consultas e 4 atualizações por segundo. As consultas chegam em lotes de 5.",
+		phases: ["Semana comum", "Semana do Natal"],
+		hints: [
+			"Faça a conta de cada peça no pico. O servidor trata 11 MB por segundo: 1,1 núcleo, então 1 não basta. No banco, cada consulta faz ele ler 2,4 MB, e 14 por segundo são 33,6 MB por segundo: 4,2 núcleos. Cada atualização grava 1 MB, e 4 por segundo são 1 núcleo. Somando, 5,2: não cabe em 4, e o banco de 8 núcleos custa R$ 720.",
+			"Com uma réplica são duas contas. O banco fica com todas as atualizações e com a fatia dele das consultas; a réplica, só com a fatia dela. A fatia segue os núcleos: com os dois do mesmo tamanho, metade das consultas vai pra cada um. Por isso o tamanho de cada um importa: um banco pequeno demais não aguenta as atualizações mais a fatia dele, e uma réplica pequena demais deixa consulta demais no banco.",
+			"Banco de 4 núcleos e réplica de 2: de cada 6 consultas 4 ficam no banco, 2,8 núcleos, mais 1 das atualizações. São 3,8 de 4, e a réplica fica com 1,4 de 2. As mesmas duas máquinas trocadas custam igual e não passam: o banco de 2 ficaria com 1,4 das consultas e 1 das atualizações. A memória sobra nesta prancha: em cada peça, a máquina mais barata com esses núcleos é a da família Computação."
+		],
+		lesson: {
+			title: "A réplica divide a leitura, não a gravação",
+			body: "Quando o banco não dá mais conta, subir a máquina é o caminho simples. Mas o catálogo anda em dobros: de 4 núcleos você pula pra 8 e paga pelos 8, mesmo precisando de pouco mais de 5. A réplica de leitura (read replica) deixa comprar menos. Em troca, ela só lê: toda gravação continua no banco principal. Por isso são duas contas. O principal precisa dar conta da gravação inteira e da fatia dele da leitura; a réplica, só da fatia dela. Aqui a fatia segue os núcleos, e é por isso que trocar as duas de lugar não funciona e que juntar réplicas não alivia a gravação. Num sistema de verdade é você quem escolhe a divisão: dá pra mandar toda a leitura pras réplicas e deixar o principal só com a gravação. E a cópia chega na réplica com um pequeno atraso (replication lag): quem acabou de gravar pode ler o dado antigo por um instante."
+		}
 	}
 };
 var advanced = {
@@ -10037,6 +10176,18 @@ var advanced = {
 		write: {
 			one: "comentário",
 			many: "comentários"
+		}
+	} },
+	rastreio: { requests: {
+		read: {
+			one: "consulta",
+			many: "consultas",
+			female: true
+		},
+		write: {
+			one: "atualização",
+			many: "atualizações",
+			female: true
 		}
 	} }
 };
@@ -10651,8 +10802,12 @@ var pt = {
 			const memory = `Tem ${m.gb} GB de memória.`;
 			switch (kind) {
 				case "server": return [`Trata ${mbps(SPEED.handle)}: ${SPEED.handle} por núcleo, com ${cores}.`, `${memory} Cada pedido ocupa a dele enquanto está aqui dentro, inclusive esperando o banco.`];
-				case "db":
-				case "replica": return [`Lê ${mbps(SPEED.read)} e grava ${format.number(SPEED.write * m.vcpu)}: ${SPEED.read} e ${SPEED.write} por núcleo, com ${cores}.`, memory];
+				case "db": return [`Lê ${mbps(SPEED.read)} e grava ${format.number(SPEED.write * m.vcpu)}: ${SPEED.read} e ${SPEED.write} por núcleo, com ${cores}.`, memory];
+				case "replica": return [
+					`Lê ${mbps(SPEED.read)}: ${SPEED.read} por núcleo, com ${cores}. Não grava: só assume as gravações se o banco principal cair.`,
+					"Divide as leituras com o banco na proporção dos núcleos de cada um.",
+					memory
+				];
 				case "worker": return [`Processa ${mbps(SPEED.job)} de tarefas: ${SPEED.job} por núcleo, com ${cores}.`, `${memory} Cada tarefa ocupa a dela até o resultado ser gravado no banco.`];
 				case "cache": return packets.read ? [`Guarda até ${format.number(Math.floor(memoryOf(m) / packets.read.mb))} respostas: ${m.gb} GB de memória, ${format.number(packets.read.mb)} MB por resposta.`] : [memory];
 				default: return [];
@@ -11080,7 +11235,8 @@ var CARD_ART = {
 	"ultimo-dia": "lb",
 	deploy: "lb",
 	resultado: "db",
-	placar: "cache"
+	placar: "cache",
+	rastreio: "replica"
 };
 // src/share/models.gen.ts
 /**

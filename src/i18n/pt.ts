@@ -1519,6 +1519,26 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Enquanto a cópia vale, o cache segura o movimento. No instante em que ela vence, os pedidos passam direto por ele e caem todos no banco, pra montar a mesma coisa: é o estouro do cache (cache stampede). Deixar um só buscar resolve o banco, e aí a conta muda de lugar. Se os outros esperam, você paga em memória e em tempo de resposta. Se recebem a cópia antiga, ninguém espera, e você paga em placar atrasado. Nenhuma das duas é a certa sempre: depende do que o cliente aceita melhor, esperar ou ver uma coisa um pouco velha.',
     },
   },
+  rastreio: {
+    title: 'Cadê minha encomenda',
+    ask: 'Aguentar a semana do Natal dentro do orçamento.',
+    story: [
+      'Uma transportadora entra na semana do Natal. Cada cliente consulta a própria encomenda, e os centros de distribuição gravam uma atualização a cada passo do pacote.',
+      'No Natal passado o rastreio ficou lento, e muita gente desistiu de esperar. O orçamento deste ano é curto, e banco custa o dobro do preço do catálogo.',
+      'A réplica é uma cópia do banco, e também custa o dobro. Ela só responde consulta: as atualizações ficam todas no banco principal, e as consultas se dividem entre os dois na proporção dos núcleos de cada um.',
+    ],
+    scenario: 'O movimento sobe até 14 consultas e 4 atualizações por segundo. As consultas chegam em lotes de 5.',
+    phases: ['Semana comum', 'Semana do Natal'],
+    hints: [
+      'Faça a conta de cada peça no pico. O servidor trata 11 MB por segundo: 1,1 núcleo, então 1 não basta. No banco, cada consulta faz ele ler 2,4 MB, e 14 por segundo são 33,6 MB por segundo: 4,2 núcleos. Cada atualização grava 1 MB, e 4 por segundo são 1 núcleo. Somando, 5,2: não cabe em 4, e o banco de 8 núcleos custa R$ 720.',
+      'Com uma réplica são duas contas. O banco fica com todas as atualizações e com a fatia dele das consultas; a réplica, só com a fatia dela. A fatia segue os núcleos: com os dois do mesmo tamanho, metade das consultas vai pra cada um. Por isso o tamanho de cada um importa: um banco pequeno demais não aguenta as atualizações mais a fatia dele, e uma réplica pequena demais deixa consulta demais no banco.',
+      'Banco de 4 núcleos e réplica de 2: de cada 6 consultas 4 ficam no banco, 2,8 núcleos, mais 1 das atualizações. São 3,8 de 4, e a réplica fica com 1,4 de 2. As mesmas duas máquinas trocadas custam igual e não passam: o banco de 2 ficaria com 1,4 das consultas e 1 das atualizações. A memória sobra nesta prancha: em cada peça, a máquina mais barata com esses núcleos é a da família Computação.',
+    ],
+    lesson: {
+      title: 'A réplica divide a leitura, não a gravação',
+      body: 'Quando o banco não dá mais conta, subir a máquina é o caminho simples. Mas o catálogo anda em dobros: de 4 núcleos você pula pra 8 e paga pelos 8, mesmo precisando de pouco mais de 5. A réplica de leitura (read replica) deixa comprar menos. Em troca, ela só lê: toda gravação continua no banco principal. Por isso são duas contas. O principal precisa dar conta da gravação inteira e da fatia dele da leitura; a réplica, só da fatia dela. Aqui a fatia segue os núcleos, e é por isso que trocar as duas de lugar não funciona e que juntar réplicas não alivia a gravação. Num sistema de verdade é você quem escolhe a divisão: dá pra mandar toda a leitura pras réplicas e deixar o principal só com a gravação. E a cópia chega na réplica com um pequeno atraso (replication lag): quem acabou de gravar pode ler o dado antigo por um instante.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1562,6 +1582,12 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'tela', many: 'telas', female: true },
       write: { one: 'comentário', many: 'comentários' },
+    },
+  },
+  rastreio: {
+    requests: {
+      read: { one: 'consulta', many: 'consultas', female: true },
+      write: { one: 'atualização', many: 'atualizações', female: true },
     },
   },
 }
@@ -2151,8 +2177,13 @@ export const pt: Messages = {
             `${memory} Cada pedido ocupa a dele enquanto está aqui dentro, inclusive esperando o banco.`,
           ]
         case 'db':
-        case 'replica':
           return [`Lê ${mbps(SPEED.read)} e grava ${format.number(SPEED.write * m.vcpu)}: ${SPEED.read} e ${SPEED.write} por núcleo, com ${cores}.`, memory]
+        case 'replica':
+          return [
+            `Lê ${mbps(SPEED.read)}: ${SPEED.read} por núcleo, com ${cores}. Não grava: só assume as gravações se o banco principal cair.`,
+            'Divide as leituras com o banco na proporção dos núcleos de cada um.',
+            memory,
+          ]
         case 'worker':
           return [
             `Processa ${mbps(SPEED.job)} de tarefas: ${SPEED.job} por núcleo, com ${cores}.`,

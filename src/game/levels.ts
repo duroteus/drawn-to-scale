@@ -56,7 +56,7 @@ export const STAGE_IDS = [
  * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
  * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
  */
-export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar'] as const
+export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar', 'rastreio'] as const
 
 export type AdvancedId = (typeof ADVANCED_IDS)[number]
 
@@ -133,6 +133,8 @@ const FLIGHTS = { count: 6, skew: 0.8 }
 const PHOTOS = { count: 10, skew: 0.6 }
 /** O robô varre o cardápio inteiro, item por item: quase nada do que ele pede está no cache. */
 const WHOLE_MENU = { count: 400, skew: 0 }
+/** Cada pessoa consulta a própria encomenda: quase nenhuma consulta se repete. */
+const PARCELS = { count: 400, skew: 0 }
 
 export const LEVELS: ProjectLevel[] = [
   {
@@ -1361,6 +1363,57 @@ export const ADVANCED: AdvancedLevel[] = [
     },
     expires: 7,
     weights: { time: 0.45, cost: 0.55 },
+    preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Cadê minha encomenda: a réplica como decisão de custo. No pico o banco precisa de 5,2
+    // núcleos: 4,2 de consulta (14 por segundo, 2,4 MB lidos cada) e 1 de atualização (4 por
+    // segundo, 1 MB gravado cada). O de 4 não dá, e o de 8 custa R$ 720, mais que o
+    // orçamento: banco gerenciado custa o dobro, e o catálogo só anda em dobros.
+    // A réplica acrescenta núcleos por menos. Mas ela só lê: a gravação fica inteira no
+    // principal, e a leitura se divide pelos núcleos de cada um. Então são duas contas, e o
+    // tamanho de cada peça sai delas. Banco de 4 e réplica de 2: o principal fica com 2,8 de
+    // consulta e 1 de atualização, 3,8 de 4. As mesmas duas máquinas trocadas custam igual e
+    // reprovam: o principal de 2 fica com 1,4 e 1. Três bancos de 2 também, pela mesma conta.
+    // E a réplica de 1 núcleo, a mais barata, deixa leitura demais no principal: 3,36 e 1.
+    // Com 12 consultas de 2 MB ela passava com o principal em 3,9 de 4, e a menor réplica do
+    // catálogo já dava a melhor nota. A história não diz o tamanho de nenhuma peça: a conta é
+    // do jogador, e os números só aparecem nas dicas.
+    // Não há cache de propósito (ninguém consulta a encomenda do outro) e nada cai: a réplica
+    // aqui é conta, não reserva. Os pedidos ocupam pouca memória, pra nenhuma máquina encher
+    // antes de o tempo estourar: no modo avançado o laudo não diz que o servidor lotou
+    // esperando o banco, e a pista cairia na peça errada.
+    kind: 'advanced',
+    id: 'rastreio',
+    number: 8,
+    seed: 931,
+    duration: 28,
+    drain: 8,
+    traffic: {
+      [USERS]: [
+        // As consultas chegam em lotes: sai um caminhão e todo mundo daquela rota olha junto.
+        { kind: 'read', rate: [[0, 6], [6, 6], [9, 14], [28, 14]], keys: PARCELS, burst: 5 },
+        { kind: 'write', rate: [[0, 2], [6, 2], [9, 4], [28, 4]] },
+      ],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 6, tone: 'calm' },
+      { from: 6, to: 28, tone: 'peak' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99 },
+      // Vale pra consulta e pra atualização: o principal apertado atrasa as duas. Com 2,5 s,
+      // a réplica de 1 núcleo passava em 4 de 24 sorteios do tráfego.
+      { type: 'p95', max: 2200 },
+      { type: 'budget', max: 700 },
+    ],
+    inventory: { lb: 1, server: 2, db: 1, replica: 2 },
+    packets: {
+      read: { mb: 0.5, mem: 5, scan: 2.4 },
+      write: { mb: 1, mem: 5 },
+    },
+    weights: { time: 0.3, cost: 0.7 },
     preset: design([p('client', 1, 40, 300)], []),
   },
 ]

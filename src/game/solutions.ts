@@ -254,6 +254,18 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
     d.machine(server, 'G4').machine(db, 'C2').choose(cache, 'refill', 'one')
     d.wire(USERS, server).wire(server, db).wire(server, cache)
   },
+  rastreio: (d) => {
+    // A conta: o banco precisa de 5,2 núcleos no pico, 4,2 de consulta e 1 de atualização.
+    // Um banco de 4 com uma réplica de 2 custa R$ 500, contra R$ 720 do banco de 8. A leitura
+    // se divide pelos núcleos, e a gravação fica toda no principal: ele termina com 3,8 de 4,
+    // e a réplica com 1,4 de 2. O servidor trata 11 MB por segundo: 2 núcleos. Dá pra fazer
+    // melhor: o servidor é da família geral, e o da computação tem os mesmos 2 núcleos por menos.
+    const server = d.add('server', 480, 300)
+    const db = d.add('db', 920, 200)
+    const replica = d.add('replica', 920, 420)
+    d.machine(server, 'G2').machine(db, 'C4').machine(replica, 'C2')
+    d.wire(USERS, server).wire(server, db).wire(db, replica).wire(server, replica)
+  },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),
   'encurtador-3': (d) => shortener(d, 3),

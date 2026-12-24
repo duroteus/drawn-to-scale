@@ -1465,6 +1465,26 @@ const levels: Record<LevelId, LevelText> = {
       body: 'While the copy is good, the cache holds back the traffic. The moment it expires, the requests go straight through and all land on the database, to build the same thing: that is a cache stampede. Letting only one fetch it takes care of the database, and then the bill moves somewhere else. If the others wait, you pay in memory and in response time. If they get the old copy, nobody waits, and you pay with an out-of-date score. Neither is always the right one: it depends on what the customer would rather have, a wait or something a little old.',
     },
   },
+  rastreio: {
+    title: "Where's my parcel",
+    ask: 'Get through Christmas week within the budget.',
+    story: [
+      'A delivery company is heading into Christmas week. Each customer looks up their own parcel, and the sorting centers write an update at every step of the package.',
+      'Last Christmas tracking got slow, and a lot of people gave up waiting. This year the budget is tight, and a database costs double the catalog price.',
+      'A replica is a copy of the database, and it also costs double. It only answers lookups: the updates all stay on the main database, and the lookups are split between the two in proportion to the cores of each.',
+    ],
+    scenario: 'Traffic climbs to 14 lookups and 4 updates per second. The lookups arrive in batches of 5.',
+    phases: ['Ordinary week', 'Christmas week'],
+    hints: [
+      'Do the math for each part at the peak. The server handles 11 MB per second: 1.1 cores, so 1 is not enough. On the database, each lookup makes it read 2.4 MB, and 14 per second is 33.6 MB per second: 4.2 cores. Each update writes 1 MB, and 4 per second is 1 core. Together, 5.2: that does not fit in 4, and the 8-core database costs $720.',
+      'With a replica there are two sums to do. The database keeps all of the updates plus its share of the lookups; the replica, only its share. The share follows the cores: with both the same size, half of the lookups go to each. That is why the size of each one matters: a database that is too small cannot handle the updates plus its share, and a replica that is too small leaves too many lookups on the database.',
+      'A 4-core database and a 2-core replica: 4 out of every 6 lookups stay on the database, 2.8 cores, plus 1 for the updates. That is 3.8 out of 4, and the replica ends up with 1.4 out of 2. The same two machines swapped cost the same and do not pass: the 2-core database would get 1.4 of the lookups and 1 of the updates. Memory is plentiful on this sheet: for each part, the cheapest machine with those cores is the one from the Compute family.',
+    ],
+    lesson: {
+      title: 'A replica splits the reads, not the writes',
+      body: 'When the database can no longer keep up, a bigger machine is the simple way out. But the catalog moves in doubles: from 4 cores you jump to 8 and pay for all 8, even if you need a little over 5. A read replica lets you buy less. In exchange, it only reads: every write stays on the main database. So there are two sums to do. The main database has to handle all of the writes plus its share of the reads; the replica, only its share. Here the share follows the cores, and that is why swapping the two does not work and why adding replicas does not relieve the writes. In a real system you choose the split yourself: you can send all of the reads to the replicas and leave the main database with only the writes. And the copy reaches the replica a little late (replication lag): someone who has just written may read the old data for a moment.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1508,6 +1528,12 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'screen', many: 'screens' },
       write: { one: 'comment', many: 'comments' },
+    },
+  },
+  rastreio: {
+    requests: {
+      read: { one: 'lookup', many: 'lookups' },
+      write: { one: 'update', many: 'updates' },
     },
   },
 }
@@ -2085,8 +2111,13 @@ export const en: Messages = {
             `${memory} Each request takes up its share while it is in here, including while waiting for the database.`,
           ]
         case 'db':
-        case 'replica':
           return [`Reads ${mbps(SPEED.read)} and writes ${format.number(SPEED.write * m.vcpu)}: ${SPEED.read} and ${SPEED.write} per core, with ${cores}.`, memory]
+        case 'replica':
+          return [
+            `Reads ${mbps(SPEED.read)}: ${SPEED.read} per core, with ${cores}. It does not write: it only takes over the writes if the main database goes down.`,
+            'Shares the reads with the database in proportion to the cores of each.',
+            memory,
+          ]
         case 'worker':
           return [
             `Processes ${mbps(SPEED.job)} of tasks: ${SPEED.job} per core, with ${cores}.`,

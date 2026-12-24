@@ -44,4 +44,5 @@ export const CARD_ART: Record<LevelId, PieceKind> = {
   deploy: 'lb',
   resultado: 'db',
   placar: 'cache',
+  rastreio: 'replica',
 }

@@ -6,7 +6,7 @@
 
 Um jogo de projeto de sistemas. Cada fase (uma _prancha_) traz um pedido do cliente, um conjunto de peças e um ensaio de carga. Você monta a arquitetura, roda o ensaio e acompanha os pedidos pelo desenho.
 
-[11 pranchas do projeto](#as-pranchas) · [5 entrevistas](#entrevistas) · [7 desafios avançados](#modo-avançado)
+[11 pranchas do projeto](#as-pranchas) · [5 entrevistas](#entrevistas) · [8 desafios avançados](#modo-avançado)
 
 ![Na prancha Saiu no jornal, o único servidor lotou e começou a recusar pedidos](docs/ensaio.jpg)
 
@@ -84,7 +84,7 @@ Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime
 
 ## Modo avançado
 
-Depois de aprovar as onze pranchas do projeto, você libera o primeiro de sete desafios. Cada um tem um cliente diferente e libera o próximo quando você passa.
+Depois de aprovar as onze pranchas do projeto, você libera o primeiro de oito desafios. Cada um tem um cliente diferente e libera o próximo quando você passa.
 
 - **Catálogo de máquinas.** No lugar dos tamanhos P, M e G, servidor, banco, réplica, cache e worker rodam numa máquina escolhida num catálogo: três famílias (geral, computação e memória), de 1 a 8 núcleos. Cada núcleo atende um pacote por vez, e todo pacote dentro da máquina ocupa memória.
 - **Pacotes com peso.** Cada prancha diz o tamanho (MB) e a memória de cada tipo de pedido. A ficha técnica, dentro do jogo, traz o catálogo e quanto um núcleo de cada peça dá conta.
@@ -102,6 +102,7 @@ Depois de aprovar as onze pranchas do projeto, você libera o primeiro de sete d
 | 5 | Deploy de sexta | 50 · 50 | Um servidor que erra rápido: o ponto fraco do menos conexões |
 | 6 | Saiu o resultado | 30 · 70 | Insistir também é carga: a tempestade de retentativas num banco lento |
 | 7 | Placar da final | 45 · 55 | A cópia do cache vence pra todo mundo junto: quem busca a nova, e o que os outros recebem |
+| 8 | Cadê minha encomenda | 30 · 70 | Réplica ou banco maior: a leitura se divide pelos núcleos, a gravação fica toda no principal |
 
 **Medalha pela posição.** Aqui a medalha sai da comparação com o que as outras pessoas mandaram: ouro pros 10% de maior nota (o primeiro lugar sempre leva), prata até 35% e bronze pro resto que passou (`src/game/rank.ts`). Ela pode mudar quando alguém manda coisa melhor. A galeria dessas pranchas mostra a classificação com as notas e não mostra os desenhos. Uma solução de referência do jogo aparece como marca na lista, sem ocupar lugar. No perfil, aberto pelo campo Desenhista do carimbo, quem entrou vê a nota, a posição e a medalha atual em cada desafio.
 
