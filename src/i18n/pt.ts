@@ -956,12 +956,12 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Padaria abrindo', 'Fila na porta'],
     hints: [
       'Comece pelo que você já sabe montar: balanceador, servidores e banco. Rode o ensaio e veja onde aperta.',
-      `O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco, e um banco maior não cabe no orçamento.`,
+      `O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco. E um banco maior só daria conta com mais servidores, o que não cabe no orçamento.`,
       'Quase todo mundo pede os mesmos itens. Ligue cada servidor num Cache: ele responde o que se repete, e aí o banco P dá conta do resto.',
     ],
     lesson: {
       title: 'Cache',
-      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Um banco M também aguentaria, mas custa ${money(costAt('db', 2))} por mês, contra ${money(db.cost)} do P. O cache faz o mesmo serviço por ${money(cache.cost)}.`,
+      body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Trocar por um banco M não bastaria: sem o cache, cada consulta segura a vaga do servidor até o banco responder, e ainda faltaria mais um servidor. Os dois juntos somam ${money(costAt('db', 2) - db.cost + server.cost)} por mês a mais, contra ${money(cache.cost)} do cache, que alivia o banco e os servidores de uma vez.`,
     },
   },
   'nota-fiscal': {
@@ -1081,7 +1081,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Errar rápido',
-      body: 'Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, abre (para de chamar por um tempo) e, meio aberto, deixa um pedido passar pra ver se o serviço voltou. Você perde as compras daqueles segundos, que já estavam perdidas, e salva todo o resto.',
+      body: 'Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, abre (para de chamar por um tempo) e, meio aberto, deixa um pedido passar pra ver se o serviço voltou. Você perde as compras daqueles segundos, a maior parte delas já perdida de qualquer jeito, e salva todo o resto.',
     },
   },
 
@@ -1120,11 +1120,11 @@ const levels: Record<LevelId, LevelText> = {
     hints: [
       'Repare em quem lota primeiro: os servidores ou o banco?',
       'Todo mundo pede o mesmo link. Faz sentido perguntar pro banco toda vez?',
-      'Um Cache ligado nos servidores guarda os links mais abertos. Um banco maior também aguentaria, mas não cabe no orçamento.',
+      'Um Cache ligado nos servidores guarda os links mais abertos. Um banco maior não resolveria sozinho: sem o cache, os servidores é que passariam a lotar.',
     ],
     lesson: {
       title: 'Cache e chave quente',
-      body: 'Quando todo mundo pede a mesma coisa, guardar a resposta na memória tira quase toda a carga do banco. Num encurtador isso funciona muito bem, porque o endereço de um link quase nunca muda: o cache não fica desatualizado. Na entrevista, esse é o problema da chave quente (hot key), e o cache é a resposta esperada.',
+      body: 'Quando todo mundo pede a mesma coisa, guardar a resposta na memória tira a maior parte da carga do banco. Num encurtador isso funciona muito bem, porque o endereço de um link quase nunca muda: o cache não fica desatualizado. Na entrevista, esse é o problema da chave quente (hot key), e o cache é a resposta esperada.',
     },
   },
   'encurtador-3': {
@@ -1219,7 +1219,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Dois caminhos',
-      body: 'Um site de vídeos é dois sistemas num só. O de assistir é leitura de arquivo que não muda: vai pra CDN, que entrega de perto do usuário e tira quase todo o peso dos servidores. O de enviar é trabalho pesado e em ondas: vai pra fila, e os workers convertem no ritmo deles. Na entrevista, separar os dois logo no começo mostra que você leu as contas: são 30 visualizações pra cada envio, e cada envio dá muito mais trabalho.',
+      body: 'Um site de vídeos é dois sistemas num só. O de assistir é leitura de arquivo que não muda: vai pra CDN, que entrega de perto do usuário e tira dos servidores a maior parte das visualizações. O de enviar é trabalho pesado e em ondas: vai pra fila, e os workers convertem no ritmo deles. Na entrevista, separar os dois logo no começo mostra que você leu as contas: são 30 visualizações pra cada envio, e cada envio dá muito mais trabalho.',
     },
   },
   'video-2': {
@@ -1394,7 +1394,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Dimensionar pela conta',
-      body: 'Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória. E velocidade tem preço: núcleo a mais no servidor abre a galeria mais rápido, mas aqui, onde o custo pesa mais, quase nunca paga o que custa.',
+      body: 'Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória. E velocidade tem preço: a galeria espera no banco, atrás das fotos sendo gravadas, e é núcleo a mais nele que abre ela mais rápido. Mas aqui, onde o custo pesa mais, quase nunca paga o que custa.',
     },
   },
   embarque: {

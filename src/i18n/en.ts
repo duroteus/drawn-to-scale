@@ -902,12 +902,12 @@ const levels: Record<LevelId, LevelText> = {
     phases: ['Bakery opening', 'A line out the door'],
     hints: [
       'Start with what you already know how to build: load balancer, servers and database. Run the test and see where it gets tight.',
-      `The S database handles ${db.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database, and a bigger database doesn't fit the budget.`,
+      `The S database handles ${db.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database. And a bigger database would only cope with more servers, which doesn't fit the budget.`,
       'Almost everyone asks for the same items. Connect every server to a Cache: it answers what repeats, and then the S database can handle the rest.',
     ],
     lesson: {
       title: 'Cache',
-      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. An M database would hold up too, but it costs ${money(costAt('db', 2))} a month, against ${money(db.cost)} for the S. The cache does the same job for ${money(cache.cost)}.`,
+      body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. Swapping in an M database would not be enough: without the cache, each lookup holds a server slot until the database answers, and you would still be one server short. The two together add ${money(costAt('db', 2) - db.cost + server.cost)} a month, against ${money(cache.cost)} for the cache, which takes load off the database and the servers at once.`,
     },
   },
   'nota-fiscal': {
@@ -1027,7 +1027,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Fail fast',
-      body: 'A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, opens (stops calling for a while) and, half-open, lets one request through to see if the service is back. You lose the orders of those seconds, which were already lost, and save everything else.',
+      body: 'A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, opens (stops calling for a while) and, half-open, lets one request through to see if the service is back. You lose the orders of those seconds, most of them lost anyway, and save everything else.',
     },
   },
 
@@ -1066,11 +1066,11 @@ const levels: Record<LevelId, LevelText> = {
     hints: [
       'Notice what fills up first: the servers or the database?',
       'Everyone is asking for the same link. Does it make sense to ask the database every time?',
-      "A Cache connected to the servers keeps the most-opened links. A bigger database would hold up too, but it doesn't fit the budget.",
+      "A Cache connected to the servers keeps the most-opened links. A bigger database would not fix it alone: without the cache, the servers would be the ones filling up.",
     ],
     lesson: {
       title: 'Cache and hot keys',
-      body: "When everyone asks for the same thing, keeping the answer in memory takes almost all the load off the database. It works especially well for a URL shortener, because a link's address almost never changes: the cache doesn't go stale. In the interview, this is the hot key problem, and the cache is the expected answer.",
+      body: "When everyone asks for the same thing, keeping the answer in memory takes most of the load off the database. It works especially well for a URL shortener, because a link's address almost never changes: the cache doesn't go stale. In the interview, this is the hot key problem, and the cache is the expected answer.",
     },
   },
   'encurtador-3': {
@@ -1165,7 +1165,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Two paths',
-      body: 'A video site is two systems in one. Watching is reading a file that does not change: it goes to the CDN, which delivers from close to the user and takes almost all the weight off the servers. Uploading is heavy work that comes in waves: it goes to the queue, and the workers convert at their own pace. In the interview, splitting the two right at the start shows you read the numbers: 30 views for every upload, and each upload is far more work.',
+      body: 'A video site is two systems in one. Watching is reading a file that does not change: it goes to the CDN, which delivers from close to the user and takes most of the views off the servers. Uploading is heavy work that comes in waves: it goes to the queue, and the workers convert at their own pace. In the interview, splitting the two right at the start shows you read the numbers: 30 views for every upload, and each upload is far more work.',
     },
   },
   'video-2': {
@@ -1340,7 +1340,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Sizing by the numbers',
-      body: 'Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory. And speed has a price: more server cores open the gallery faster, but here, where cost weighs more, they rarely pay for themselves.',
+      body: 'Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory. And speed has a price: the gallery waits at the database, behind the photos being saved, and it is more cores there that open it faster. But here, where cost weighs more, they rarely pay for themselves.',
     },
   },
   embarque: {

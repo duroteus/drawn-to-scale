@@ -7036,12 +7036,12 @@ var levels$1 = {
 		phases: ["Bakery opening", "A line out the door"],
 		hints: [
 			"Start with what you already know how to build: load balancer, servers and database. Run the test and see where it gets tight.",
-			`The S database handles ${db$1.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database, and a bigger database doesn't fit the budget.`,
+			`The S database handles ${db$1.slots} lookups at a time, and every request goes through it. More servers only send more lookups to the same database. And a bigger database would only cope with more servers, which doesn't fit the budget.`,
 			"Almost everyone asks for the same items. Connect every server to a Cache: it answers what repeats, and then the S database can handle the rest."
 		],
 		lesson: {
 			title: "Cache",
-			body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. An M database would hold up too, but it costs ${money$1(costAt("db", 2))} a month, against ${money$1(db$1.cost)} for the S. The cache does the same job for ${money$1(cache$1.cost)}.`
+			body: `Keep the answer to what gets asked the most in memory. It works because access is uneven: a few items get most of the lookups. At first the cache is empty and everything goes straight to the database, and it warms up as the requests repeat. Swapping in an M database would not be enough: without the cache, each lookup holds a server slot until the database answers, and you would still be one server short. The two together add ${money$1(costAt("db", 2) - db$1.cost + server$1.cost)} a month, against ${money$1(cache$1.cost)} for the cache, which takes load off the database and the servers at once.`
 		}
 	},
 	"nota-fiscal": {
@@ -7174,7 +7174,7 @@ var levels$1 = {
 		],
 		lesson: {
 			title: "Fail fast",
-			body: "A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, opens (stops calling for a while) and, half-open, lets one request through to see if the service is back. You lose the orders of those seconds, which were already lost, and save everything else."
+			body: "A slow part takes down more than a dead one: something that is down answers with an error right away, something that stalls keeps everyone waiting. That is how the failure of an outside service becomes the whole site going down. The circuit breaker trades waiting for an error: it gives up early, opens (stops calling for a while) and, half-open, lets one request through to see if the service is back. You lose the orders of those seconds, most of them lost anyway, and save everything else."
 		}
 	},
 	"encurtador-1": {
@@ -7203,11 +7203,11 @@ var levels$1 = {
 		hints: [
 			"Notice what fills up first: the servers or the database?",
 			"Everyone is asking for the same link. Does it make sense to ask the database every time?",
-			"A Cache connected to the servers keeps the most-opened links. A bigger database would hold up too, but it doesn't fit the budget."
+			"A Cache connected to the servers keeps the most-opened links. A bigger database would not fix it alone: without the cache, the servers would be the ones filling up."
 		],
 		lesson: {
 			title: "Cache and hot keys",
-			body: "When everyone asks for the same thing, keeping the answer in memory takes almost all the load off the database. It works especially well for a URL shortener, because a link's address almost never changes: the cache doesn't go stale. In the interview, this is the hot key problem, and the cache is the expected answer."
+			body: "When everyone asks for the same thing, keeping the answer in memory takes most of the load off the database. It works especially well for a URL shortener, because a link's address almost never changes: the cache doesn't go stale. In the interview, this is the hot key problem, and the cache is the expected answer."
 		}
 	},
 	"encurtador-3": {
@@ -7300,7 +7300,7 @@ var levels$1 = {
 		],
 		lesson: {
 			title: "Two paths",
-			body: "A video site is two systems in one. Watching is reading a file that does not change: it goes to the CDN, which delivers from close to the user and takes almost all the weight off the servers. Uploading is heavy work that comes in waves: it goes to the queue, and the workers convert at their own pace. In the interview, splitting the two right at the start shows you read the numbers: 30 views for every upload, and each upload is far more work."
+			body: "A video site is two systems in one. Watching is reading a file that does not change: it goes to the CDN, which delivers from close to the user and takes most of the views off the servers. Uploading is heavy work that comes in waves: it goes to the queue, and the workers convert at their own pace. In the interview, splitting the two right at the start shows you read the numbers: 30 views for every upload, and each upload is far more work."
 		}
 	},
 	"video-2": {
@@ -7466,7 +7466,7 @@ var levels$1 = {
 		],
 		lesson: {
 			title: "Sizing by the numbers",
-			body: "Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory. And speed has a price: more server cores open the gallery faster, but here, where cost weighs more, they rarely pay for themselves."
+			body: "Capacity is arithmetic: what arrives per second, divided by what one core can handle. Memory is the other half: what is inside at the same time, times what each request takes. The math gives the minimum, and the headroom is what holds the peak. And the machine family matters: work that only computes asks for cores, work that holds a lot at once asks for memory. And speed has a price: the gallery waits at the database, behind the photos being saved, and it is more cores there that open it faster. But here, where cost weighs more, they rarely pay for themselves."
 		}
 	},
 	embarque: {
@@ -9380,12 +9380,12 @@ var levels = {
 		phases: ["Padaria abrindo", "Fila na porta"],
 		hints: [
 			"Comece pelo que você já sabe montar: balanceador, servidores e banco. Rode o ensaio e veja onde aperta.",
-			`O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco, e um banco maior não cabe no orçamento.`,
+			`O banco P atende ${db.slots} consultas por vez, e todo pedido passa por ele. Mais servidores só mandam mais consultas pro mesmo banco. E um banco maior só daria conta com mais servidores, o que não cabe no orçamento.`,
 			"Quase todo mundo pede os mesmos itens. Ligue cada servidor num Cache: ele responde o que se repete, e aí o banco P dá conta do resto."
 		],
 		lesson: {
 			title: "Cache",
-			body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Um banco M também aguentaria, mas custa ${money(costAt("db", 2))} por mês, contra ${money(db.cost)} do P. O cache faz o mesmo serviço por ${money(cache.cost)}.`
+			body: `Guardar na memória a resposta do que mais se pede. Funciona porque o acesso é desigual: poucos itens concentram a maioria das consultas. No começo o cache está vazio e tudo passa direto pro banco, e ele vai esquentando conforme os pedidos se repetem. Trocar por um banco M não bastaria: sem o cache, cada consulta segura a vaga do servidor até o banco responder, e ainda faltaria mais um servidor. Os dois juntos somam ${money(costAt("db", 2) - db.cost + server.cost)} por mês a mais, contra ${money(cache.cost)} do cache, que alivia o banco e os servidores de uma vez.`
 		}
 	},
 	"nota-fiscal": {
@@ -9518,7 +9518,7 @@ var levels = {
 		],
 		lesson: {
 			title: "Errar rápido",
-			body: "Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, abre (para de chamar por um tempo) e, meio aberto, deixa um pedido passar pra ver se o serviço voltou. Você perde as compras daqueles segundos, que já estavam perdidas, e salva todo o resto."
+			body: "Uma peça lenta derruba mais que uma peça caída: quem cai responde erro na hora, quem trava segura todo mundo esperando. É assim que a falha de um serviço de fora vira a queda do site inteiro. O disjuntor troca espera por erro: desiste cedo, abre (para de chamar por um tempo) e, meio aberto, deixa um pedido passar pra ver se o serviço voltou. Você perde as compras daqueles segundos, a maior parte delas já perdida de qualquer jeito, e salva todo o resto."
 		}
 	},
 	"encurtador-1": {
@@ -9547,11 +9547,11 @@ var levels = {
 		hints: [
 			"Repare em quem lota primeiro: os servidores ou o banco?",
 			"Todo mundo pede o mesmo link. Faz sentido perguntar pro banco toda vez?",
-			"Um Cache ligado nos servidores guarda os links mais abertos. Um banco maior também aguentaria, mas não cabe no orçamento."
+			"Um Cache ligado nos servidores guarda os links mais abertos. Um banco maior não resolveria sozinho: sem o cache, os servidores é que passariam a lotar."
 		],
 		lesson: {
 			title: "Cache e chave quente",
-			body: "Quando todo mundo pede a mesma coisa, guardar a resposta na memória tira quase toda a carga do banco. Num encurtador isso funciona muito bem, porque o endereço de um link quase nunca muda: o cache não fica desatualizado. Na entrevista, esse é o problema da chave quente (hot key), e o cache é a resposta esperada."
+			body: "Quando todo mundo pede a mesma coisa, guardar a resposta na memória tira a maior parte da carga do banco. Num encurtador isso funciona muito bem, porque o endereço de um link quase nunca muda: o cache não fica desatualizado. Na entrevista, esse é o problema da chave quente (hot key), e o cache é a resposta esperada."
 		}
 	},
 	"encurtador-3": {
@@ -9644,7 +9644,7 @@ var levels = {
 		],
 		lesson: {
 			title: "Dois caminhos",
-			body: "Um site de vídeos é dois sistemas num só. O de assistir é leitura de arquivo que não muda: vai pra CDN, que entrega de perto do usuário e tira quase todo o peso dos servidores. O de enviar é trabalho pesado e em ondas: vai pra fila, e os workers convertem no ritmo deles. Na entrevista, separar os dois logo no começo mostra que você leu as contas: são 30 visualizações pra cada envio, e cada envio dá muito mais trabalho."
+			body: "Um site de vídeos é dois sistemas num só. O de assistir é leitura de arquivo que não muda: vai pra CDN, que entrega de perto do usuário e tira dos servidores a maior parte das visualizações. O de enviar é trabalho pesado e em ondas: vai pra fila, e os workers convertem no ritmo deles. Na entrevista, separar os dois logo no começo mostra que você leu as contas: são 30 visualizações pra cada envio, e cada envio dá muito mais trabalho."
 		}
 	},
 	"video-2": {
@@ -9810,7 +9810,7 @@ var levels = {
 		],
 		lesson: {
 			title: "Dimensionar pela conta",
-			body: "Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória. E velocidade tem preço: núcleo a mais no servidor abre a galeria mais rápido, mas aqui, onde o custo pesa mais, quase nunca paga o que custa."
+			body: "Capacidade é uma conta: o que chega por segundo, dividido pelo que um núcleo dá conta. A memória é a outra metade: o que está lá dentro ao mesmo tempo, vezes o que cada pedido ocupa. A conta dá o mínimo, e a folga é o que segura o pico. E a família da máquina importa: quem só processa pede núcleo, quem segura muita coisa ao mesmo tempo pede memória. E velocidade tem preço: a galeria espera no banco, atrás das fotos sendo gravadas, e é núcleo a mais nele que abre ela mais rápido. Mas aqui, onde o custo pesa mais, quase nunca paga o que custa."
 		}
 	},
 	embarque: {
