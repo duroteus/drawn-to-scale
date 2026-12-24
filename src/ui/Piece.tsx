@@ -242,7 +242,7 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
   const editing = useStore(game, (s) => s.mode === 'edit')
   const live = useLive(index)
   const t = useT()
-  const drag = useRef<{ pointerId: number; px: number; py: number; x: number; y: number; moved: boolean } | null>(null)
+  const drag = useRef<{ pointerId: number; px: number; py: number; x: number; y: number; moved: boolean; trash: boolean } | null>(null)
   const tap = useRef<'piece' | 'link' | null>(null)
   const [held, setHeld] = useState<'move' | 'trash' | null>(null)
   const [settling, setSettling] = useState(false)
@@ -303,7 +303,18 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
     select({ type: 'piece', id: node.id })
     if (!editing) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { pointerId: e.pointerId, px: e.clientX, py: e.clientY, x: node.x, y: node.y, moved: false }
+    drag.current = { pointerId: e.pointerId, px: e.clientX, py: e.clientY, x: node.x, y: node.y, moved: false, trash: false }
+  }
+
+  type Grip = NonNullable<typeof drag.current>
+
+  /** Longe o bastante de onde apertou pra ser arrasto, e não clique? O dedo mexe uns pixels num toque: com ele, a folga é maior. */
+  const pulled = (e: PointerEvent<HTMLDivElement>, d: Grip) => Math.hypot(e.clientX - d.px, e.clientY - d.py) >= (e.pointerType === 'touch' ? TAP : 4)
+
+  /** Leva a peça pra onde o cursor está. A que pode ir pra lixeira acompanha também fora da folha, até a margem do palco. */
+  function follow(e: PointerEvent<HTMLDivElement>, d: Grip) {
+    const { k } = boardView.fit
+    dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k, node.fixed ? undefined : boardView.room())
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -311,18 +322,18 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
     if (!d || e.pointerId !== d.pointerId) return
     const trash = node.fixed ? null : trashRef.current
     if (!d.moved) {
-      // O dedo mexe uns pixels num toque: com ele, a folga antes de virar arrasto é maior.
-      if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < (e.pointerType === 'touch' ? TAP : 4)) return
+      if (!pulled(e, d)) return
       tap.current = null
       d.moved = true
       detailFor.set(null)
-      if (trash) positionTrash(trash, d.px, d.py)
+      if (trash) {
+        positionTrash(trash, d.px, d.py)
+        d.trash = true
+      }
     }
-    const binned = overTrash(trash, e)
+    const binned = d.trash && overTrash(trash, e)
     setHeld(binned ? 'trash' : 'move')
-    const { k } = boardView.fit
-    // Peça que pode ir pra lixeira acompanha o cursor também fora da folha, até a margem do palco.
-    dragTo(node.id, d.x + (e.clientX - d.px) / k, d.y + (e.clientY - d.py) / k, node.fixed ? undefined : boardView.room())
+    follow(e, d)
     // Em cima de um fio em que ela pode entrar, o fio acende (e é nele que ela entra ao soltar).
     spliceAt.set(binned ? null : spliceFor(node.id))
     // As casas da malha em que ela vai encaixar ficam destacadas. Em cima da lixeira, nenhuma.
@@ -333,16 +344,29 @@ export function Piece({ node, index, selected, drop, candidate, marked, linkFrom
     const d = drag.current
     if (!d || e.pointerId !== d.pointerId) return
     drag.current = null
+    const released = e.type === 'pointerup'
+    // Num arrasto muito rápido o navegador pode não entregar nenhum movimento entre apertar e
+    // soltar, ou entregar o último atrasado. O que vale é o lugar em que o botão foi solto.
+    if (released && (d.moved || pulled(e, d))) {
+      if (!d.moved) {
+        tap.current = null
+        d.moved = true
+        detailFor.set(null)
+      }
+      follow(e, d)
+    }
     if (!d.moved) return
-    const remove = !node.fixed && overTrash(trashRef.current, e)
+    // Só vai pra lixeira quem viu a lixeira: sem movimento nenhum, ela nem chegou a aparecer.
+    const remove = !node.fixed && d.trash && overTrash(trashRef.current, e)
     setHeld(null)
     // Apenas soltar de propósito sobre a lixeira apaga a peça.
-    const dropped = e.type === 'pointerup' && remove
+    const dropped = released && remove
     if (dropped && trashRef.current) swallow(e.currentTarget, trashRef.current, boardView.fit.k)
-    const into = remove ? null : spliceAt.get()
+    // O fio em que ela entra é o que está embaixo de onde ela foi solta.
+    const into = released && !remove ? spliceFor(node.id) : null
     spliceAt.set(null)
     landingAt.set(null)
-    dragEnd(e.type !== 'pointerup' ? 'cancel' : remove ? 'remove' : 'move', into)
+    dragEnd(!released ? 'cancel' : remove ? 'remove' : 'move', into)
     if (remove) return
     setSettling(true)
     clearTimeout(timer.current)

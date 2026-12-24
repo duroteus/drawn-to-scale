@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { PIECE, addedCount, canSplice, dropSpot } from '../engine/design.ts'
 import { DEFAULT_MACHINE, SPECS, machineCost, usesMachine } from '../engine/pieces.ts'
-import type { PieceKind } from '../engine/types.ts'
+import type { Design, PieceKind } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { useT } from '../i18n/index.ts'
 import { designOf, game, levelOf, peek, place } from '../state/game.ts'
@@ -55,19 +55,27 @@ export function Parts() {
       // Em cima de um fio em que esta peça pode entrar, o fio acende.
       const design = designOf(game.get())
       const p = boardView.toSheet(ev.clientX, ev.clientY)
-      const wire = over ? wireAt(design, p) : null
-      const into = wire && canSplice(design, kind, wire.id) ? wire.id : null
+      const into = over ? spliceOf(design, p) : null
       spliceAt.set(into)
       // E as casas da malha em que ela vai encaixar se for solta agora ficam destacadas.
       const at = held(p)
       landingAt.set(over ? dropSpot(design, at.x, at.y, into !== null) : null)
     }
+    /** O fio em que esta peça entraria se fosse solta em `p`. */
+    const spliceOf = (design: Design, p: { x: number; y: number }) => {
+      const wire = wireAt(design, p)
+      return wire && canSplice(design, kind, wire.id) ? wire.id : null
+    }
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return
-      const into = spliceAt.get()
       stop.current?.()
-      if (!dragged.current || ev.type !== 'pointerup' || !boardView.onStage(ev.clientX, ev.clientY)) return
-      place(kind, held(boardView.toSheet(ev.clientX, ev.clientY)), into)
+      // Num arrasto muito rápido o navegador pode não entregar nenhum movimento entre apertar e
+      // soltar. O que vale é o lugar em que o botão foi solto, e não o último movimento visto.
+      const pulled = dragged.current || Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= 6
+      if (!pulled || ev.type !== 'pointerup' || !boardView.onStage(ev.clientX, ev.clientY)) return
+      dragged.current = true
+      const p = boardView.toSheet(ev.clientX, ev.clientY)
+      place(kind, held(p), spliceOf(designOf(game.get()), p))
     }
     stop.current = () => {
       window.removeEventListener('pointermove', move)
