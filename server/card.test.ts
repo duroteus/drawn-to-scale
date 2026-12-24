@@ -62,6 +62,12 @@ describe('a página do link', () => {
     expect(html).not.toMatch(/rel="canonical"|http-equiv="refresh"/)
   })
 
+  it('responde também pelo endereço do link, que é o que a Vercel entrega depois da reescrita', async () => {
+    const html = await (await get('/r/feed-3?l=pt&c=1490&s=967&v=1'))!.text()
+    expect(html).toContain('<meta property="og:image" content="https://www.drawntoscale.dev/api/card?')
+    expect((await get('/r/nao-existe?l=pt&c=1&s=1&v=1'))!.status).toBe(302)
+  })
+
   it('link quebrado vai pro jogo', async () => {
     const res = (await get('/api/result?id=nao-existe&l=pt&c=1&s=1&v=1'))!
     expect(res.status).toBe(302)

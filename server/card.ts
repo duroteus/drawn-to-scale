@@ -7,7 +7,7 @@ import type { Messages } from '../src/i18n/types.ts'
 import { SITE } from '../src/links.ts'
 import { CARD_ART } from '../src/share/cardArt.ts'
 import { MODELS_SVG } from '../src/share/models.gen.ts'
-import { medalIn, readResult, resultPath } from '../src/share/result.ts'
+import { RESULT_ROOT, medalIn, readResult, resultPath } from '../src/share/result.ts'
 import type { SharedResult } from '../src/share/result.ts'
 
 /**
@@ -181,13 +181,19 @@ ${Object.entries(meta)
 /** Cache longo: o mesmo link dá sempre a mesma imagem. */
 const CACHED = 'public, max-age=86400, s-maxage=31536000, immutable'
 
-/** As duas rotas. `null` se o caminho não é delas. */
+/**
+ * As duas rotas. `null` se o caminho não é delas. A página chega de dois jeitos: pelo endereço
+ * do link (/r/feed-3), que é o que a função da Vercel recebe mesmo depois da reescrita, ou
+ * por /api/result?id=feed-3.
+ */
 export async function card(req: Request, path: string): Promise<Response | null> {
-  if (path !== '/api/card' && path !== '/api/result') return null
+  const page = path === '/api/result' || path.startsWith(RESULT_ROOT)
+  if (path !== '/api/card' && !page) return null
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405 })
   const query = new URL(req.url).searchParams
-  const result = readResult(query.get('id') ?? '', query)
-  if (!result) return path === '/api/result' ? Response.redirect(SITE, 302) : new Response('not found', { status: 404 })
-  if (path === '/api/result') return new Response(resultPage(result), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': CACHED } })
+  const id = path.startsWith(RESULT_ROOT) ? decodeURIComponent(path.slice(RESULT_ROOT.length)) : (query.get('id') ?? '')
+  const result = readResult(id, query)
+  if (!result) return page ? Response.redirect(SITE, 302) : new Response('not found', { status: 404 })
+  if (page) return new Response(resultPage(result), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': CACHED } })
   return new Response(await cardPng(result), { headers: { 'content-type': 'image/png', 'cache-control': CACHED } })
 }

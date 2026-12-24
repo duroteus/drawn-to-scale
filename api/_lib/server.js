@@ -11320,14 +11320,19 @@ ${Object.entries(meta).map(([key, value]) => `<meta property="${key}" content="$
 }
 /** Cache longo: o mesmo link dá sempre a mesma imagem. */
 var CACHED = "public, max-age=86400, s-maxage=31536000, immutable";
-/** As duas rotas. `null` se o caminho não é delas. */
+/**
+* As duas rotas. `null` se o caminho não é delas. A página chega de dois jeitos: pelo endereço
+* do link (/r/feed-3), que é o que a função da Vercel recebe mesmo depois da reescrita, ou
+* por /api/result?id=feed-3.
+*/
 async function card(req, path) {
-	if (path !== "/api/card" && path !== "/api/result") return null;
+	const page = path === "/api/result" || path.startsWith("/r/");
+	if (path !== "/api/card" && !page) return null;
 	if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405 });
 	const query = new URL(req.url).searchParams;
-	const result = readResult(query.get("id") ?? "", query);
-	if (!result) return path === "/api/result" ? Response.redirect(SITE, 302) : new Response("not found", { status: 404 });
-	if (path === "/api/result") return new Response(resultPage(result), { headers: {
+	const result = readResult(path.startsWith("/r/") ? decodeURIComponent(path.slice(3)) : query.get("id") ?? "", query);
+	if (!result) return page ? Response.redirect(SITE, 302) : new Response("not found", { status: 404 });
+	if (page) return new Response(resultPage(result), { headers: {
 		"content-type": "text/html; charset=utf-8",
 		"cache-control": CACHED
 	} });
