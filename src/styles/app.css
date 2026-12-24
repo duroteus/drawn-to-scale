@@ -1286,7 +1286,7 @@ button.cases__row:hover {
   position: absolute;
   display: flex;
   justify-content: center;
-  width: 120px;
+  width: 100px;
   opacity: 0.6;
   pointer-events: none;
   transition: opacity var(--dur-press) ease;
@@ -1493,7 +1493,7 @@ button.cases__row:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 120px;
+  width: 100px;
   height: 100px;
   cursor: grab;
   user-select: none;
@@ -1763,11 +1763,12 @@ button.cases__row:hover {
   transform: scale(1.3);
 }
 
-/* Seleção tracejada em volta, como numa prancheta de CAD. */
+/* Seleção tracejada em volta, como numa prancheta de CAD. É o quadrado que a peça ocupa na
+   malha, do tamanho de um quadrado grande dela: as quatro bordas caem em cima de linhas. */
 .token.is-selected::after {
   content: '';
   position: absolute;
-  inset: -4px 2px 3px;
+  inset: 0;
   border: 1.5px dashed var(--ink);
   pointer-events: none;
 }

@@ -134,18 +134,19 @@ describe('arrastar uma peça', () => {
     place('db')
     const put = (spots: Record<string, { x: number; y: number }>) =>
       game.set((s) => ({ ...s, designs: { ...s.designs, 'no-ar': { ...designOf(s), nodes: designOf(s).nodes.map((n) => ({ ...n, ...spots[n.id] })) } } }))
-    put({ 'db-1': { x: 500, y: 300 }, 'server-1': { x: 380, y: 300 } })
+    // O servidor encostado no banco, à esquerda dele: um passo pra direita e ele aparece do outro lado.
+    put({ 'db-1': { x: 500, y: 300 }, 'server-1': { x: 400, y: 300 } })
     nudge('server-1', 20, 0)
-    expect(server()).toMatchObject({ x: 620, y: 300 })
+    expect(server()).toMatchObject({ x: 600, y: 300 })
     // O banco na borda da direita: depois dele não há lugar, e o servidor não sai de onde está.
-    put({ 'db-1': { x: 980, y: 300 }, 'server-1': { x: 860, y: 300 } })
+    put({ 'db-1': { x: 1000, y: 300 }, 'server-1': { x: 900, y: 300 } })
     const steps = game.get().past.length
     nudge('server-1', 20, 0)
-    expect(server()).toMatchObject({ x: 860, y: 300 })
+    expect(server()).toMatchObject({ x: 900, y: 300 })
     expect(game.get().past.length).toBe(steps)
     // Sem ninguém no caminho, anda uma casa, como sempre.
     nudge('server-1', 0, -20)
-    expect(server()).toMatchObject({ x: 860, y: 280 })
+    expect(server()).toMatchObject({ x: 900, y: 280 })
   })
 
   it('o encaixe mostrado durante o arrasto é o lugar em que a peça fica ao soltar', () => {
@@ -168,9 +169,9 @@ describe('arrastar uma peça', () => {
 
   it('com folga, sai da folha até a margem (o caminho da lixeira) e volta pra dentro ao soltar', () => {
     dragTo('server-1', 5000, 5000, room)
-    expect(server()).toMatchObject({ x: 980 + 60, y: 480 + 30 })
+    expect(server()).toMatchObject({ x: 1000 + 60, y: 480 + 30 })
     dragEnd()
-    expect(server()).toMatchObject({ x: 980, y: 480 })
+    expect(server()).toMatchObject({ x: 1000, y: 480 })
   })
 
   it('soltar na lixeira tira a peça e os fios, e desfazer traz tudo de volta no lugar de antes', () => {

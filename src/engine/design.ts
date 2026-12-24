@@ -3,8 +3,8 @@ import type { ChoiceId, Choices, Design, Level, MachineId, PieceKind, PieceNode,
 
 /** Tamanho lógico da folha de desenho e das peças, em unidades do desenho. */
 export const SHEET = { w: 1100, h: 580, grid: 20 } as const
-/** A peça na folha: uma miniatura em pé com o nome embaixo. */
-export const PIECE = { w: 120, h: 100 } as const
+/** A peça na folha: uma miniatura em pé com o nome embaixo. Ocupa um quadrado grande da malha (5 casas por 5). */
+export const PIECE = { w: 100, h: 100 } as const
 
 /**
  * Por que duas peças não se ligam. O motor só dá o motivo: a frase que o jogador lê

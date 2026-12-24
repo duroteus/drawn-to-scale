@@ -3249,9 +3249,9 @@ var SHEET = {
 	h: 580,
 	grid: 20
 };
-/** A peça na folha: uma miniatura em pé com o nome embaixo. */
+/** A peça na folha: uma miniatura em pé com o nome embaixo. Ocupa um quadrado grande da malha (5 casas por 5). */
 var PIECE = {
-	w: 120,
+	w: 100,
 	h: 100
 };
 /**

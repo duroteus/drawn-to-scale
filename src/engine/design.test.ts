@@ -29,7 +29,9 @@ describe('lugar de uma peça nova', () => {
     const diagonal: Design = { nodes: [piece('client', 40, 100), piece('server', 480, 400)], wires: [wire('client-1', 'server-1')] }
     const spot = freeSpot(diagonal, 260, 240)
     expect(spot).not.toEqual({ x: 260, y: 240 })
-    expect(spot.x).toBe(260)
+    // Fica perto de onde foi pedido, e num lugar que não precisa mais de conserto: pedido de novo, é o mesmo.
+    expect(Math.hypot(spot.x - 260, spot.y - 240)).toBeLessThanOrEqual(100)
+    expect(freeSpot(diagonal, spot.x, spot.y)).toEqual(spot)
   })
 
   it('em cima de outra peça: vai pro lado, como sempre', () => {
@@ -52,13 +54,13 @@ describe('lugar vago mais perto', () => {
   const stack: Design = { nodes: [server(1, 440, 260), server(2, 440, 380)], wires: [] }
 
   it('peça nova solta em cima de duas fica ao lado delas, e não do outro lado da folha', () => {
-    // Antes ia parar em y = 40: a procura andava de 120 em 120 e pulava o lugar vago logo acima.
-    expect(freeSpot(stack, 447, 277, { near: true })).toEqual({ x: 440, y: 140 })
+    // Antes ia parar em y = 40: a procura andava de 120 em 120 e pulava os lugares vagos ao lado.
+    expect(freeSpot(stack, 447, 277, { near: true })).toEqual({ x: 560, y: 280 })
   })
 
   it('solta meio em cima de outra, anda só o que falta pra sair de cima', () => {
-    // Cobria 20 da vizinha da esquerda: vai 40 pra direita (20 da malha, mais a folga).
-    expect(freeSpot({ nodes: [server(1, 440, 260)], wires: [] }, 540, 260, { near: true })).toEqual({ x: 580, y: 260 })
+    // Encostava na vizinha da esquerda, sem folga nenhuma: vai uma casa pra direita.
+    expect(freeSpot({ nodes: [server(1, 440, 260)], wires: [] }, 540, 260, { near: true })).toEqual({ x: 560, y: 260 })
   })
 
   it('do clique, as peças iguais formam uma coluna antes de ir pro lado', () => {
@@ -70,13 +72,13 @@ describe('lugar vago mais perto', () => {
       design = { nodes: [...design.nodes, server(n, spot.x, spot.y)], wires: [] }
     }
     expect(spots.slice(0, 5)).toEqual([{ x: 480, y: 240 }, { x: 480, y: 360 }, { x: 480, y: 120 }, { x: 480, y: 480 }, { x: 480, y: 0 }])
-    expect(spots[5]).toEqual({ x: 620, y: 240 })
+    expect(spots[5]).toEqual({ x: 600, y: 240 })
   })
 
   it('peça que muda de lugar não cobre outra: vai pro lado mais perto, com a folga de uma peça nova', () => {
     expect(freeSpot(stack, 440, 260, { moving: 'server-2' })).toEqual({ x: 440, y: 380 })
     expect(freeSpot(stack, 430, 250, { moving: 'server-2' })).toEqual({ x: 440, y: 380 })
-    expect(freeSpot(stack, 520, 262, { moving: 'server-2' })).toEqual({ x: 580, y: 260 })
+    expect(freeSpot(stack, 520, 262, { moving: 'server-2' })).toEqual({ x: 560, y: 260 })
   })
 
   it('posta encostada na vizinha de propósito, fica onde foi posta', () => {
@@ -105,13 +107,13 @@ describe('lugar vago mais perto', () => {
 
   it('peça nova solta com o cursor: no lugar vago mais perto, ou onde foi solta quando entra num fio', () => {
     expect(dropSpot(stack, 447, 277)).toEqual(freeSpot(stack, 447, 277, { near: true }))
-    expect(dropSpot(stack, 447, 277)).toEqual({ x: 440, y: 140 })
+    expect(dropSpot(stack, 447, 277)).toEqual({ x: 560, y: 280 })
     // Em cima do fio dos usuários pro servidor, entrando nele: fica ali mesmo, na malha.
     expect(dropSpot(line, 263, 297, true)).toEqual({ x: 260, y: 300 })
     expect(dropSpot(line, 263, 297)).not.toEqual({ x: 260, y: 300 })
     // Fora da folha, vem pra borda mais perto.
     expect(dropSpot({ nodes: [], wires: [] }, 600, -60)).toEqual({ x: 600, y: 0 })
-    expect(dropSpot({ nodes: [], wires: [] }, 5000, 5000, true)).toEqual({ x: 980, y: 480 })
+    expect(dropSpot({ nodes: [], wires: [] }, 5000, 5000, true)).toEqual({ x: SHEET.w - PIECE.w, y: SHEET.h - PIECE.h })
   })
 
   it('folha lotada: fica onde foi pedido', () => {
