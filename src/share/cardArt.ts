@@ -49,4 +49,5 @@ export const CARD_ART: Record<LevelId, PieceKind> = {
   placar: 'cache',
   rastreio: 'replica',
   fechamento: 'server',
+  rotas: 'queue',
 }

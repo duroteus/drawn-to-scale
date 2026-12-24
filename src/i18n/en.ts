@@ -1664,6 +1664,27 @@ const levels: Record<LevelId, LevelText> = {
       body: 'When a system refuses requests, the reflex is to buy cores. Here that does nothing: the server hardly works, it waits for the database, and each report waiting takes 1 GB. Doubling the cores does not take a single report out of memory. The memory math is a different one: what arrives per second, times the time inside, times what each request takes. And the machine family comes from the ratio between the two sums: compute has 1 GB per core, general has 2, memory has 4. Going up in size until you find the missing memory works, but it charges for cores that will sit idle: in the compute family it does not even fit the budget, and in the general one it fits, at a higher price. The server only holds, and comes out cheaper in the memory family. The database builds and holds at the same time, in the ratio of the general one. That is how machines are sold in the cloud: in general purpose, compute optimized and memory optimized families.',
     },
   },
+  rotas: {
+    title: 'Trucks leave at six',
+    ask: 'Have every route ready before the trucks leave, for as little as possible.',
+    story: [
+      'A drinks distributor supplies hundreds of bars and grocery stores. Every day each depot sends in the delivery list for the next day, and the system works out the route for each truck. Working out a route is heavy work.',
+      'Almost all the lists arrive together, in the last hour before the cutoff. But nobody needs the route right away: the trucks only leave at six in the morning. That is why the queue is already on the sheet: the server writes the list down, answers that it got it, and the route is left for later.',
+      'The database, where each finished route is kept, is already there too. What is left to decide is who takes the routes off the queue, and how big each machine needs to be. The budget is tight: here cost weighs far more than time.',
+    ],
+    scenario:
+      'In the late afternoon 1.5 routes arrive per second. At 4 s the last hour before the cutoff begins: 15 per second, until 7 s. After that nothing else arrives. The test runs on until 36 s, which is when the trucks leave: a route that is not ready by then was left out.',
+    phases: ['Afternoon', 'Rush', 'Overnight'],
+    hints: [
+      'Sized for the peak it would be 30 worker cores: 15 routes per second, 2 MB each, at 1 MB per second per core. Not even the three largest machines add up to that. But the queue holds what arrives: the workers do not have to keep up with the peak, only finish before 36 s.',
+      'The workers are sized for the deadline: add up all the work (51 routes of 2 MB) and divide it by the time from the start of the last hour, at 4 s, until the trucks leave, at 36 s. The result is how many MB per second the workers have to handle, and each core handles 1. Round up: each route also takes a little more than the math says, on its way from the queue to the worker, and falling short means it does not finish.',
+      'The server is the opposite: whoever sends the list is waiting for the answer, so it is sized for the peak, the MB per second of the last hour divided by what one core of the server handles. One machine is enough: a load balancer in front adds 0.4 s to every answer, and here no server goes down. The database, though, only gets what the workers finish, not what the depots send: check whether it really needs the size it came with.',
+    ],
+    lesson: {
+      title: 'Peak in front, deadline behind',
+      body: 'The queue splits the system into two paces. In front of it someone is waiting for the answer: the server has to be the size of the peak. Behind it nobody is waiting, and the math changes: it is all the work, divided by the time you have. That is how 4 worker cores do what, sized for the peak, would take 30. It has a name: load leveling. The database sits on the back side too: it only sees what the workers finish, at a steady pace, so it can be small. Too many workers do not help: the smallest database writes 2 routes per second, and with it, from the sixth worker core on, they just wait. With the smallest database, 5 cores or 8 leave the last route ready at the same moment. What you pay for the savings is delay: with 4 cores, the last route is ready about 25 s after it arrives. It only works when whoever asked can wait, and when the queue holds everything that piles up: here 51 routes arrive, and it has room for 80.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1719,6 +1740,11 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'report', many: 'reports' },
       write: { one: 'entry', many: 'entries' },
+    },
+  },
+  rotas: {
+    requests: {
+      job: { one: 'route', many: 'routes' },
     },
   },
 }

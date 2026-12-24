@@ -59,7 +59,7 @@ export const STAGE_IDS = [
  * Cada uma é um desafio solto, de um cliente diferente, e usa o catálogo de máquinas
  * (CPU e memória) no lugar dos tamanhos P, M e G: dá pra fazer a conta antes de testar.
  */
-export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar', 'rastreio', 'fechamento'] as const
+export const ADVANCED_IDS = ['laboratorio', 'embarque', 'matricula', 'ultimo-dia', 'deploy', 'resultado', 'placar', 'rastreio', 'fechamento', 'rotas'] as const
 
 export type AdvancedId = (typeof ADVANCED_IDS)[number]
 
@@ -1603,6 +1603,67 @@ export const ADVANCED: AdvancedLevel[] = [
     },
     weights: { time: 0.3, cost: 0.7 },
     preset: design([p('client', 1, 40, 300)], []),
+  },
+  {
+    // Caminhão das seis: a fila como amortecedor. As rotas do dia seguinte chegam quase todas
+    // na última hora (15 por segundo, por 3 s), e os caminhões só saem aos 36 s. Pela conta do
+    // Laboratório (o que chega por segundo) seriam 30 núcleos de worker, que nem as três
+    // maiores máquinas somam. A conta aqui é a do prazo: uns 100 MB de trabalho em 32 s pedem
+    // 4 núcleos. Com 3, a última rota fica pronta aos 41 s; com 4, aos 32 s.
+    // O servidor é o contrário: quem manda a lista espera a resposta, então ele é do tamanho
+    // do pico (30 MB por segundo, 3 núcleos). Com 2 a espera cresce e a resposta passa de 2 s.
+    // E o banco só vê o que os workers terminam: o menor grava 2 rotas por segundo, e 4
+    // núcleos de worker entregam um pouco menos que isso. O quinto ainda adianta 2 s; do
+    // sexto em diante os workers só esperam por ele: com 5 ou com 8, a última rota fica
+    // pronta aos 30 s.
+    // O servidor, a fila e o banco já vêm na folha, os dois primeiros ligados: a prancha não é
+    // sobre pôr a fila, é sobre o tamanho do que fica de cada lado dela. Sem isso, o caminho
+    // mais comum de quem começa era o servidor calculando a rota ele mesmo, e o laudo pedindo
+    // mais servidor, que ali não resolve. E com o banco à vista, o worker novo tem onde gravar:
+    // quem punha worker antes do banco lia primeiro "ponha mais workers", com a causa de
+    // verdade (o worker sem banco) na quarta linha.
+    // O servidor que vem é de 2 núcleos: atende todo mundo, só que devagar, e é isso que a
+    // folha mostra ao abrir. Com 1 núcleo, 8 usuários desistiam de esperar, e as rotas deles
+    // (que entram na fila do mesmo jeito) saíam da conta das rotas prontas.
+    // O banco vem com 2 núcleos, um a mais do que precisa: se viesse no menor, ninguém olhava
+    // pra ele. Quem deixa como veio aprova; quem encolhe ganha 8 pontos. Não há tamanho de
+    // banco que reprove (o menor serve pra qualquer frota de workers), então a dica só manda
+    // olhar, sem prometer conta.
+    // É um tipo de pedido só, leve na memória (nenhuma máquina do catálogo enche com ele), e
+    // sem cache: a prancha é de ritmo, e não há o que guardar.
+    // O movimento acaba aos 7 s. A terceira fase é a espera: 29 s em que só a fila anda.
+    kind: 'advanced',
+    id: 'rotas',
+    number: 10,
+    seed: 933,
+    duration: 7,
+    drain: 29,
+    traffic: {
+      [USERS]: [{ kind: 'job', rate: [[0, 1.5], [4, 1.5], [4, 15], [7, 15]] }],
+    },
+    events: [],
+    phases: [
+      { from: 0, to: 4, tone: 'calm' },
+      { from: 4, to: 7, tone: 'peak' },
+      { from: 7, to: 36, tone: 'calm' },
+    ],
+    requirements: [
+      { type: 'success', min: 0.99 },
+      { type: 'jobs', min: 1 },
+      { type: 'p95', max: 2000 },
+      { type: 'budget', max: 600 },
+    ],
+    inventory: { lb: 1, server: 1, worker: 3 },
+    packets: {
+      job: { mb: 2, mem: 50 },
+    },
+    weights: { time: 0.2, cost: 0.8 },
+    preset: design(
+      // A fila fica abaixo do servidor: no arranjo estreito os dois dividem a mesma coluna.
+      // O banco vem solto: quem liga nele é o worker, que ainda não está na folha.
+      [p('client', 1, 40, 300), { ...p('server', 1, 480, 300, 'A'), machine: 'C2' }, p('queue', 1, 700, 480), { ...p('db', 1, 920, 300), machine: 'C2' }],
+      [[USERS, 'server-1'], ['server-1', 'queue-1']],
+    ),
   },
 ]
 

@@ -133,7 +133,8 @@ describe('onde o tempo foi gasto', () => {
 
   it('nem quando ninguém foi atendido: aí o que falta é resposta', () => {
     for (const level of SHEETS.filter((l) => l.requirements.some((r) => r.type === 'p95'))) {
-      const { verdict } = runTest(level.preset, level)
+      // Sem fio nenhum: a prancha que já vem ligada atende alguém do jeito que abre.
+      const { verdict } = runTest({ ...level.preset, wires: [] }, level)
       expect(verdict.ok, level.id).toBe(0)
       expect(verdict.checks.find((c) => c.req.type === 'p95')!.pass, level.id).toBe(false)
       expect(tooSlow(verdict), level.id).toBeNull()

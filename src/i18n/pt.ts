@@ -1721,6 +1721,27 @@ const levels: Record<LevelId, LevelText> = {
       body: 'Quando o sistema recusa pedido, o reflexo é comprar núcleo. Aqui não adianta: o servidor quase não trabalha, ele espera o banco, e cada relatório esperando ocupa 1 GB. Dobrar os núcleos não tira nenhum relatório da memória. A conta da memória é outra: o que chega por segundo, vezes o tempo lá dentro, vezes o que cada pedido ocupa. E a família da máquina sai da proporção entre as duas contas: a de computação tem 1 GB por núcleo, a geral tem 2, a de memória tem 4. Subir de tamanho até achar a memória que falta funciona, mas cobra por núcleos que vão ficar parados: na família de computação nem cabe no orçamento, e na geral cabe, custando mais. O servidor só segura, e sai mais barato na família de memória. O banco monta e segura ao mesmo tempo, na proporção da geral. Na nuvem as máquinas são vendidas assim: em famílias de uso geral, otimizadas pra computação e otimizadas pra memória.',
     },
   },
+  rotas: {
+    title: 'Caminhão das seis',
+    ask: 'Deixar todas as rotas prontas até os caminhões saírem, gastando o mínimo.',
+    story: [
+      'Uma distribuidora de bebidas abastece centenas de bares e mercados. Todo dia, cada depósito manda a lista de entregas do dia seguinte, e o sistema calcula a rota de cada caminhão. Calcular uma rota é trabalho pesado.',
+      'Quase todas as listas chegam juntas, na última hora antes do corte. Mas ninguém precisa da rota na hora: os caminhões só saem às seis da manhã. Por isso a fila já está na folha: o servidor anota a lista, responde que recebeu, e a rota fica pra depois.',
+      'O banco, onde cada rota pronta fica guardada, também já está lá. Falta decidir quem tira as rotas da fila, e de que tamanho cada máquina precisa ser. O orçamento é curto: aqui o custo pesa bem mais que o tempo.',
+    ],
+    scenario:
+      'No fim da tarde chega 1,5 rota por segundo. Aos 4 s começa a última hora antes do corte: 15 por segundo, até os 7 s. Depois não chega mais nada. O ensaio segue até os 36 s, que é a hora de os caminhões saírem: a rota que não estiver pronta até lá ficou de fora.',
+    phases: ['Tarde', 'Pico', 'Madrugada'],
+    hints: [
+      'Pela conta do pico seriam 30 núcleos de worker: 15 rotas por segundo, de 2 MB cada, a 1 MB por segundo por núcleo. Nem as três maiores máquinas somam isso. Mas a fila guarda o que chega: os workers não precisam acompanhar o pico, só terminar antes dos 36 s.',
+      'A conta dos workers é a do prazo: some o trabalho todo (são 51 rotas de 2 MB) e divida pelo tempo que vai do começo da última hora, aos 4 s, até os caminhões saírem, aos 36 s. O resultado é quantos MB por segundo os workers precisam dar conta, e cada núcleo dá conta de 1. Arredonde pra cima: cada rota ainda gasta um pouco mais que a conta, no caminho da fila até o worker, e quem fica devendo não termina.',
+      'O servidor é o contrário: quem manda a lista está esperando a resposta, então a conta dele é a do pico, os MB por segundo da última hora divididos pelo que um núcleo dele trata. Cabe numa máquina só: um balanceador na frente soma 0,4 s a cada resposta, e aqui nenhum servidor cai. Já o banco só recebe o que os workers terminam, e não o que chega dos depósitos: veja se ele precisa mesmo do tamanho com que veio.',
+    ],
+    lesson: {
+      title: 'Na frente o pico, atrás o prazo',
+      body: 'A fila separa o sistema em dois ritmos. Na frente dela alguém espera a resposta: o servidor tem que ser do tamanho do pico. Atrás dela ninguém espera, e a conta muda: é o trabalho todo, dividido pelo tempo que você tem. É assim que 4 núcleos de worker fazem o que, pelo pico, pedia 30. Isso tem nome: nivelamento de carga (load leveling). O banco também fica do lado de trás: ele só vê o que os workers terminam, num ritmo constante, e por isso pode ser pequeno. Worker demais não adianta: o menor banco grava 2 rotas por segundo, e com ele, do sexto núcleo de worker em diante, eles só esperam. Com o menor banco, 5 núcleos ou 8 deixam a última rota pronta na mesma hora. O que se paga pela economia é atraso: com 4 núcleos, a última rota fica pronta uns 25 s depois de chegar. Só serve quando quem pediu pode esperar, e quando a fila guarda tudo o que se acumula: aqui chegam 51 rotas, e nela cabem 80.',
+    },
+  },
 }
 
 const advanced: Record<AdvancedId, AdvancedText> = {
@@ -1776,6 +1797,11 @@ const advanced: Record<AdvancedId, AdvancedText> = {
     requests: {
       read: { one: 'relatório', many: 'relatórios' },
       write: { one: 'lançamento', many: 'lançamentos' },
+    },
+  },
+  rotas: {
+    requests: {
+      job: { one: 'rota', many: 'rotas', female: true },
     },
   },
 }

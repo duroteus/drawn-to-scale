@@ -280,6 +280,17 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
       d.machine(s, 'G4').wire(lb, s).wire(s, db)
     }
   },
+  rotas: (d) => {
+    // As três contas da prancha: o servidor pelo pico (3 núcleos ocupados, máquina de 4), os
+    // workers pelo prazo (uns 100 MB em 32 s: 4 núcleos, em duas máquinas de 2) e o banco pelo
+    // que os workers terminam. O banco fica como veio, com 2 núcleos: é folga, e dá pra fazer
+    // melhor, porque o que 4 núcleos de worker entregam cabe no que o menor banco grava.
+    d.machine('server-1', 'C4')
+    for (const y of [140, 460]) {
+      const w = d.add('worker', 920, y)
+      d.machine(w, 'C2').wire('queue-1', w).wire(w, 'db-1')
+    }
+  },
   'encurtador-1': (d) => shortener(d, 1),
   'encurtador-2': (d) => shortener(d, 2),
   'encurtador-3': (d) => shortener(d, 3),

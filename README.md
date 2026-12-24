@@ -6,7 +6,7 @@
 
 A system design game. Each level (a _sheet_) brings a client request, a set of parts and a load test. Build an architecture, run the test and watch requests travel through the drawing.
 
-[11 project sheets](#the-sheets) · [5 interviews](#interviews) · [9 advanced challenges](#advanced-mode)
+[11 project sheets](#the-sheets) · [5 interviews](#interviews) · [10 advanced challenges](#advanced-mode)
 
 ![On the Front-page news sheet, the only server filled up and started refusing requests](docs/ensaio-en.jpg)
 
@@ -85,7 +85,7 @@ In the first step, **Do the math** opens an optional, ungraded exercise. Use the
 
 ## Advanced mode
 
-Pass all eleven project sheets to unlock the first of nine challenges. Each has a different client and unlocks the next one when you pass.
+Pass all eleven project sheets to unlock the first of ten challenges. Each has a different client and unlocks the next one when you pass.
 
 - **Machine catalogue.** Instead of the S, M and L sizes, servers, databases, replicas, caches and workers run on a machine picked from a catalogue: three families (general, compute and memory), from 1 to 8 cores. Each core handles one packet at a time, and every packet inside the machine takes up memory.
 - **Packets with weight.** Each sheet gives the size (MB) and the memory of each kind of request. The spec sheet, inside the game, lists the catalogue and how much one core of each part can handle.
@@ -105,6 +105,7 @@ Pass all eleven project sheets to unlock the first of nine challenges. Each has 
 | 7 | Final score | 45 · 55 | The cached copy expires for everyone at once: who fetches the new one, and what the others get |
 | 8 | Where's my parcel | 30 · 70 | A replica or a bigger database: reads are split by cores, writes all stay on the main one |
 | 9 | Month-end close | 30 · 70 | The bottleneck is memory, not cores: whoever holds requests while they wait needs memory, and the right family costs less |
+| 10 | Trucks leave at six | 20 · 80 | The queue as a buffer: the server sized for the peak, the workers for the deadline |
 
 **A medal by position.** Here the medal comes from comparing with what other people sent: gold for the top 10% of scores (first place always gets it), silver up to 35% and bronze for everyone else who passed (`src/game/rank.ts`). It can change when someone sends something better. The gallery of these sheets shows the standings with the scores and does not show the drawings. A reference solution from the game appears as a mark on the list, without taking a place. In the profile, opened from the Drawn by field of the title block, signed-in players see their score, position and current medal on each challenge.
 

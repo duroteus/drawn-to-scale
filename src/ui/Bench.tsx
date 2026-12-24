@@ -49,8 +49,10 @@ function Timeline() {
   const t = useT()
   const phases = t.levels[level.id].phases
 
-  // Em segundos. No ensaio, a régua vai até onde a reprodução de fato termina.
-  const span = playing && result ? clock.end / 1000 : level.duration + 1.5
+  // Em segundos. No ensaio, a régua vai até onde a reprodução de fato termina. Antes dele, até o
+  // fim do roteiro: a última fase pode ser só de espera, depois que o movimento acaba.
+  const script = Math.max(level.duration, ...level.phases.map((ph) => ph.to))
+  const span = playing && result ? clock.end / 1000 : script + 1.5
   const at = (s: number) => `${(s / span) * 100}%`
 
   useEffect(() => {
@@ -103,11 +105,14 @@ function Timeline() {
         {playing && <div className="timeline__needle" ref={needle} />}
       </div>
       <div className="timeline__phases" aria-hidden="true">
-        {level.phases.map((ph, i) => (
-          <span key={ph.from} className={`phase phase--${ph.tone}`} style={{ left: at(ph.from), width: at(ph.to - ph.from) }}>
-            {phases[i]}
-          </span>
-        ))}
+        {level.phases.map((ph, i) =>
+          // A fase de espera vai até o fim do roteiro, e a reprodução pode acabar antes: o rótulo para na borda.
+          ph.from < span ? (
+            <span key={ph.from} className={`phase phase--${ph.tone}`} style={{ left: at(ph.from), width: at(Math.min(ph.to, span) - ph.from) }}>
+              {phases[i]}
+            </span>
+          ) : null,
+        )}
       </div>
       <div className="timeline__ruler num" style={{ '--second': `${100 / span}%` } as CSSProperties} aria-hidden="true">
         {ticks.map((s) => (
