@@ -246,7 +246,7 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   placar: (d) => {
     // Só um pedido busca a cópia nova, e os outros esperam no cache: um banco de 2 núcleos
     // monta as 3 telas e grava os comentários. Quem espera ocupa memória do servidor, uns
-    // 6 GB, e por isso ele tem 8. Dá pra fazer melhor: uma máquina da família de memória
+    // 7 GB, e por isso ele tem 8. Dá pra fazer melhor: uma máquina da família de memória
     // tem os mesmos 8 GB com menos núcleos, e custa menos.
     const server = d.add('server', 480, 300)
     const db = d.add('db', 920, 300)

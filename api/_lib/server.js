@@ -5493,7 +5493,10 @@ function causes(run, design, level, checks) {
 		if (spare !== void 0) c.spare = spare;
 		const waste = wasteAt(run, design, level, c.node);
 		if (waste) c.waste = waste;
-		if (c.reason === "memory") Object.assign(c, memoryBlame(run, design, level, c.node));
+		if (c.reason === "memory") {
+			Object.assign(c, memoryBlame(run, design, level, c.node));
+			if (c.copyAt !== void 0) delete c.spare;
+		}
 	}
 	const ranked = grouped(all, design).sort((a, b) => b.total - a.total).flatMap((group) => group.members);
 	const late = ranked.filter((c) => SERVED.includes(c.reason));
@@ -7867,7 +7870,7 @@ var levels$1 = {
 		],
 		lesson: {
 			title: "Replicas and failover",
-			body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a badly connected replica is worse than none: it gives a false sense of safety and still gets in the way of reads."
+			body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a replica that gets no copy from the primary is worse than none: it gives a false sense of safety and still answers the reads it gets with an error."
 		}
 	},
 	"dia-das-maes": {
@@ -10498,7 +10501,7 @@ var levels = {
 		],
 		lesson: {
 			title: "Réplica e failover",
-			body: "Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica mal ligada é pior que nenhuma: dá a impressão de segurança e ainda atrapalha as leituras."
+			body: "Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica que não recebe a cópia do principal é pior que nenhuma: dá a impressão de segurança e ainda responde erro nas leituras que recebe."
 		}
 	},
 	"dia-das-maes": {

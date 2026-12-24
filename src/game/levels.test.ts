@@ -380,6 +380,23 @@ describe('atalhos reprovam pelo motivo certo', () => {
     expect(failed(attempt('banco-tropecou', (d) => bank(d, { servers: 4 })).res)).toEqual(['budget'])
   })
 
+  it('8: a lição diz qual réplica é pior que nenhuma: a que não recebe a cópia do principal', () => {
+    const served = (o: Parameters<typeof bank>[1]) => attempt('banco-tropecou', (d) => bank(d, o)).res.verdict.ok
+    const none = served({ replica: false })
+    // Sem o fio do banco, ela recebe consultas e responde erro: atende menos do que sem réplica.
+    const empty = attempt('banco-tropecou', (d) => bank(d, { replicates: false }))
+    expect(empty.res.verdict.ok).toBeLessThan(none)
+    expect(topCause(empty.res, empty.design)).toBe('replica-empty@replica')
+    // Com a cópia em dia e nenhum servidor ligado nela, não recebe nada: dá no mesmo que não ter.
+    const unused = attempt('banco-tropecou', (d) => {
+      const { servers, db } = skeleton(d, 3)
+      const cache = d.add('cache', 700, 20)
+      for (const s of servers) d.wire(s, cache)
+      d.wire(db, d.add('replica', 920, 460))
+    })
+    expect(unused.res.verdict.ok).toBe(none)
+  })
+
   it('8: a máquina grande no lugar do balanceador não cabe no orçamento', () => {
     const { res } = attempt('banco-tropecou', (d) => {
       const server = d.add('server', 480, 300)

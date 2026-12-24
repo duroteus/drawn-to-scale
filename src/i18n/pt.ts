@@ -1132,7 +1132,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Réplica e failover',
-      body: 'Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica mal ligada é pior que nenhuma: dá a impressão de segurança e ainda atrapalha as leituras.',
+      body: 'Uma réplica recebe cópia de tudo que o principal grava. Com os dois no ar, ela divide as leituras. Quando o principal cai, ela é promovida e passa a aceitar gravações. Essa troca se chama failover, e não é instantânea: por alguns segundos as compras falham. Projetar pra falha é escolher quanto dessa janela você aceita. E uma réplica que não recebe a cópia do principal é pior que nenhuma: dá a impressão de segurança e ainda responde erro nas leituras que recebe.',
     },
   },
   'dia-das-maes': {

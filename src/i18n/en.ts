@@ -1075,7 +1075,7 @@ const levels: Record<LevelId, LevelText> = {
     ],
     lesson: {
       title: 'Replicas and failover',
-      body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a badly connected replica is worse than none: it gives a false sense of safety and still gets in the way of reads.",
+      body: "A replica gets a copy of everything the primary writes. With both up, it shares the reads. When the primary goes down, it is promoted and starts accepting writes. That switch is called failover, and it isn't instant: for a few seconds, orders fail. Designing for failure means choosing how much of that window you can accept. And a replica that gets no copy from the primary is worse than none: it gives a false sense of safety and still answers the reads it gets with an error.",
     },
   },
   'dia-das-maes': {

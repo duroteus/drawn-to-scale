@@ -384,6 +384,9 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
     if (waste) c.waste = waste
     if (c.reason === 'memory') {
       Object.assign(c, memoryBlame(run, design, level, c.node))
+      // Cheio de pedidos esperando a cópia do cache: núcleo livre no vizinho não tira ninguém
+      // daqui, e o conselho de redistribuir terminaria em "precisa de mais núcleos".
+      if (c.copyAt !== undefined) delete c.spare
     }
   }
   // Causas iguais em peças iguais pesam juntas: três servidores que recusaram 3 pedidos cada

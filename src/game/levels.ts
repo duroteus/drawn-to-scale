@@ -1471,8 +1471,9 @@ export const ADVANCED: AdvancedLevel[] = [
     // vence, chegam 5 pedidos por segundo da mesma tela, e se todos forem ao banco são 7
     // ou 8 montando a mesma coisa. Com um só buscando, o banco aguenta, e o que muda é
     // quem paga: se os outros esperam, eles ocupam a memória do servidor (15 por segundo,
-    // uns 2 s, 200 MB cada: 6 GB) e o tempo sobe. Se recebem a cópia vencida, só esperam
-    // no começo, quando ainda não existe nenhuma: 4 GB de servidor bastam, 2 não. Em troca
+    // mais de 2 s, 200 MB cada: no ensaio são 7,2 GB, com qualquer banco) e o tempo sobe.
+    // Se recebem a cópia vencida, só esperam no começo, quando ainda não existe nenhuma:
+    // 4 GB de servidor bastam, 2 não. Em troca
     // o placar atrasa: pra 80% das telas saírem em dia, o banco precisa montar rápido mesmo
     // com os comentários chegando, e aí são 4 núcleos. Cada escolha pede uma compra
     // diferente, e as notas ficam parecidas.
