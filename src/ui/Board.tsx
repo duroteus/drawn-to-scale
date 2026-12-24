@@ -266,7 +266,7 @@ export function Board() {
   const levelId = level.id
   const editing = useStore(game, (s) => s.mode === 'edit')
   const selection = useStore(game, (s) => s.selection)
-  const lastWire = useStore(game, (s) => s.lastWire)
+  const lastWires = useStore(game, (s) => s.lastWires)
   // Olhando o desenho de uma revisão antiga, a faixa dela entra no lugar dos botões da folha.
   const reviewing = useStore(game, (s) => reviewOf(s) !== null)
   const peeked = useStore(game, (s) => s.peek)
@@ -503,7 +503,7 @@ export function Board() {
   // Ligações em lote: com um fio escolhido, tirar os iguais; logo depois de puxar um fio, fazer
   // a mesma ligação nas outras peças iguais. Uma oferta de cada vez, e nunca no meio de um arrasto.
   const similar = useMemo(() => (editing && selection?.type === 'wire' ? similarTo(design, selection.id) : []), [editing, selection, design])
-  const rest = useMemo(() => (editing ? restOf(design, lastWire) : null), [editing, design, lastWire])
+  const rest = useMemo(() => (editing ? restOf(design, lastWires) : null), [editing, design, lastWires])
 
   const pullState = pull?.rejected ? ' is-rejected' : pull?.over ? (verdict?.ok ? ' is-ok' : ' is-bad') : ''
   const classes = ['board']
@@ -676,7 +676,7 @@ export function Board() {
             rest && (
               <button type="button" className="btn btn--quiet pressable" onClick={connectRest}>
                 <Icon name="link" size={15} />
-                {t.board.linkRest(rest.pairs.length, rest.kind)}
+                {t.board.linkRest(rest.count, rest.kind)}
               </button>
             )
           )}

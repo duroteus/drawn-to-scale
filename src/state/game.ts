@@ -106,10 +106,11 @@ export interface GameState {
   /** Peça da lista sob o cursor: a coluna de notas mostra a descrição dela. */
   peek: PieceKind | null
   /**
-   * O fio que o jogador acabou de puxar. Enquanto o desenho não muda de novo, a folha oferece
-   * fazer a mesma ligação nas outras peças iguais (ver `restOf`).
+   * Os fios que o jogador acabou de puxar: um, ou todos os de um lote feito segurando Ctrl ou
+   * Cmd. Enquanto o desenho não muda de novo, a folha oferece fazer as mesmas ligações nas
+   * outras peças iguais (ver `restOf`).
    */
-  lastWire: string | null
+  lastWires: string[]
   /**
    * O jogador abriu na folha o desenho de uma revisão antiga. Vale enquanto ninguém mexer
    * nele (ver `reviewOf`): aí dá pra voltar ao que estava na folha, ou seguir a partir dele.
@@ -238,7 +239,7 @@ function fromSaved(raw: unknown): GameState {
     past: [],
     future: [],
     peek: null,
-    lastWire: null,
+    lastWires: [],
     reviewing: null,
   }
   // Progresso salvo apontando pra uma folha trancada: abre na mais adiantada que ele libera.
@@ -459,7 +460,7 @@ function commit(next: Design, selection?: Selection | null): void {
       future: [],
       note: s.note?.notice.type === 'wire-refused' ? null : s.note,
       selection: selection === undefined ? s.selection : selection,
-      lastWire: null,
+      lastWires: [],
     }
   })
 }
@@ -575,11 +576,30 @@ function onePathOut(design: Design, from: string, to: string): Design {
 }
 
 /**
- * As ligações iguais à do fio `wireId` que ainda faltam: as outras peças do mesmo tipo da
- * origem, no mesmo destino (os outros servidores no cache), ou a mesma origem nas outras
- * peças do tipo do destino (o balanceador nos outros servidores, a fila nos outros workers).
+ * As ligações iguais às dos fios `wireIds` que ainda faltam: as outras peças do mesmo tipo da
+ * origem, nos mesmos destinos (os outros servidores no cache e no banco), ou a mesma origem
+ * nas outras peças do tipo do destino (o balanceador nos outros servidores, a fila nos outros
+ * workers). `count` é quantas peças ganham fio: com três destinos, cada servidor conta uma vez.
  */
-export function restOf(design: Design, wireId: string | null): { kind: PieceKind; pairs: [string, string][] } | null {
+export function restOf(design: Design, wireIds: string[]): { kind: PieceKind; count: number; pairs: [string, string][] } | null {
+  let kind: PieceKind | null = null
+  const pairs: [string, string][] = []
+  const pieces = new Set<string>()
+  for (const id of wireIds) {
+    const rest = restOfOne(design, id)
+    if (!rest || (kind && rest.kind !== kind)) continue
+    kind = rest.kind
+    for (const pair of rest.pairs) {
+      if (pairs.some(([a, b]) => a === pair[0] && b === pair[1])) continue
+      pairs.push(pair)
+      pieces.add(rest.side === 'from' ? pair[0] : pair[1])
+    }
+  }
+  return kind && pairs.length ? { kind, count: pieces.size, pairs } : null
+}
+
+/** As ligações iguais à de um fio só, e de que lado delas estão as peças novas. */
+function restOfOne(design: Design, wireId: string): { kind: PieceKind; side: 'from' | 'to'; pairs: [string, string][] } | null {
   const wire = design.wires.find((w) => w.id === wireId)
   const from = design.nodes.find((n) => n.id === wire?.from)
   const to = design.nodes.find((n) => n.id === wire?.to)
@@ -591,11 +611,11 @@ export function restOf(design: Design, wireId: string | null): { kind: PieceKind
   const linked = (a: string, b: string) => design.wires.some((w) => w.from === a && w.to === b)
   if (MANY.includes(from.kind)) {
     const pairs = design.nodes.filter((n) => n.kind === from.kind && n.id !== from.id && !linked(n.id, to.id) && fits(n.id, to.id)).map((n): [string, string] => [n.id, to.id])
-    return pairs.length ? { kind: from.kind, pairs } : null
+    return pairs.length ? { kind: from.kind, side: 'from', pairs } : null
   }
   if (MANY.includes(to.kind) && (from.kind === 'lb' || from.kind === 'queue')) {
     const pairs = design.nodes.filter((n) => n.kind === to.kind && n.id !== to.id && !linked(from.id, n.id) && fits(from.id, n.id)).map((n): [string, string] => [from.id, n.id])
-    return pairs.length ? { kind: to.kind, pairs } : null
+    return pairs.length ? { kind: to.kind, side: 'to', pairs } : null
   }
   return null
 }
@@ -623,7 +643,7 @@ export function connect(a: string, b: string): boolean {
   const next = onePathOut(design, verdict.from, verdict.to)
   commit(next, s.selection?.type === 'link' ? null : undefined)
   // Daqui a folha oferece a mesma ligação nas outras peças iguais, até o desenho mudar de novo.
-  game.set((now) => ({ ...now, lastWire: `${verdict.from}>${verdict.to}` }))
+  game.set((now) => ({ ...now, lastWires: [`${verdict.from}>${verdict.to}`] }))
   const piece = (id: string | undefined) => before.nodes.find((n) => n.id === id)
   if (verdict.replaces) {
     // O fio dos usuários trocou de lugar: avisa de onde saiu e pra onde foi.
@@ -636,12 +656,12 @@ export function connect(a: string, b: string): boolean {
   return true
 }
 
-/** Faz nas outras peças iguais a ligação que acabou de ser feita. Tudo de uma vez: um Desfazer só. */
+/** Faz nas outras peças iguais as ligações que acabaram de ser feitas. Tudo de uma vez: um Desfazer só. */
 export function connectRest(): void {
   const s = game.get()
   if (s.mode !== 'edit') return
   const before = designOf(s)
-  const rest = restOf(before, s.lastWire)
+  const rest = restOf(before, s.lastWires)
   if (!rest) return
   let design = before
   let swapped = 0
@@ -714,20 +734,20 @@ export function connectMarked(): void {
   const before = designOf(s)
   let design = before
   let swapped = 0
-  let last: [string, string] | null = null
+  const made: [string, string][] = []
   for (const id of s.selection.marked) {
     const step = addWire(design, s.selection.id, id)
     if (!step.verdict.ok) continue
     const next = onePathOut(step.design, step.verdict.from, step.verdict.to)
     if (next !== step.design) swapped++
     design = next
-    last = [step.verdict.from, step.verdict.to]
+    made.push([step.verdict.from, step.verdict.to])
   }
-  if (!last) return select(null)
-  const [from, to] = last
+  if (!made.length) return select(null)
+  const [from, to] = made[made.length - 1]
   commit(design, null)
-  // Daqui a folha oferece a mesma ligação nas outras peças iguais, como depois de um fio só.
-  game.set((now) => ({ ...now, lastWire: `${from}>${to}` }))
+  // Daqui a folha oferece as mesmas ligações nas outras peças iguais: todas as do lote, não só a última.
+  game.set((now) => ({ ...now, lastWires: made.map(([a, b]) => `${a}>${b}`) }))
   if (swapped) {
     const piece = before.nodes.find((n) => n.id === from)
     const direct = before.nodes.find((n) => n.id === to)?.kind === 'partner'

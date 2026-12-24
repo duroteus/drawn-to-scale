@@ -7,7 +7,7 @@ vi.stubGlobal('requestAnimationFrame', () => 0)
 vi.stubGlobal('cancelAnimationFrame', () => {})
 
 const wires = (): string[] => designOf(game.get()).wires.map((w) => w.id)
-const offer = () => restOf(designOf(game.get()), game.get().lastWire)
+const offer = () => restOf(designOf(game.get()), game.get().lastWires)
 const SERVERS = ['server-1', 'server-2', 'server-3', 'server-4']
 
 /** A prancha do parceiro: usuários e parceiro já na folha; no estoque, disjuntor, balanceador, quatro servidores, cache e banco. */
@@ -18,16 +18,16 @@ function stock(...kinds: PieceKind[]): void {
 describe('ligar e desligar várias peças de uma vez', () => {
   beforeEach(() => {
     unlockEverything()
-    game.set((s) => ({ ...s, levelId: 'no-ar', mode: 'edit', selection: null, lastWire: null }))
+    game.set((s) => ({ ...s, levelId: 'no-ar', mode: 'edit', selection: null, lastWires: [] }))
     openSheet('parceiro-travou')
     resetSheet()
     stock('lb', 'server', 'server', 'server', 'server', 'db', 'cache', 'breaker')
-    game.set((s) => ({ ...s, past: [], future: [], lastWire: null }))
+    game.set((s) => ({ ...s, past: [], future: [], lastWires: [] }))
   })
 
   it('depois de ligar o balanceador num servidor, oferece os outros, e liga todos de uma vez', () => {
     connect('lb-1', 'server-1')
-    expect(offer()).toEqual({ kind: 'server', pairs: [['lb-1', 'server-2'], ['lb-1', 'server-3'], ['lb-1', 'server-4']] })
+    expect(offer()).toEqual({ kind: 'server', count: 3, pairs: [['lb-1', 'server-2'], ['lb-1', 'server-3'], ['lb-1', 'server-4']] })
     connectRest()
     for (const s of SERVERS) expect(wires()).toContain(`lb-1>${s}`)
     // Não sobra nada pra oferecer, e um Desfazer só tira os três de uma vez.
@@ -114,11 +114,11 @@ describe('ligar em várias segurando Ctrl ou Cmd', () => {
 
   beforeEach(() => {
     unlockEverything()
-    game.set((s) => ({ ...s, levelId: 'no-ar', mode: 'edit', selection: null, lastWire: null, note: null }))
+    game.set((s) => ({ ...s, levelId: 'no-ar', mode: 'edit', selection: null, lastWires: [], note: null }))
     openSheet('parceiro-travou')
     resetSheet()
     stock('lb', 'server', 'server', 'server', 'server', 'db', 'cache', 'breaker')
-    game.set((s) => ({ ...s, past: [], future: [], lastWire: null }))
+    game.set((s) => ({ ...s, past: [], future: [], lastWires: [] }))
   })
 
   it('com a tecla apertada o toque só marca, e soltar liga em todas de uma vez', () => {
@@ -198,6 +198,23 @@ describe('ligar em várias segurando Ctrl ou Cmd', () => {
     pickEndpoint('server-2', true)
     connectMarked()
     expect(offer()?.pairs).toEqual([['lb-1', 'server-3'], ['lb-1', 'server-4']])
+  })
+
+  it('um servidor ligado em várias peças de uma vez: repetir nos outros servidores liga todas elas', () => {
+    pickEndpoint('server-1')
+    pickEndpoint('db-1', true)
+    pickEndpoint('cache-1', true)
+    pickEndpoint('breaker-1', true)
+    connectMarked()
+    // Cada um dos outros três servidores conta uma vez, mesmo ganhando três fios.
+    expect(offer()).toMatchObject({ kind: 'server', count: 3 })
+    expect(offer()?.pairs).toHaveLength(9)
+    connectRest()
+    for (const s of SERVERS) for (const to of ['db-1', 'cache-1', 'breaker-1']) expect(wires()).toContain(`${s}>${to}`)
+    // Um Desfazer volta só a repetição: o lote do primeiro servidor fica.
+    undo()
+    expect(wires().filter((w) => w.startsWith('server-1>'))).toHaveLength(3)
+    expect(wires().filter((w) => w.startsWith('server-2>'))).toEqual([])
   })
 
   it('ligar no disjuntor em lote tira os fios diretos pro parceiro, e avisa quantos', () => {
