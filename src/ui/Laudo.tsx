@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { grouped, overBudgetOnly, tooOld, tooSlow, unhelpful } from '../engine/evaluate.ts'
-import { useT, wordsOf } from '../i18n/index.ts'
+import { locale, useT, wordsOf } from '../i18n/index.ts'
+import { resultPath } from '../share/result.ts'
 import { Support } from './Support.tsx'
 import { GalleryLine, RankLine } from './Online.tsx'
 import { closeVerdict } from '../state/verdict.ts'
@@ -13,7 +14,6 @@ import { Hint } from './Hint.tsx'
 import { Medal } from './Medal.tsx'
 import { Icon } from './Symbol.tsx'
 import { LEVELS } from '../game/levels.ts'
-import { pathOf } from '../game/paths.ts'
 import { SITE } from '../links.ts'
 import { compareApproved, goldOf, medalOf } from '../game/medals.ts'
 import type { LevelId } from '../game/levels.ts'
@@ -128,6 +128,8 @@ export function Laudo() {
   const next = useStore(game, nextLevel)
   const progress = useStore(game, (s) => s.progress[s.levelId])
   const attempts = useStore(game, (s) => s.revisions[s.levelId]?.length ?? 0)
+  const revision = useStore(game, (s) => s.revisions[s.levelId]?.at(-1)?.n ?? 0)
+  const code = useStore(locale, (current) => current)
   const t = useT()
   // Peça que custa e não ajudou. Conferir a réplica refaz o ensaio sem ela: uma vez por resultado.
   const useless = useMemo(
@@ -154,11 +156,14 @@ export function Laudo() {
   const idle = useless.flatMap((u) => (u.why === 'idle' ? [design.nodes[u.node]] : []))
   const unneeded = useless.flatMap((u) => (u.why === 'idle' ? [] : [u]))
 
-  // Aprovou: a frase pronta pra mostrar o resultado, com o link da prancha. Fica no próprio
-  // quadro da medalha (ou da nota, no avançado), que é o que se compartilha.
+  // Aprovou: a frase pronta pra mostrar o resultado, com o link do resultado. Fica no próprio
+  // quadro da medalha (ou da nota, no avançado), que é o que se compartilha. O link leva os
+  // números e o idioma, nunca o desenho: o cartão dele mostra a imagem do resultado, e quem
+  // abre cai na prancha do zero.
+  const shared = resultPath({ level, locale: code, cost: verdict.cost, success: successOf(result), revision: Math.max(1, revision), points: points ? points.total : null })
   const share = verdict.passed && !practice && (
     <ShareButton
-      url={SITE + pathOf(level)}
+      url={SITE + shared}
       text={t.share.result({
         sheet: t.levels[level.id].title,
         medal,

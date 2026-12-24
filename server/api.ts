@@ -5,6 +5,7 @@ import { solve } from '../src/game/solutions.ts'
 import { groupGallery } from '../src/online/stats.ts'
 import type { Board, BoardEntry, ProfileEntry, SolutionRow } from '../src/online/stats.ts'
 import { auth, ensureProfile, whoIs } from './auth.ts'
+import { card } from './card.ts'
 import { db } from './db.ts'
 import { donate, donationStatus } from './donate.ts'
 
@@ -19,6 +20,7 @@ import { donate, donationStatus } from './donate.ts'
  * - GET e PUT /api/save: o progresso de quem entrou;
  * - GET /api/profile: as soluções guardadas na conta e onde cada uma está hoje;
  * - POST e GET /api/donate: o apoio pelo cartão (server/donate.ts).
+ * - GET /api/card e /api/result: a imagem e a página do resultado compartilhado (server/card.ts).
  *
  * O custo e o resultado nunca vêm de fora: o servidor recebe só o desenho e calcula com
  * o mesmo motor do jogo. Como o ensaio é determinístico, não tem como inventar.
@@ -43,6 +45,8 @@ export async function handle(req: Request): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, '')
   try {
     if (path.startsWith('/api/auth/')) return (await auth(req, path)) ?? json({ error: 'not-found' }, 404)
+    const shared = await card(req, path)
+    if (shared) return shared
     if (path === '/api/submit') return req.method === 'POST' ? await submit(req) : json({ error: 'method' }, 405)
     if (path === '/api/level') return req.method === 'GET' ? await level(req) : json({ error: 'method' }, 405)
     if (path === '/api/save') {

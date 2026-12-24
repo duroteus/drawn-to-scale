@@ -2257,6 +2257,12 @@ export const en: Messages = {
         ? `I got a ${medal} medal on "${sheet}" in Drawn to Scale, a system design game: ${how}. Can you beat it?`
         : `I passed "${sheet}" in Drawn to Scale, a system design game: ${how}. Can you beat it?`
     },
+    card: {
+      served: (rate) => `${rate} of requests served`,
+      perMonth: (money) => `${money} a month`,
+      title: (sheet) => `${sheet}: passed in Drawn to Scale`,
+      description: 'A system design game in the browser: build the architecture from parts and see if it holds. Can you beat it?',
+    },
   },
 
   support: {

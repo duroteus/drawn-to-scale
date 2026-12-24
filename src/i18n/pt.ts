@@ -2324,6 +2324,12 @@ export const pt: Messages = {
         ? `Ganhei ${won[medal]} na prancha "${sheet}" do Drawn to Scale, um jogo de projeto de sistemas: ${how}. Dá pra fazer melhor?`
         : `Aprovei a prancha "${sheet}" do Drawn to Scale, um jogo de projeto de sistemas: ${how}. Dá pra fazer melhor?`
     },
+    card: {
+      served: (rate) => `${rate} dos pedidos atendidos`,
+      perMonth: (money) => `${money} por mês`,
+      title: (sheet) => `${sheet}: aprovado no Drawn to Scale`,
+      description: 'Um jogo de projeto de sistemas no navegador: monte a arquitetura com peças e veja se ela aguenta. Dá pra fazer melhor?',
+    },
   },
 
   support: {

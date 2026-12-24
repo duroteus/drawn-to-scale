@@ -81,8 +81,9 @@ function installable(): Plugin[] {
       // Nem as cópias da página de cada prancha: aqui o index.html atende todas.
       globIgnores: ['**/og.png', 'p/**', 'old-shell.js'],
       navigateFallback: 'index.html',
-      // Login, galeria e doação vão sempre pro servidor.
-      navigateFallbackDenylist: [/^\/api\//],
+      // Login, galeria e doação vão sempre pro servidor. O link de um resultado também: é o
+      // servidor que monta a página dele e leva pra prancha.
+      navigateFallbackDenylist: [/^\/api\//, /^\/r\//],
       cleanupOutdatedCaches: true,
     },
   })

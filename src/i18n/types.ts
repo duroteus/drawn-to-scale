@@ -663,7 +663,19 @@ export interface Messages extends ChoiceTexts {
      * avançado; `medal` só nas outras pranchas.
      */
     result(r: { sheet: string; medal: Medal | null; success: string; cost: string; points: string | null }): string
+    /**
+     * A imagem do resultado, que aparece no cartão do link (LinkedIn, WhatsApp). Os números
+     * já vêm formatados.
+     */
+    card: {
+      served(rate: string): string
+      perMonth(money: string): string
+      /** O título da página do link, que o cartão mostra embaixo da imagem. */
+      title(sheet: string): string
+      description: string
+    }
   }
+
 
   /** O convite pra apoiar o projeto. */
   support: {

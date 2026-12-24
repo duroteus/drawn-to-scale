@@ -1,7 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/p/assets/:file*", "destination": "/old-shell.js" },
-    { "source": "/p/:sheet", "destination": "/index.html" }
-  ]
+    {
+      "source": "/r/:id",
+      "destination": "/api/result?id=:id"
+    },
+    {
+      "source": "/p/assets/:file*",
+      "destination": "/old-shell.js"
+    },
+    {
+      "source": "/p/:sheet",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/card.js": {
+      "includeFiles": "server/fonts/*.ttf"
+    }
+  }
 }
