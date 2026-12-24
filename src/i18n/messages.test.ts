@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { grouped, runTest, unhelpful } from '../engine/evaluate.ts'
 import { CAN_CALL, SIZABLE, SIZES, specOf } from '../engine/pieces.ts'
-import type { Cause, Design, FailReason, Load, PieceKind, PieceNode, Refill, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
+import type { Cause, Design, FailReason, Load, Loss, PieceKind, PieceNode, Refill, ReqKind, Requirement, SimEvent } from '../engine/types.ts'
 import { KIND_ORDER } from '../game/catalog.ts'
 import { ADVANCED, CASES, CASE_IDS, ESTIMATES, LEVELS, SHEETS, TIERS, levelById } from '../game/levels.ts'
 import { scopeOf } from '../game/scope.ts'
@@ -12,7 +12,7 @@ import type { Locale } from './detect.ts'
 import { en, whyNot as whyNotEn } from './en.ts'
 import { pt, whyNot as whyNotPt } from './pt.ts'
 import { wordsOf } from './index.ts'
-import { PIECE_STATES, pairKey, parseEstimate } from './shared.ts'
+import { PIECE_STATES, SLOT_MS, pairKey, parseEstimate } from './shared.ts'
 import type { Messages, Notice } from './types.ts'
 
 /**
@@ -327,6 +327,7 @@ describe('os dois idiomas', () => {
         // Números sem ponto nem vírgula se escrevem igual nas duas.
         'cases.feed.given[1][0]',
         'cases.feed.given[2][0]',
+        'cases.api.given[3][0]',
         'tiers.tutorial.name',
         // "Check-in" é check-in nas duas.
         'advanced.embarque.requests.write.one',
@@ -782,6 +783,81 @@ describe('português', () => {
     expect(pt.explain(cause('breaker-open', 1, 5), alone, scope('here'))).toContain('abre depois de 3 falhas seguidas')
     expect(pt.explain(cause('breaker-timeout', 1, 5), alone, scope('here'))).toContain('por 1,2 segundos e desiste')
     expect(pt.explain(cause('limited', 1, 5), alone, scope('here'))).toContain('passou de 2 por segundo')
+  })
+
+  it('onde o aplicativo pode tentar de novo, o corte do disjuntor tem saída, e ela depende do que ele está fazendo', () => {
+    const { alone } = hinted
+    const how = (retry?: 'never' | 'wait'): Design => ({ ...alone, nodes: alone.nodes.map((n) => (n.kind === 'client' && retry ? { ...n, retry } : n)) })
+    const insists: Scope = { ...scope('here', 'read', 'write'), tries: 3 }
+    for (const reason of ['breaker-open', 'breaker-timeout'] as const) {
+      const fix = (t: Messages, design: Design, where: Scope) => t.advise(cause(reason, 1, 5), design, where).fix
+      // Sem a escolha na prancha, continua não tendo o que fazer.
+      expect(fix(pt, how(), scope('here', 'read', 'write'))).toMatch(/^Não dá pra zerar/)
+      expect(fix(en, how(), scope('here', 'read', 'write'))).toMatch(/^It can't go to zero/)
+      // Tentando na hora (a opção de toda prancha): as tentativas acabam cedo demais.
+      expect(fix(pt, how(), insists)).toContain('as 3 tentativas acabaram antes de o disjuntor fechar de novo. Pra evitar, clique nos usuários e escolha esperar entre uma tentativa e outra.')
+      expect(fix(en, how(), insists)).toContain('the 3 attempts ran out before the breaker closed again. To avoid it, click the users and choose to wait between one attempt and the next.')
+      // E o que ficou pra depois volta junto: o conselho avisa do preço dele.
+      expect(fix(pt, how(), insists)).toMatch(/As tentativas adiadas voltam juntas quando o disjuntor fecha: os servidores precisam de folga pra essa onda\.$/)
+      expect(fix(en, how(), insists)).toMatch(/The postponed attempts come back together when the breaker closes: the servers need headroom for that wave\.$/)
+      // Sem tentar de novo: a saída é tentar depois.
+      expect(fix(pt, how('never'), insists)).toContain('não tentou de novo. Pra evitar, clique nos usuários e escolha tentar de novo depois de uma pausa')
+      expect(fix(en, how('never'), insists)).toContain('did not try again. To avoid it, click the users and choose to try again after a pause')
+      // Já esperando entre as tentativas: aí sim não há mais o que mudar.
+      expect(fix(pt, how('wait'), insists)).toContain('Não dá pra zerar: mesmo com as pausas, as 3 tentativas destes pedidos acabaram antes de o disjuntor fechar de novo.')
+      expect(fix(en, how('wait'), insists)).toContain("It can't go to zero: even with the pauses, the 3 attempts of these requests ran out before the breaker closed again.")
+      expect(fix(pt, how('wait'), insists)).not.toContain('clique nos usuários')
+    }
+    expect(pt.advise(cause('breaker-open', 1, 5), how(), insists).fix).toMatch(/^Enquanto o serviço de fora estiver lento, o que depende dele falha: o disjuntor troca uma espera longa por um erro rápido\./)
+    expect(pt.advise(cause('breaker-timeout', 1, 5), how(), insists).fix).toMatch(/^São os pedidos que o disjuntor deixa passar pra perceber a lentidão/)
+  })
+
+  it('onde o aplicativo tenta de novo, a recusa por lotação conta o pedido perdido, e o servidor que chama direto um serviço que fica lento ganha o conselho do disjuntor', () => {
+    const { alone } = hinted
+    const again: Loss = { reason: 'overload', node: 1, count: 4, job: false, tries: 3 }
+    expect(pt.cause(again, alone, pt.requests)).toBe('4 pedidos se perderam no Servidor A: o aplicativo tentou de novo, e na última tentativa as vagas estavam ocupadas e a fila de espera cheia.')
+    expect(en.cause(again, alone, en.requests)).toBe('4 requests were lost at Server A: the app tried again, and on the last attempt its slots were busy and the waiting line full.')
+    expect(pt.cause({ ...again, count: 1 }, alone, pt.requests)).toMatch(/^1 pedido se perdeu no Servidor A: /)
+    expect(en.cause({ ...again, count: 1 }, alone, en.requests)).toMatch(/^1 request was lost at Server A: /)
+    expect(pt.cause({ ...again, node: 2 }, alone, pt.requests)).toBe('4 pedidos se perderam no Banco: o aplicativo tentou de novo, e na última tentativa ainda chegava mais do que dava pra responder.')
+    expect(en.cause({ ...again, node: 2 }, alone, en.requests)).toBe('4 requests were lost at the Database: the app tried again, and on the last attempt more was still coming in than it could answer.')
+    expect([pt.mark(again), en.mark(again), pt.mark({ ...again, count: 1 })]).toEqual(['4 perdidos aqui', '4 lost here', '1 perdido aqui'])
+    // Uma tentativa só: a linha é a de sempre.
+    expect(pt.cause({ ...again, tries: 1 }, alone, pt.requests)).toBe('O Servidor A recusou 4 pedidos: vagas ocupadas e fila de espera cheia.')
+    expect(pt.mark(cause('overload', 1, 4))).toBe('recusou 4')
+
+    const partner: PieceNode = piece('partner')
+    const server = alone.nodes[1]
+    const direct: Design = { nodes: [...alone.nodes, partner], wires: [...alone.wires, { id: `${server.id}>${partner.id}`, from: server.id, to: partner.id }] }
+    const stalls: Scope = { ...scope('here', 'read', 'write'), tries: 3, stalls: true }
+    const fix = (t: Messages, design: Design, where: Scope) => t.advise(cause('timeout', 1, 4), design, where).fix
+    expect(fix(pt, direct, stalls)).toMatch(/ E aqui o servidor chama direto o serviço de fora, que fica lento no ensaio: um disjuntor entre os dois desiste cedo e devolve a vaga\.$/)
+    expect(fix(en, direct, stalls)).toMatch(/ And here the server calls the outside service directly, and it gets slow in the test: a breaker between the two gives up early and hands the slot back\.$/)
+
+    // O disjuntor também recusa cada tentativa: a linha dele conta o que se perdeu de vez, com o nome do pedido.
+    const cut: Loss = { reason: 'breaker-open', node: 1, count: 7, job: false, tries: 3 }
+    const words = (t: Messages) => ({ ...t.requests, ...t.cases.api.requests })
+    expect(pt.cause(cut, alone, words(pt))).toBe('7 cobranças se perderam no Servidor A: o aplicativo tentou de novo, e na última tentativa ele ainda estava aberto.')
+    expect(en.cause(cut, alone, words(en))).toBe('7 charges were lost at Server A: the app tried again, and on the last attempt it was still open.')
+    expect(pt.cause({ ...cut, reason: 'breaker-timeout', count: 1 }, alone, words(pt))).toBe('1 cobrança se perdeu no Servidor A: o aplicativo tentou de novo, e na última tentativa ele desistiu de esperar o serviço de fora.')
+    expect(en.cause({ ...cut, reason: 'breaker-timeout', count: 1 }, alone, words(en))).toBe('1 charge was lost at Server A: the app tried again, and on the last attempt it gave up waiting for the outside service.')
+    expect([pt.mark(cut), en.mark(cut)]).toEqual(['7 perdidos aqui', '7 lost here'])
+    expect(pt.cause({ ...cut, tries: 1 }, alone, words(pt))).toBe('O Servidor A recusou 7 pedidos na hora: estava aberto, protegendo os servidores.')
+    expect(pt.advise(cause('timeout', 1, 4), direct, stalls).note).toBe('')
+    // Só onde as três coisas se juntam: o aplicativo tenta de novo, o serviço fica lento, e o fio é direto.
+    for (const where of [{ ...stalls, tries: undefined }, { ...stalls, stalls: false }]) expect(fix(pt, direct, where)).not.toContain('disjuntor')
+    expect(fix(pt, alone, stalls)).not.toContain('disjuntor')
+  })
+
+  it('a API pública cita o tempo que cada pedido prende a vaga, tirado dos números das peças', () => {
+    // Cobrança: 0,15 s do servidor, 0,9 s de ida, espera e volta da operadora, 0,85 s do banco.
+    expect(SLOT_MS).toEqual({ read: 850, charge: 1900 })
+    expect(pt.levels['api-1'].hints[1]).toContain('a vaga fica presa por 1,9 s, contando a ida e a volta de cada chamada. Uma consulta ocupa 0,85 s.')
+    expect(en.levels['api-1'].hints[1]).toContain('the slot stays taken for 1.9 s, counting the trip there and back of each call. A lookup takes 0.85 s.')
+    expect(pt.levels['api-3'].hints[1]).toContain('as 3 tentativas se gastam em uns 6 segundos, e o disjuntor ainda não fechou de novo. Esperando cada vez mais (2 s, depois 4 s)')
+    expect(pt.levels['api-2'].story[2]).toContain('O plano de cada loja dá direito a 100 cobranças por segundo.')
+    expect(pt.requirement.label({ type: 'success', min: 0.95, kinds: ['write'] }, wordsOf(pt, CASES.api[2]).requests)).toBe('95% das cobranças atendidas')
+    expect(en.requirement.label({ type: 'p95', max: 3000, kinds: ['read'] }, wordsOf(en, CASES.api[2]).requests)).toBe('95% of lookups answered within 3 s')
   })
 
   it('no modo avançado fala de núcleos, não de vagas contadas', () => {

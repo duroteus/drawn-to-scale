@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { resolveWire } from '../engine/design.ts'
-import { runTest } from '../engine/evaluate.ts'
-import type { Design, Level, SimResult } from '../engine/types.ts'
+import { resolveWire, restore } from '../engine/design.ts'
+import { rootOf, runTest, unhelpful } from '../engine/evaluate.ts'
+import { CHOICES } from '../engine/pieces.ts'
+import type { Cause, Design, Level, SimResult } from '../engine/types.ts'
 import { SHEETS, levelById } from './levels.ts'
-import { Draft, capstone, feed, notifier, shortener, skeleton, solve, store, videoSite } from './solutions.ts'
-import type { CapstoneOptions, FeedOptions, StoreOptions } from './solutions.ts'
+import { pt } from '../i18n/pt.ts'
+import { scopeOf } from './scope.ts'
+import { Draft, api, capstone, feed, notifier, shortener, skeleton, solve, store, videoSite } from './solutions.ts'
+import type { ApiOptions, CapstoneOptions, FeedOptions, StoreOptions } from './solutions.ts'
 
 /**
  * Estes testes são a garantia de que o jogo é justo: toda prancha reprova como vem,
@@ -911,6 +914,252 @@ describe('entrevista: feed de rede social', () => {
 
   it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
     const steps = ['feed-1', 'feed-2', 'feed-3'].map((id) => solve(levelById(id)))
+    for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
+  })
+})
+
+describe('entrevista: API pública', () => {
+  /** Em quantas de doze outras sementes a montagem passa. */
+  const passes = (id: string, step: number, o: ApiOptions): number => {
+    const level = levelById(id)
+    const draft = new Draft(level)
+    api(draft, step, o)
+    let count = 0
+    for (let seed = 1; seed <= 12; seed++) if (runTest(draft.design, { ...level, seed }).verdict.passed) count++
+    return count
+  }
+  /** O tempo em que 95% das consultas foram respondidas, em ms. */
+  const time = (res: SimResult): number => res.verdict.checks.find((c) => c.req.type === 'p95')!.value
+  /** A fração atendida de um tipo de pedido, na etapa que mede os dois separados. */
+  const served = (res: SimResult, kind: 'read' | 'write'): number => res.verdict.checks.find((c) => c.req.type === 'success' && c.req.kinds?.[0] === kind)!.value
+  const advice = (res: SimResult, design: Design, level: Level): string => pt.advise(res.verdict.causes[0], design, scopeOf(levelById(level.id), design)).fix
+
+  it('1: com dois servidores nada se perde, porque o aplicativo insiste, mas as consultas demoram', () => {
+    const { res } = attempt('api-1', (d) => api(d, 1, { servers: 2 }))
+    expect(success(res)).toBe(1)
+    expect(failed(res)).toEqual(['p95'])
+    expect(time(res)).toBeGreaterThan(3500)
+    expect(passes('api-1', 1, { servers: 2 })).toBeLessThanOrEqual(1)
+  })
+
+  it('1: com as pausas, a demora de quem foi recusado conta no servidor que recusou, e não no banco que atendeu depois', () => {
+    // Recusada por um servidor lotado, a consulta espera a pausa e passa pelo banco na tentativa
+    // seguinte. Sem contar a pausa em quem recusou, o laudo dizia que a espera foi no banco e
+    // mandava pôr uma réplica, que aqui não muda nada.
+    const { res, design } = attempt('api-1', (d) => api(d, 1, { servers: 2, retry: 'wait' }))
+    expect(failed(res)).toEqual(['p95'])
+    const late = res.verdict.causes.filter((c) => c.reason === 'late')
+    expect(late.length).toBeGreaterThan(0)
+    expect(late.map((c) => design.nodes[c.node].kind)).toEqual(late.map(() => 'server'))
+  })
+
+  it('1: o cache não ajuda: cada consulta é de uma cobrança diferente, e ele quase não acerta', () => {
+    expect(passes('api-1', 1, { servers: 2, cache: true })).toBe(0)
+    const { res, design, level } = attempt('api-1', (d) => api(d, 1, { cache: true }))
+    const { hits, misses } = res.stats[design.nodes.findIndex((n) => n.kind === 'cache')]
+    expect(hits / (hits + misses)).toBeLessThan(0.15)
+    expect(unhelpful(res, design, level).map((u) => `${design.nodes[u.node].id}:${u.why}`)).toEqual(['cache-1:no-hit'])
+    // Com três servidores ele só custa: o orçamento não deixa.
+    expect(failed(res)).toEqual(['budget'])
+  })
+
+  it('1 e 2: enquanto nada falha, tanto faz o que o aplicativo faz sem resposta', () => {
+    for (const [id, step] of [['api-1', 1], ['api-2', 2]] as const) {
+      for (const retry of CHOICES.retry.options) expect(attempt(id, (d) => api(d, step, { retry })).res.verdict.passed, `${id}, ${retry}`).toBe(true)
+    }
+  })
+
+  it('1 a 3: um servidor sem o fio da operadora reprova, e o aplicativo não insiste nesse erro', () => {
+    for (const [id, step, servers] of [['api-1', 1, 3], ['api-2', 2, 4], ['api-3', 3, 6]] as const) {
+      for (let n = 1; n <= servers; n++) {
+        const { res, design } = attempt(id, (d) => {
+          api(d, step, { breaker: false })
+          d.unwire(`server-${n}`, 'partner-1')
+        })
+        // Não precisa de um requisito só pra isso: a cobrança que cai nele se perde, e a conta dos atendidos reprova.
+        expect(failed(res), `${id}, servidor ${n}`).toContain('success')
+        expect(res.verdict.causes[0].reason, `${id}, servidor ${n}`).toBe('no-partner')
+        expect(design.nodes[res.verdict.causes[0].node].id).toBe(`server-${n}`)
+        // É um erro definitivo: a cobrança que cai nele logo de cara se perde ali, sem outra tentativa.
+        expect(res.reqs.some((r) => r.reason === 'no-partner' && !r.bot && r.tries === 1)).toBe(true)
+      }
+    }
+  })
+
+  it('2: o desenho da etapa 1 não aguenta a loja em laço, e o laudo manda pôr o limitador', () => {
+    const { res, design, level } = attempt('api-2', (d) => api(d, 1))
+    expect(failed(res)).toEqual(['success', 'p95'])
+    expect(success(res)).toBeLessThan(0.7)
+    expect(advice(res, design, level)).toContain('um limitador')
+    // Aqui nada fica lento: o laudo não fala de disjuntor.
+    expect(advice(res, design, level)).not.toContain('disjuntor')
+  })
+
+  it('a linha do laudo conta o pedido que se perdeu de vez, e não cada recusa da peça, que recusou também as outras tentativas', () => {
+    const { res, design } = attempt('api-2', (d) => api(d, 1))
+    const [first] = res.verdict.causes
+    expect(first.reason).toBe('overload')
+    const tries = (c: Cause) => ('tries' in c ? c.tries : undefined)
+    expect(tries(first)).toBe(3)
+    const line = pt.cause(first, design, pt.requests)
+    expect(line).toMatch(/^\d+ pedidos se perderam no Servidor [A-C]: o aplicativo tentou de novo, e na última tentativa as vagas estavam ocupadas e a fila de espera cheia\.$/)
+    expect(line).not.toContain('recusou')
+    expect(pt.mark(first)).toBe(`${first.count} perdidos aqui`)
+    // A peça mostra bem mais recusas do que a linha tem de pedidos perdidos.
+    expect(res.stats[first.node].rejected).toBeGreaterThan(first.count * 2)
+    // Sem tentar de novo, cada pedido é recusado uma vez só, e a linha volta a dizer "recusou".
+    const once = attempt('api-2', (d) => api(d, 1, { retry: 'never' }))
+    expect(tries(once.res.verdict.causes[0])).toBe(1)
+    expect(pt.cause(once.res.verdict.causes[0], once.design, pt.requests)).toMatch(/^O Servidor [A-C] recusou \d+ pedidos: /)
+  })
+
+  it('2: com mais um servidor e o cache, e ainda sem o limitador, os servidores lotam esperando o banco, que está cheio de pedido da loja em laço', () => {
+    const { res, design, level } = attempt('api-2', (d) => api(d, 2, { limiter: false }))
+    const [first] = res.verdict.causes
+    expect(design.nodes[first.behind!].kind).toBe('db')
+    expect(first.load?.parts[0].kind).toBe('bot')
+    expect(advice(res, design, level)).toContain('um limitador')
+    expect(advice(res, design, level)).not.toMatch(/mais servidores|uma réplica/)
+  })
+
+  it('2: sem o limitador, nem os seis servidores e o cache seguram', () => {
+    const { res } = attempt('api-2', (d) => api(d, 2, { limiter: false, servers: 6 }))
+    expect(success(res)).toBeLessThan(0.8)
+    expect(passes('api-2', 2, { limiter: false, servers: 6 })).toBe(0)
+  })
+
+  it('2: o que o limitador deixa passar ainda ocupa vaga: com três servidores as consultas demoram', () => {
+    const { res } = attempt('api-2', (d) => api(d, 2, { servers: 3 }))
+    expect(success(res)).toBe(1)
+    expect(failed(res)).toEqual(['p95'])
+    expect(passes('api-2', 2, { servers: 3 })).toBeLessThanOrEqual(1)
+  })
+
+  it('2: agora as consultas se repetem, e o cache acerta a maior parte', () => {
+    const { res, design } = attempt('api-2', (d) => api(d, 2))
+    const { hits, misses } = res.stats[design.nodes.findIndex((n) => n.kind === 'cache')]
+    expect(hits / (hits + misses)).toBeGreaterThan(0.6)
+  })
+
+  it('2: sem o cache as consultas demoram; um servidor a mais no lugar dele não cabe; a réplica não resolve', () => {
+    expect(failed(attempt('api-2', (d) => api(d, 2, { cache: false })).res)).toEqual(['p95'])
+    expect(passes('api-2', 2, { cache: false })).toBeLessThanOrEqual(1)
+    expect(failed(attempt('api-2', (d) => api(d, 2, { cache: false, servers: 5 })).res)).toEqual(['budget'])
+    // A réplica divide leitura, e o que pesa aqui é cobrança: nem fora do orçamento ela dá o tempo.
+    expect(failed(attempt('api-2', (d) => api(d, 2, { cache: false, replica: true })).res)).toEqual(['p95', 'budget'])
+  })
+
+  it('3: o desenho da etapa 2 reprova, e a primeira linha do laudo é o servidor esperando a operadora', () => {
+    const { res, design, level } = attempt('api-3', (d) => api(d, 2))
+    expect(failed(res)).toEqual(['success', 'success', 'p95'])
+    const [first] = res.verdict.causes
+    expect(design.nodes[first.node].kind).toBe('server')
+    expect(design.nodes[first.behind!].kind).toBe('partner')
+    expect(rootOf(first, design)).toBe('waiting')
+    expect(advice(res, design, level)).toContain('Um disjuntor')
+  })
+
+  it('3: sem o disjuntor, nem os seis servidores: as pausas salvam as cobranças, e as consultas demoram', () => {
+    const { res, design, level } = attempt('api-3', (d) => api(d, 3, { breaker: false }))
+    expect(served(res, 'write')).toBeGreaterThanOrEqual(0.95)
+    expect(failed(res)).toEqual(['p95'])
+    expect(time(res)).toBeGreaterThan(6000)
+    // Não há mais servidor pra pôr, e o que ficou pra depois volta com a operadora já normal: a
+    // conta de quem segurava não acha ninguém. O conselho dá o nome da peça pelo desenho.
+    expect(advice(res, design, level)).toMatch(/^Não há como dar mais vagas/)
+    expect(advice(res, design, level)).toMatch(/E aqui o servidor chama direto o serviço de fora, que fica lento no ensaio: um disjuntor entre os dois desiste cedo e devolve a vaga\.$/)
+    for (const retry of CHOICES.retry.options) expect(passes('api-3', 3, { breaker: false, retry }), retry).toBe(0)
+  })
+
+  it('3: com o disjuntor, o que falta são as cobranças: sem insistir ou insistindo na hora, reprova só nelas', () => {
+    const rates = (['never', 'now'] as const).map((retry) => {
+      const { res, design, level } = attempt('api-3', (d) => api(d, 3, { retry }))
+      expect(failed(res), retry).toEqual(['success'])
+      expect(served(res, 'read'), retry).toBe(1)
+      // O corte é do disjuntor, de propósito, e aqui ele tem saída: a escolha do aplicativo.
+      const [first] = res.verdict.causes
+      expect(first.reason, retry).toBe('breaker-open')
+      expect(rootOf(first, design), retry).toBe('guard')
+      // Tentando de novo, o disjuntor recusa cada tentativa: a linha conta a cobrança perdida, e não as recusas dele.
+      const line = pt.cause(first, design, { ...pt.requests, ...pt.cases.api.requests })
+      if (retry === 'now') expect(line).toMatch(/^\d+ cobranças se perderam no Disjuntor: o aplicativo tentou de novo, e na última tentativa ele ainda estava aberto\.$/)
+      else expect(line).toMatch(/^O Disjuntor recusou \d+ pedidos na hora: estava aberto, protegendo os servidores\.$/)
+      expect(advice(res, design, level), retry).toContain('clique nos usuários')
+      // Quem segue o conselho troca cobrança perdida por uma onda de cobranças voltando: o laudo avisa.
+      expect(advice(res, design, level), retry).toContain('As tentativas adiadas voltam juntas quando o disjuntor fecha')
+      expect(passes('api-3', 3, { retry }), retry).toBe(0)
+      return served(res, 'write')
+    })
+    // Não insistir perde mais do que insistir na hora, e nenhum dos dois chega perto do que a prancha pede.
+    const [never, now] = rates
+    expect(never).toBeLessThan(0.8)
+    expect(now).toBeGreaterThan(never)
+    expect(now).toBeLessThan(0.92)
+  })
+
+  it('3: com as pausas, toda cobrança passa: uma das tentativas chega com o disjuntor fechado', () => {
+    const { res } = attempt('api-3', (d) => api(d, 3))
+    expect(served(res, 'write')).toBe(1)
+    const events = (code: string) => res.events.filter((e) => e.code === code).map((e) => e.t)
+    const [slow] = events('slow')
+    const [fast] = events('fast')
+    const [reset] = events('reset')
+    // A operadora fica lenta por 4 segundos (o número das contas), e o disjuntor só fecha uns 6
+    // segundos depois de ela travar: é o tempo em que as três tentativas na hora se gastam.
+    expect(fast - slow).toBe(4000)
+    expect(reset - slow).toBeGreaterThan(5500)
+    expect(reset - slow).toBeLessThan(7000)
+  })
+
+  it('3: dos dois servidores a mais, o quinto é do movimento e do disjuntor no caminho, e o sexto é da onda da volta', () => {
+    for (const servers of [4, 5]) expect(failed(attempt('api-3', (d) => api(d, 3, { servers })).res), `${servers} servidores`).toContain('p95')
+    expect(passes('api-3', 3, { servers: 4 })).toBe(0)
+    // Sem a operadora travar, quatro já não dão o tempo, e cinco dão: é o que a dica 3 diz.
+    const calm = { ...levelById('api-3'), events: [] }
+    const run = (servers: number) => {
+      const draft = new Draft(calm)
+      api(draft, 3, { servers })
+      return runTest(draft.design, calm)
+    }
+    expect(failed(run(4))).toEqual(['p95'])
+    expect(run(5).verdict.passed).toBe(true)
+  })
+
+  it('3: sem o limitador ou sem o cache reprova, e não é questão de sorte', () => {
+    for (const o of [{ limiter: false }, { cache: false }]) {
+      expect(attempt('api-3', (d) => api(d, 3, o)).res.verdict.passed, JSON.stringify(o)).toBe(false)
+      expect(passes('api-3', 3, o), JSON.stringify(o)).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('1 a 3: a referência responde as consultas longe do limite, em qualquer semente', () => {
+    for (const id of ['api-1', 'api-2', 'api-3']) {
+      const level = levelById(id)
+      const design = solve(level)
+      for (let seed = 1; seed <= 12; seed++) expect(time(runTest(design, { ...level, seed })), `${id}, semente ${seed}`).toBeLessThan(2950)
+    }
+  })
+
+  it('a escolha do aplicativo vale nas três etapas: o desenho da última abre nas outras duas sem se perder', () => {
+    const last = solve(levelById('api-3'))
+    for (const id of ['api-1', 'api-2']) {
+      const opened = restore(last, levelById(id))
+      expect(opened.nodes.length, id).toBe(last.nodes.length)
+      expect(opened.nodes.find((n) => n.kind === 'client')?.retry, id).toBe('wait')
+    }
+  })
+
+  it('da etapa 2 pra 3 entram três peças, e muda a escolha do aplicativo', () => {
+    const [before, after] = ['api-2', 'api-3'].map((id) => solve(levelById(id)))
+    const count = (d: Design, kind: string) => d.nodes.filter((n) => n.kind === kind).length
+    expect(['server', 'breaker'].map((kind) => count(after, kind) - count(before, kind))).toEqual([2, 1])
+    expect(after.nodes.length - before.nodes.length).toBe(3)
+    const how = (d: Design) => d.nodes.find((n) => n.kind === 'client')?.retry ?? 'now'
+    expect([how(before), how(after)]).toEqual(['now', 'wait'])
+  })
+
+  it('as etapas dividem o desenho: a resposta de uma etapa é o começo da próxima', () => {
+    const steps = ['api-1', 'api-2', 'api-3'].map((id) => solve(levelById(id)))
     for (let i = 1; i < steps.length; i++) for (const node of steps[i - 1].nodes) expect(steps[i].nodes.map((n) => n.id)).toContain(node.id)
   })
 })

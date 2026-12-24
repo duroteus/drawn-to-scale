@@ -87,6 +87,14 @@ export function heldBy(run: SimRun, design: Design, level: Level, node: number, 
   }
   const most = called.reduce<(typeof called)[number] | null>((best, piece) => (!best || piece.share > best.share ? piece : best), null)
   if (!most || most.share < reqs.length * HELD) return undefined
+  if (level.retry) {
+    // Com o aplicativo tentando de novo, um pedido atravessa pausas e outras tentativas: do
+    // primeiro ao último deles passa bem mais tempo do que a peça segurou, e isso não é folga.
+    // Aí vale só a conta de cada pedido. E o serviço de fora lento vem na frente do banco cheio:
+    // é ele que deixa as tentativas pra depois, e elas é que enchem o banco quando voltam.
+    const outside = called.find((piece) => design.nodes[piece.i].kind === 'partner' && piece.share >= reqs.length * HELD)
+    return (outside ?? most).i
+  }
   const [first, last] = span(Math.min(...reqs.map((r) => r.t0)), Math.max(...reqs.map((r) => r.t1)))
   return held(most, first, last) >= STEADY ? most.i : undefined
 }

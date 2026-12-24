@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import { restore } from '../engine/design.ts'
-import { SIZABLE, SIZE_COSTS, SPECS } from '../engine/pieces.ts'
+import { CHOICES, SIZABLE, SIZE_COSTS, SPECS } from '../engine/pieces.ts'
 import type { Design, PieceKind, PieceNode, Size } from '../engine/types.ts'
 import { SHEETS } from './levels.ts'
 import { scoreDesign } from './score.ts'
+import type { Score } from './score.ts'
 import { GOLD, GOLD_SUCCESS } from './medals.ts'
 import type { Gold } from './medals.ts'
 
@@ -96,7 +97,12 @@ test('o ouro de cada folha bate com GOLD', () => {
       combos = next
     }
     const budget = level.requirements.find((r) => r.type === 'budget')?.max ?? Infinity
-    combos = combos.filter((c) => c.cost <= budget).sort((a, b) => a.cost - b.cost)
+    // Fica de fora o que não tem como ser o mais barato que passa: sem servidor ou sem banco
+    // ninguém é atendido, e servidor a mais sem balanceador não recebe pedido nenhum (a mesma
+    // montagem sem ele dá o mesmo ensaio e custa menos).
+    const count = (c: (typeof combos)[number], kind: PieceKind) => c.pick[kind].sizes.length
+    const viable = (c: (typeof combos)[number]) => count(c, 'server') > 0 && count(c, 'db') > 0 && (count(c, 'server') === 1 || count(c, 'lb') > 0)
+    combos = combos.filter((c) => c.cost <= budget && viable(c)).sort((a, b) => a.cost - b.cost)
     let cheapest: number | null = null
     let top: { cost: number; success: number } | null = null
     let gold: Gold | null = null
@@ -123,8 +129,16 @@ test('o ouro de cada folha bate com GOLD', () => {
         nodes.push(...all)
         x += 120
       }
-      const s = scoreDesign(level.id, restore(wire(nodes), level))
-      if (!s?.passed) continue
+      // Onde o jogador escolhe o que o aplicativo faz sem resposta, trocar não custa nada: vale a
+      // escolha que atende mais. As outras só são ensaiadas se a de sempre não chega no ouro.
+      let s: Score | null = null
+      for (const retry of CHOICES.retry.open(level) ? CHOICES.retry.options : [undefined]) {
+        const drawn = nodes.map((n) => (n.kind === 'client' && retry && retry !== CHOICES.retry.options[0] ? { ...n, retry } : n))
+        const tried = scoreDesign(level.id, restore(wire(drawn), level))
+        if (tried?.passed && (!s || tried.success > s.success)) s = tried
+        if (s && s.success >= GOLD_SUCCESS) break
+      }
+      if (!s) continue
       cheapest ??= s.cost
       if (s.success >= GOLD_SUCCESS) gold = { cost: s.cost, success: GOLD_SUCCESS }
       else if (!top || s.success > top.success) top = { cost: s.cost, success: s.success }

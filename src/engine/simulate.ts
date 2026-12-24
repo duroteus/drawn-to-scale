@@ -1235,8 +1235,14 @@ export function simulate(design: Design, level: Level): SimRun {
     })
     call(client, entry, 'req', mine, (r) => {
       if (!close()) return
-      if (r.ok || last) return settle(req, r)
+      // O servidor que não tem como chamar o serviço de fora devolve um erro definitivo: não é
+      // lotação nem lentidão, que passam. O aplicativo não insiste num erro desses.
+      if (r.ok || last || r.reason === 'no-partner') return settle(req, r)
       refused.set(req.id, r)
+      // A pausa que vem agora é por conta da peça que recusou por estar lotada: o tempo dela conta
+      // lá, e não na peça que por acaso atender a tentativa seguinte. Só nas pranchas de vagas
+      // contadas: nas de máquina, quem lota é a memória, e o laudo delas já conta de outro jeito.
+      if (!packets && r.reason === 'overload') enter(mine, rts[r.at])
       again()
     })
   }

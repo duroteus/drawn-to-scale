@@ -68,7 +68,7 @@ O custo mensal pra P, M e G é de R$ 100 / 220 / 500 por servidor, R$ 200 / 440 
 
 ## Entrevistas
 
-Cada uma das cinco entrevistas começa liberada no índice de pranchas. Você desenha a solução com as peças e o orçamento disponíveis. A aprovação abre a próxima etapa do caso com o mesmo desenho e um novo problema. Cada pedido no ensaio representa 50 pedidos reais (`INTERVIEW_SCALE`).
+Cada uma das seis entrevistas começa liberada no índice de pranchas. Você desenha a solução com as peças e o orçamento disponíveis. A aprovação abre a próxima etapa do caso com o mesmo desenho e um novo problema. Cada pedido no ensaio representa 50 pedidos reais (`INTERVIEW_SCALE`).
 
 Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime o tráfego e o armazenamento com os dados do enunciado. **Como faço essa conta?** mostra o caminho. Preencha uma ou mais respostas e escolha **Conferir**. Vale de metade até o dobro da referência. Abra a correção pra ver a conta completa ou use **Rever as contas** pra voltar depois.
 
@@ -81,6 +81,7 @@ Na primeira etapa, **Fazer as contas** abre um treino opcional, sem nota. Estime
 | Upload de vídeo | O básico (CDN pra assistir, fila pra enviar) · Um vídeo viralizou (CDN e cache) · Um servidor caiu (folga pra perder um) |
 | Loja em promoção | O básico (três pedidos, três caminhos) · A promoção (cache pro que se repete, fila pro que demora) · Tudo junto (réplica, limitador e disjuntor: a última etapa pede os doze tipos de peça) |
 | Feed de rede social | O básico (leitura que não se repete: réplica, e não cache) · Alguém famoso posta (fila pras entregas, cache pra postagem que todo mundo abre) · O banco cai no meio da entrega (segunda réplica, e os workers ligados nela) |
+| API pública | O básico (cada cobrança prende a vaga esperando a operadora do cartão) · Um cliente em laço (limitador como cota por cliente, cache pras consultas que se repetem) · A operadora engasga (disjuntor, e o aplicativo tentando de novo com pausas que dobram) |
 
 ## Modo avançado
 
@@ -245,7 +246,7 @@ Os textos das pranchas citam os números das peças direto de `SPECS`, pra não 
 
 - Pra criar uma entrevista, registre o caso em `CASE_IDS`, as etapas em `STAGE_IDS` e `CASES`, e as estimativas em `ESTIMATES` no arquivo `src/game/levels.ts`. Inclua os textos em `levels` e `cases` nos dois idiomas, as soluções de referência e as metas de ouro de cada etapa.
 - Pra criar um desafio avançado, inclua o identificador em `ADVANCED_IDS` e a prancha em `ADVANCED`, com pacotes (`packets`) e pesos (`weights`). Escreva os textos em `levels` e `advanced` nos dois idiomas, a solução de referência e os testes. Veja `src/game/points.test.ts` e `src/game/balance.test.ts`.
-- As escolhas que não são de máquina ficam em `CHOICES` (`src/engine/pieces.ts`). A do balanceador existe em todo desafio avançado. As outras só aparecem na prancha que tem a regra delas: `retry` pras tentativas do aplicativo e `expires` pra validade da cópia no cache.
+- As escolhas que não são de máquina ficam em `CHOICES` (`src/engine/pieces.ts`). A do balanceador existe em todo desafio avançado. As outras só aparecem na prancha que tem a regra delas: `retry` pras tentativas do aplicativo (também na entrevista da API pública) e `expires` pra validade da cópia no cache.
 
 ## Criar uma peça
 

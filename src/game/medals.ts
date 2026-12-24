@@ -63,6 +63,9 @@ export const GOLD: Record<Exclude<LevelId, AdvancedId>, Gold> = {
   'feed-1': { cost: 700, success: 0.99 },
   'feed-2': { cost: 1150, success: 0.99 },
   'feed-3': { cost: 1490 },
+  'api-1': { cost: 540, success: 0.99 },
+  'api-2': { cost: 760, success: 0.99 },
+  'api-3': { cost: 1010, success: 0.99 },
 }
 
 /** Até quanto acima do custo do ouro ainda é prata. */

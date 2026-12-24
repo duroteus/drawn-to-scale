@@ -1,4 +1,4 @@
-import type { Design, Level, MachineId, PieceKind, PieceNode, Size, Wire } from '../engine/types.ts'
+import type { Design, Level, MachineId, PieceKind, PieceNode, Requirement, Size, Wire } from '../engine/types.ts'
 
 /**
  * As pranchas do jogo. Cada uma é só dado: o que já vem desenhado, o tráfego do
@@ -28,7 +28,7 @@ export const PROJECT_IDS = [
 ] as const
 
 /** As entrevistas: casos clássicos de entrevista de projeto de sistemas. */
-export const CASE_IDS = ['encurtador', 'notificacoes', 'video', 'loja', 'feed'] as const
+export const CASE_IDS = ['encurtador', 'notificacoes', 'video', 'loja', 'feed', 'api'] as const
 
 export type CaseId = (typeof CASE_IDS)[number]
 
@@ -49,6 +49,9 @@ export const STAGE_IDS = [
   'feed-1',
   'feed-2',
   'feed-3',
+  'api-1',
+  'api-2',
+  'api-3',
 ] as const
 
 /**
@@ -543,6 +546,42 @@ const FAMOUS: [number, number][] = [[0, 0], [8, 0], [11, 5], [26, 5]]
 /** As entregas de sempre, e aos 10 s as da postagem famosa: 4 por segundo durante 4 segundos. */
 const deliveries = (steady: number): [number, number][] => [[0, steady], [10, steady], [10, 4], [14, 4], [14, steady], [26, steady]]
 
+/**
+ * A API pública de pagamentos. Quem chama é o aplicativo de outras empresas, e programa insiste:
+ * por isso as três etapas têm a escolha do que ele faz sem resposta (`retry`), e o desenho
+ * guardado com ela vale em todas. A folha começa com os usuários e a operadora do cartão, que
+ * é de fora: com ela na folha, toda cobrança depende dela. As máquinas não mudam de tamanho,
+ * pelo mesmo motivo da loja.
+ *
+ * Com o aplicativo insistindo, quase nada dá erro: o que falta de máquina aparece como demora.
+ * Por isso as três etapas medem o tempo das consultas.
+ *
+ * O requisito de toda cobrança passar pelo parceiro, que a loja tem, aqui não faz falta: o
+ * servidor sem o fio devolve um erro que o aplicativo não repete (ver `attempt`, no motor), e a
+ * cobrança que cai nele se perde ali mesmo.
+ */
+const API = {
+  preset: design([p('client', 1, 40, 300), p('partner', 1, 960, 20)], []),
+  // A réplica está na lista, mas não resolve: o que pesa aqui é cobrança, e réplica não grava.
+  inventory: { limiter: 1, lb: 1, server: 6, cache: 1, db: 1, replica: 1, breaker: 1 },
+  resize: false,
+  // Uma cobrança sem espera leva uns 3 s: 5 s dão folga. São três tentativas, e as pausas são
+  // de 2 s e 4 s: cobrem os 5 s que o disjuntor leva pra voltar a deixar passar.
+  retry: { answer: 5, tries: 3, pause: 2, patience: 20 },
+} satisfies Pick<Level, 'preset' | 'inventory' | 'resize' | 'retry'>
+/** Como o aplicativo das lojas insiste na API pública: os textos citam estes números. */
+export const API_RETRY = API.retry
+/** Na primeira etapa cada consulta é de uma cobrança diferente: o cache não ajuda. */
+const LOOKUPS = { count: 400, skew: 0 }
+/** Da segunda em diante o aplicativo da loja confere a mesma cobrança várias vezes, até ela ser aprovada. */
+const POLLING = { count: 30, skew: 1.2 }
+/** O movimento da API sobe dos 4 aos 8 s e fica lá até o fim. */
+const calls = (before: number, during: number, end: number): [number, number][] => [[0, before], [4, before], [8, during], [end, during]]
+/** A loja em laço: o sistema dela manda a mesma cobrança sem parar, tudo do mesmo endereço. */
+const loop = (from: number, end: number): [number, number][] => [[0, 0], [from, 0], [from + 1, 10], [end, 10]]
+/** O que o contrato da API promete: 95% das consultas em até 3 s. */
+const QUICK: Requirement = { type: 'p95', max: 3000, kinds: ['read'] }
+
 export const CASES: Record<CaseId, CaseStage[]> = {
   encurtador: [
     {
@@ -1027,6 +1066,104 @@ export const CASES: Record<CaseId, CaseStage[]> = {
       ],
     },
   ],
+  api: [
+    {
+      // O básico: consulta e cobrança. A cobrança espera a operadora e depois o banco: ocupa a
+      // vaga do servidor por quase 2 s, mais que o dobro de uma consulta. Com dois servidores
+      // nada se perde (o aplicativo insiste), mas as consultas demoram.
+      ...API,
+      kind: 'case',
+      case: 'api',
+      id: 'api-1',
+      number: 1,
+      seed: 401,
+      duration: 26,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: calls(1.25, 2.5, 26), keys: LOOKUPS },
+          { kind: 'write', rate: calls(1, 2, 26) },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 4, tone: 'calm' },
+        { from: 4, to: 26, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        QUICK,
+        { type: 'budget', max: 560 },
+      ],
+    },
+    {
+      // Um cliente em laço: o sistema de uma loja manda a mesma cobrança sem parar. Cobrança não
+      // se guarda no cache, e a réplica não grava: só o limitador segura. A cota que ele deixa
+      // passar ainda ocupa vagas (mais um servidor). E as lojas passaram a conferir a mesma
+      // cobrança várias vezes: essa consulta se repete, e aí é o cache.
+      ...API,
+      kind: 'case',
+      case: 'api',
+      id: 'api-2',
+      number: 2,
+      seed: 402,
+      duration: 26,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: calls(1.75, 3.5, 26), keys: POLLING },
+          { kind: 'write', rate: calls(1, 2, 26) },
+          { kind: 'write', rate: loop(9, 26), bot: true },
+        ],
+      },
+      events: [],
+      phases: [
+        { from: 0, to: 9, tone: 'calm' },
+        { from: 9, to: 26, tone: 'chaos' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99 },
+        QUICK,
+        // Sem o cache, um quinto servidor no lugar dele dá o tempo, por R$ 800: é o orçamento que não deixa.
+        { type: 'budget', max: 780 },
+      ],
+    },
+    {
+      // A operadora engasga. O disjuntor devolve o erro rápido, e o aplicativo tenta de novo
+      // depois de uma pausa: a cobrança passa quando a operadora volta. São dois servidores a
+      // mais. O quinto já faz falta sem o acidente: o movimento cresceu, e pelo disjuntor cada
+      // cobrança segura a vaga um pouco mais. O sexto é pra onda: na volta, as cobranças que
+      // esperavam chegam junto com as novas.
+      ...API,
+      kind: 'case',
+      case: 'api',
+      id: 'api-3',
+      number: 3,
+      seed: 403,
+      duration: 30,
+      drain: 10,
+      traffic: {
+        [USERS]: [
+          { kind: 'read', rate: calls(1.75, 3.5, 30), keys: POLLING },
+          { kind: 'write', rate: calls(1.15, 2.3, 30) },
+          { kind: 'write', rate: loop(5, 30), bot: true },
+        ],
+      },
+      events: [{ at: 12, type: 'slow', target: { id: 'partner-1' }, recoverAfter: 4 }],
+      phases: [
+        { from: 0, to: 12, tone: 'calm' },
+        { from: 12, to: 16, tone: 'chaos' },
+        { from: 16, to: 30, tone: 'peak' },
+      ],
+      requirements: [
+        { type: 'success', min: 0.99, kinds: ['read'] },
+        // Na Loja bastava metade das compras. Aqui quem chama é um programa, e ele pode tentar de novo.
+        { type: 'success', min: 0.95, kinds: ['write'] },
+        QUICK,
+        { type: 'budget', max: 1030 },
+      ],
+    },
+  ],
 }
 
 /**
@@ -1072,6 +1209,12 @@ export const ESTIMATES: Record<CaseId, Estimate[]> = {
     { id: 'reads', answer: 35e6 / DAY, tolerance: 2 },
     { id: 'fanout', answer: 100 * 250, tolerance: 2 },
     { id: 'famous', answer: 800e3 / 1000, tolerance: 2 },
+  ],
+  // 9 milhões de cobranças por dia; a loja em laço manda uma cobrança a cada 2 milésimos de segundo; a operadora fica lenta por 4 segundos.
+  api: [
+    { id: 'writes', answer: 9e6 / DAY, tolerance: 2 },
+    { id: 'loop', answer: 1 / 0.002, tolerance: 2 },
+    { id: 'backlog', answer: (9e6 / DAY) * 4, tolerance: 2 },
   ],
 }
 

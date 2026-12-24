@@ -1,11 +1,11 @@
 import type { WireRefusal } from '../engine/design.ts'
 import { chosen, costAt, machineOf, MACHINES, memoryOf, RESILIENCE, specOf, SPECS, SPEED, TIMING, usesMachine } from '../engine/pieces.ts'
 import type { Cause, Design, PieceKind, PieceNode, SimEvent, Size } from '../engine/types.ts'
-import { INTERVIEW_SCALE } from '../game/levels.ts'
+import { API_RETRY, INTERVIEW_SCALE } from '../game/levels.ts'
 import type { AdvancedId, CaseId, LevelId, Tier } from '../game/levels.ts'
 import type { Reach, Remedy, Scope } from '../game/scope.ts'
 import { aliasOf, masked, provider } from './provider.ts'
-import { WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, inTen, namer, pairKey, reliefFor, requirementValue, sharesReads, worth } from './shared.ts'
+import { SLOT_MS, WORKER_TASK_MS, cap, count, createFormat, dataOf, helped, inTen, namer, pairKey, reliefFor, requirementValue, sharesReads, worth } from './shared.ts'
 import type { AdvancedText, CaseText, LevelText, Messages, PieceRef, PieceText, RequestWords, SheetWords, Vocab } from './types.ts'
 
 /**
@@ -367,13 +367,21 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
       return `${cap(pedidos)} sem ter pra onde ir: os usuários não estão ligados a nenhuma peça.`
     case 'no-db':
       return `${N} recebeu ${pedidos} sem ter banco pra consultar.`
-    case 'overload':
+    case 'overload': {
+      // O aplicativo tentou de novo: a peça recusou cada tentativa, e a linha conta só o pedido
+      // que se perdeu de vez. Dizer "recusou N" aqui faria o número brigar com o da peça.
+      if (c.tries !== undefined && c.tries > 1) {
+        const lost = `${cap(pedidos)} ${one ? 'se perdeu' : 'se perderam'} ${inThe(node)}: o aplicativo tentou de novo, e na última tentativa `
+        if (node.kind !== 'server') return `${lost}ainda chegava mais do que dava pra responder.`
+        return c.behind === undefined ? `${lost}as vagas estavam ocupadas e a fila de espera cheia.` : `${lost}as vagas estavam presas esperando ${the(design.nodes[c.behind])}.`
+      }
       if (node.kind === 'server') {
         return c.behind === undefined
           ? `${N} recusou ${pedidos}: vagas ocupadas e fila de espera cheia.`
           : `${N} recusou ${pedidos}: as vagas estavam presas esperando ${the(design.nodes[c.behind])}.`
       }
       return `${N} recusou ${count(c.count, 'operação', 'operações')}: chegou mais do que dava pra responder.`
+    }
     case 'memory':
       return c.behind === undefined
         ? `${N} recusou ${pedidos}: ${c.count === 1 ? 'ele não cabia' : 'eles não cabiam'} na memória.`
@@ -383,9 +391,15 @@ function cause(c: Cause, design: Design, requests: Vocab): string {
     case 'limited':
       return `${N} cortou ${pedidos}: vieram demais do mesmo endereço.`
     case 'breaker-open':
-      return `${N} recusou ${pedidos} na hora: estava aberto, protegendo os servidores.`
-    case 'breaker-timeout':
-      return `${N} desistiu de esperar o serviço de fora em ${pedidos}.`
+    case 'breaker-timeout': {
+      const open = c.reason === 'breaker-open'
+      // O aplicativo tentou de novo: o disjuntor recusou cada tentativa, e a linha conta só o que se perdeu de vez.
+      if (c.tries !== undefined && c.tries > 1) {
+        const lost = `${cap(count(c.count, requests.write.one, requests.write.many))} ${one ? 'se perdeu' : 'se perderam'} ${inThe(node)}: o aplicativo tentou de novo, e na última tentativa `
+        return open ? `${lost}ele ainda estava aberto.` : `${lost}ele desistiu de esperar o serviço de fora.`
+      }
+      return open ? `${N} recusou ${pedidos} na hora: estava aberto, protegendo os servidores.` : `${N} desistiu de esperar o serviço de fora em ${pedidos}.`
+    }
     case 'no-partner':
       return `${N} não tinha como chamar o serviço de fora em ${pedidos}.`
     case 'down':
@@ -435,7 +449,7 @@ function mark(c: Cause): string {
     case 'no-db':
       return 'sem banco'
     case 'overload':
-      return `recusou ${c.count}`
+      return c.tries !== undefined && c.tries > 1 ? `${c.count} ${c.count === 1 ? 'perdido' : 'perdidos'} aqui` : `recusou ${c.count}`
     case 'memory':
       return `faltou memória: ${c.count}`
     case 'fault':
@@ -443,7 +457,7 @@ function mark(c: Cause): string {
     case 'limited':
       return `cortou ${c.count}`
     case 'breaker-open':
-      return `aberto: recusou ${c.count}`
+      return c.tries !== undefined && c.tries > 1 ? `${c.count} ${c.count === 1 ? 'perdido' : 'perdidos'} aqui` : `aberto: recusou ${c.count}`
     case 'breaker-timeout':
       return `${c.count} sem resposta`
     case 'no-partner':
@@ -668,10 +682,24 @@ function missing(items: Remedy[], scope: Scope): string {
 /** Falta força num servidor que já veio comprado: só dá pra mudar o quanto chega nele. */
 const SHARE_LOAD = 'Esta máquina já está comprada, e não dá pra trocar. Pra evitar, divida os pedidos dela com mais servidores atrás de um balanceador, ou com servidores maiores.'
 
+/**
+ * O servidor chama direto um serviço de fora que fica lento no ensaio, numa prancha em que o
+ * aplicativo tenta de novo. Aí a espera se espalha: o que ficou pra depois volta quando o serviço
+ * já melhorou, e a conta de quem segurava cada pedido não acha mais ninguém. O desenho mostra o
+ * que ela não vê, e o conselho dá o nome da peça.
+ */
+function outsideDirectly(node: PieceNode, design: Design, scope: Scope): string {
+  const direct = design.wires.some((w) => w.from === node.id && design.nodes.find((n) => n.id === w.to)?.kind === 'partner')
+  if (scope.tries === undefined || !scope.stalls || !direct) return ''
+  return ' E aqui o servidor chama direto o serviço de fora, que fica lento no ensaio: um disjuntor entre os dois desiste cedo e devolve a vaga.'
+}
+
 /** Um servidor sem vaga: ou ganha mais vagas, ou perde trabalho. O que tirar dele depende do que o ensaio manda. */
 function relieveServer(node: PieceNode, design: Design, scope: Scope): { fix: string; needs: Remedy[] } {
   const needs: Remedy[] = node.locked ? ['lb'] : ['resize', 'lb']
   const less: string[] = []
+  const guard = outsideDirectly(node, design, scope)
+  if (guard) needs.push('breaker')
   if (scope.sends('read') && worth('cache', node, design, scope)) {
     needs.push('cache')
     less.push('um cache responde as leituras repetidas sem ir ao banco')
@@ -696,10 +724,10 @@ function relieveServer(node: PieceNode, design: Design, scope: Scope): { fix: st
     const fix = less.length
       ? `${stuck} Pra evitar, tire trabalho dele: ${format.list(less)}.`
       : `${stuck} Olhe o que está segurando as vagas dele: um pedido que espera outra peça responder ocupa a vaga o tempo todo.`
-    return { fix, needs: needs.filter((n) => n !== 'resize' && n !== 'lb') }
+    return { fix: `${fix}${guard}`, needs: needs.filter((n) => n !== 'resize' && n !== 'lb') }
   }
   const more = node.locked ? SHARE_LOAD : `Pra evitar, dá pra dar mais ${scope.machines ? 'núcleos' : 'vagas'} ao servidor: uma máquina maior, ou mais servidores atrás de um balanceador.`
-  return { fix: less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more, needs }
+  return { fix: `${less.length ? `${more} Também ajuda tirar trabalho dele: ${format.list(less)}.` : more}${guard}`, needs }
 }
 
 /** O que tira leitura do banco. Sem leitura no ensaio, nada disso serve. */
@@ -746,6 +774,20 @@ function repeatLess({ kind, short }: NonNullable<Cause['waste']>, node: PieceNod
   return helped(design, node, 'cache')
     ? `Pra evitar, só um pedido precisa ir ao banco: clique no cache pra escolher quem busca a cópia nova quando a antiga vence.${more}`
     : `Pra evitar, um cache guarda o que o banco montou e entrega a mesma cópia pra todo mundo, em vez de montar de novo a cada pedido.${more}`
+}
+
+/**
+ * O disjuntor cortou numa prancha em que o aplicativo pode tentar de novo: aí a perda tem saída,
+ * e qual é depende do que o aplicativo está fazendo. Sem essa escolha na prancha, não diz nada.
+ */
+function tryLater(design: Design, scope: Scope): string | null {
+  if (!scope.tries) return null
+  const how = chosen(design.nodes.find((n) => n.kind === 'client') ?? {}, 'retry')
+  // As tentativas que ficam pra depois voltam todas na mesma hora: quem segue o conselho precisa saber.
+  const wave = 'As tentativas adiadas voltam juntas quando o disjuntor fecha: os servidores precisam de folga pra essa onda.'
+  if (how === 'never') return `O aplicativo mostrou o erro e não tentou de novo. Pra evitar, clique nos usuários e escolha tentar de novo depois de uma pausa: uma das tentativas pode chegar com o disjuntor já fechado. ${wave}`
+  if (how === 'now') return `O aplicativo tentou de novo na hora, e as ${scope.tries} tentativas acabaram antes de o disjuntor fechar de novo. Pra evitar, clique nos usuários e escolha esperar entre uma tentativa e outra. ${wave}`
+  return `Não dá pra zerar: mesmo com as pausas, as ${scope.tries} tentativas destes pedidos acabaram antes de o disjuntor fechar de novo.`
 }
 
 /**
@@ -840,10 +882,16 @@ function advise(c: Cause, design: Design, scope: Scope): { fix: string; note: st
       )
     case 'limited':
       return say('Aqui o corte é o próprio conserto: é o limitador fazendo o trabalho dele. Só seria problema se cortasse gente de verdade.')
-    case 'breaker-open':
+    case 'breaker-open': {
+      const later = tryLater(design, scope)
+      if (later) return say(`Enquanto o serviço de fora estiver lento, o que depende dele falha: o disjuntor troca uma espera longa por um erro rápido. ${later}`)
       return say('Não dá pra zerar: enquanto o serviço de fora estiver lento, o que depende dele falha. O disjuntor troca uma espera longa por um erro rápido, e é isso que mantém o resto do site de pé.')
-    case 'breaker-timeout':
+    }
+    case 'breaker-timeout': {
+      const later = tryLater(design, scope)
+      if (later) return say(`São os pedidos que o disjuntor deixa passar pra perceber a lentidão e, depois, pra testar se o serviço voltou. ${later}`)
       return say('Não dá pra zerar: são os pedidos que o disjuntor precisa deixar passar pra perceber a lentidão e, depois, pra testar se o serviço voltou.')
+    }
     case 'no-partner':
       return node.kind === 'breaker'
         ? say('Pra evitar, puxe um fio do disjuntor até o serviço de fora.', ['partner'])
@@ -1428,6 +1476,66 @@ const levels: Record<LevelId, LevelText> = {
       body: 'A réplica não serve só pra dividir leitura: é ela que assume quando o principal cai. Mas a troca só vale pra quem conhece a réplica. O servidor ligado nos dois bancos continua gravando. O worker que só conhece o principal fica sem ter onde gravar, e a entrega para no meio. E depois da troca sobra um banco a menos: se a conta já estava justa, as leituras não cabem mais. Na entrevista, o fecho é esse: pra cada peça que pode cair, dizer quem assume, quem precisa saber disso e quanta folga sobra depois.',
     },
   },
+  'api-1': {
+    title: 'O básico',
+    ask: 'Projete uma API pública de pagamentos.',
+    story: [
+      'A pergunta: projete uma API de pagamentos. Lojas de outras empresas chamam a sua API pra cobrar no cartão e, depois, pra consultar se a cobrança foi aprovada. A pessoa clica em pagar na loja, e quem fala com você é o aplicativo da loja.',
+      'São uns 9 milhões de cobranças por dia. Quem aprova cada uma é a operadora do cartão, que é de outra empresa: o servidor chama a operadora e, quando ela responde, grava a cobrança. Ela já está na folha, com o nome de Parceiro.',
+      'O contrato da API promete resposta rápida. E o aplicativo insiste: quando fica sem resposta, manda o pedido de novo. Clique nos usuários pra ver como ele faz isso.',
+    ],
+    scenario: `O movimento sobe até 125 consultas e 100 cobranças por segundo. No ensaio, cada pedido vale ${INTERVIEW_SCALE} de verdade: 100 cobranças viram ${100 / INTERVIEW_SCALE}.`,
+    phases: ['Madrugada', 'Horário comercial'],
+    hints: [
+      'Comece pelo caminho dos dois pedidos. A consulta: usuários, servidor, banco. A cobrança passa antes pela operadora: ligue o servidor também no Parceiro.',
+      `A cobrança é o pedido que mais segura o servidor: ele espera a operadora e depois o banco, e a vaga fica presa por ${seconds(SLOT_MS.charge)}, contando a ida e a volta de cada chamada. Uma consulta ocupa ${seconds(SLOT_MS.read)}. Um servidor só não dá conta, e os usuários só conhecem um endereço: balanceador na frente de vários.`,
+      'Com dois servidores nada se perde, porque o aplicativo insiste, mas as consultas passam dos 3 s. São três servidores. E o Cache não ajuda aqui: quase toda consulta é de uma cobrança diferente.',
+    ],
+    lesson: {
+      title: 'O tempo dos outros é seu',
+      body: 'Numa API que depende de alguém de fora, o tempo desse alguém entra na sua conta: enquanto a operadora não responde, a vaga do servidor fica presa. Por isso uma cobrança pesa mais que o dobro de uma consulta, e é ela que mais ocupa os servidores. E repare no que acontece quando falta um servidor: como quem chama é um programa que tenta de novo, nenhum pedido se perde. O que aparece é demora. Numa API, olhe o tempo de resposta, e não só a taxa de erro.',
+    },
+  },
+  'api-2': {
+    title: 'Um cliente em laço',
+    ask: 'E se o sistema de uma loja mandar cobrança sem parar?',
+    story: [
+      'Pergunta de seguimento: a API cresceu. Agora o aplicativo das lojas confere a mesma cobrança várias vezes, até ela ser aprovada: as consultas passaram a se repetir.',
+      'E uma das lojas tem um defeito no sistema: ele entrou em laço e manda a mesma cobrança sem parar, tudo do mesmo endereço. Não é um ataque: é um cliente que paga, com um erro no programa. Mas vira um robô. Sozinho, manda cinco vezes as cobranças de todas as outras lojas juntas.',
+      `O plano de cada loja dá direito a ${limiter.cap * INTERVIEW_SCALE} cobranças por segundo. O que a loja em laço mandar além disso pode voltar com erro, e os pedidos dela não entram na conta. O que não pode é o defeito de um cliente derrubar os outros. O desenho é o da etapa anterior. Ele aguenta?`,
+    ],
+    scenario: `As consultas sobem pra 175 por segundo, com as mesmas 100 cobranças. Aos 9 s a loja em laço começa: mais 500 cobranças por segundo, de um endereço só (${500 / INTERVIEW_SCALE} no ensaio).`,
+    phases: ['API no ar', 'Loja em laço'],
+    hints: [
+      `Os pedidos da loja em laço são os que têm uma anteninha. Um Limitador de taxa deixa passar só ${limiter.cap} por segundo de cada endereço (${limiter.cap * INTERVIEW_SCALE} de verdade): é o limite do plano. Ele fica na entrada: ligue os usuários nele, e ele no balanceador.`,
+      'O que o limitador deixa passar ainda é cobrança, e cada uma prende uma vaga esperando a operadora. Com o limitador na folha, os três servidores viram quatro.',
+      'As consultas agora se repetem: um Cache guarda a resposta e tira esse peso dos servidores e do banco. Ligue todos os servidores nele. Cobrança o cache não guarda: cada uma precisa ir até a operadora.',
+    ],
+    lesson: {
+      title: 'Limite por cliente',
+      body: 'Numa API pública, o limitador não é só defesa contra inimigo: é a regra do contrato. Cada cliente tem a sua cota, e o que passa dela volta com erro da porta, sem chegar aos servidores. É isso que impede o defeito de um cliente de virar a queda de todos. Crescer pra aguentar o laço não dá: sem o limitador, nem os seis servidores da prancha seguram. Repare em duas coisas. Cache e limitador resolvem problemas diferentes: muita gente pedindo a mesma coisa é caso de cache, e um só pedindo demais é caso de limitador. E a cota não sai de graça: o que o limitador deixa passar ocupa vaga como qualquer pedido. O sistema se dimensiona pra cota de cada cliente, e não pro abuso.',
+    },
+  },
+  'api-3': {
+    title: 'A operadora engasga',
+    ask: 'E se a operadora do cartão ficar lenta?',
+    story: [
+      `Última pergunta: a loja em laço ainda não consertou o sistema, e o movimento cresceu mais um pouco. No meio do ensaio a operadora do cartão fica lenta por alguns segundos: em vez de responder na hora, leva ${secs(RESILIENCE.stall)}.`,
+      'Numa loja, a compra feita nessa hora se perde. Aqui quem chama é um programa, e ele pode tentar de novo: o contrato pede que 95% das cobranças passem mesmo assim, e que as consultas continuem rápidas.',
+      'Clique nos usuários pra escolher o que o aplicativo das lojas faz quando fica sem resposta: é você quem escreve a biblioteca que ele usa pra chamar a API.',
+    ],
+    scenario: 'As cobranças sobem pra 115 por segundo, com as mesmas 175 consultas e a loja em laço desde os 5 s. Dos 12 aos 16 s, a operadora do cartão fica lenta.',
+    phases: ['API no ar', 'Engasgo', 'Operadora de volta'],
+    hints: [
+      `Rode o desenho da etapa anterior e leia o laudo. Com a operadora lenta, cada cobrança prende uma vaga esperando. Um Disjuntor espera só ${seconds(RESILIENCE.wait)} e desiste: ligue cada servidor nele, e ele no Parceiro, no lugar dos fios diretos.`,
+      `Com o disjuntor, a cobrança falha rápido. Agora falta ela passar: clique nos usuários. Tentando na hora, as ${API_RETRY.tries} tentativas se gastam em uns 6 segundos, e o disjuntor ainda não fechou de novo. Esperando cada vez mais (${seconds(API_RETRY.pause * 1000)}, depois ${seconds(API_RETRY.pause * 2000)}), uma delas chega depois.`,
+      'Os servidores passam de quatro pra seis, por dois motivos. O movimento cresceu, e com o disjuntor no caminho cada cobrança segura a vaga um pouco mais: o quinto já faz falta com a operadora normal. O sexto é pra onda: quando o disjuntor fecha, as cobranças que esperavam voltam junto com as novas.',
+    ],
+    lesson: {
+      title: 'Errar rápido e tentar depois',
+      body: 'O disjuntor troca espera por erro: a cobrança falha rápido e a vaga volta pras consultas. Sozinho, ele só salva o resto. Quem salva a cobrança é quem chama: se o aplicativo tenta de novo depois de uma pausa, e cada pausa é o dobro da anterior, uma das tentativas chega com a operadora de volta. Tentar na hora recupera só uma parte: as tentativas acabam com o disjuntor ainda aberto. E nada disso sai de graça: quando a operadora volta, as cobranças adiadas chegam junto com as novas, e o sistema precisa de folga pra essa onda. Numa API de verdade há mais um cuidado: cada cobrança leva um número próprio (a chave de idempotência), pra uma segunda tentativa não cobrar duas vezes.',
+    },
+  },
 
   // ───────────── modo avançado ─────────────
 
@@ -1842,6 +1950,40 @@ const cases: Record<CaseId, CaseText> = {
         unit: 'entregas',
         how: 'Seguidores da conta ÷ seguidores por entrega.',
         explain: '800 mil ÷ 1.000 dá 800 entregas, todas de uma vez. No dia a dia são 25 por segundo: uma postagem só vale por mais de meio minuto de movimento normal.',
+      },
+    },
+  },
+  api: {
+    title: 'API pública',
+    about: 'Uma API de pagamentos que as lojas de outras empresas chamam. Quem chama é um programa, e programa insiste: um cliente com defeito e uma operadora lenta mostram o que isso muda.',
+    requests: {
+      read: { one: 'consulta', many: 'consultas', female: true },
+      write: { one: 'cobrança', many: 'cobranças', female: true },
+    },
+    given: [
+      ['9 milhões', 'de cobranças por dia'],
+      ['86.400', 'segundos por dia'],
+      ['0,002 s', 'entre uma cobrança e outra da loja em laço'],
+      ['4 s', 'de operadora lenta'],
+    ],
+    estimates: {
+      writes: {
+        question: 'Quantas cobranças por segundo, em média?',
+        unit: 'por segundo',
+        how: 'Cobranças por dia ÷ segundos de um dia.',
+        explain: '9 milhões por dia ÷ 86.400 segundos dá uns 104 por segundo. Arredondar pra 100 basta. E cada uma só fecha depois que a operadora do cartão responde.',
+      },
+      loop: {
+        question: 'O sistema de uma loja entra em laço e manda uma cobrança a cada 2 milésimos de segundo. Quantas por segundo?',
+        unit: 'por segundo',
+        how: '1 segundo ÷ o intervalo entre duas cobranças, em segundos (2 milésimos de segundo são 0,002 s).',
+        explain: '1 ÷ 0,002 dá 500 por segundo: quase cinco vezes as cobranças de todas as outras lojas juntas. Pra atender isso, o sistema teria que dar conta de quase seis vezes mais cobranças, por causa do defeito de um cliente só.',
+      },
+      backlog: {
+        question: 'A operadora do cartão fica lenta por 4 segundos. Quantas cobranças chegam nesse tempo?',
+        unit: 'cobranças',
+        how: 'Cobranças por segundo × segundos de operadora lenta.',
+        explain: 'Uns 104 por segundo × 4 segundos dá umas 420 cobranças. São as que chegam enquanto a operadora não responde na hora: o que acontece com elas depende do desenho.',
       },
     },
   },

@@ -331,6 +331,13 @@ function causes(run: SimRun, design: Design, level: Level, checks: Check[]): Cau
       c.after = (c.reason === 'timeout' ? level.retry.patience : level.retry.answer) * 1000
       if (c.reason === 'no-answer') c.tries = insists ? level.retry.tries : 1
     }
+    // Recusa numa prancha em que o aplicativo tenta de novo, com vagas contadas: o pedido só se
+    // perde quando a última tentativa é recusada, e a peça recusou bem mais vezes do que isso
+    // (cada tentativa conta nela). A linha do laudo precisa dizer que número é o dela. Vale pro
+    // servidor e pro banco lotados e pro disjuntor, que recusa de propósito.
+    if (level.retry && !level.packets && (c.reason === 'overload' || c.reason === 'breaker-open' || c.reason === 'breaker-timeout')) {
+      c.tries = design.nodes.some((n) => n.kind === 'client' && chosen(n, 'retry') !== 'never') ? level.retry.tries : 1
+    }
     if (!CROWDED.includes(c.reason)) continue
     const reqs = members.get(c) ?? []
     const kind = design.nodes[c.node].kind

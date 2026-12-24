@@ -46,8 +46,8 @@ export type MachineId = 'G1' | 'G2' | 'G4' | 'G8' | 'C2' | 'C4' | 'C8' | 'M2' | 
 export type Balance = 'round' | 'weighted' | 'least'
 
 /**
- * Modo avançado: o que o aplicativo dos usuários faz quando uma tentativa fica sem resposta
- * ou volta com erro.
+ * O que o aplicativo dos usuários faz quando uma tentativa fica sem resposta ou volta com erro,
+ * nas pranchas que deixam escolher (as do modo avançado e a entrevista da API pública).
  * - now: manda de novo na hora.
  * - never: não manda de novo, mostra o erro.
  * - wait: manda de novo, mas faz uma pausa antes, e cada pausa é o dobro da anterior.
@@ -232,7 +232,7 @@ export interface Level {
    * máquinas (CPU e memória) no lugar dos tamanhos P, M e G.
    */
   packets?: Partial<Record<ReqKind, Packet>>
-  /** Modo avançado: o aplicativo dos usuários tenta de novo, e o jogador escolhe como (`Retry`). */
+  /** O aplicativo dos usuários tenta de novo, e o jogador escolhe como (`Retry`). */
   retry?: RetryRules
   /** Modo avançado: a cópia do cache vence depois de tantos segundos, e o jogador escolhe quem busca a nova (`Refill`). */
   expires?: number
@@ -500,7 +500,11 @@ export interface Loss extends Blame {
   reason: FailReason
   /** true: são tarefas que não foram processadas (não pedidos recusados). */
   job: boolean
-  /** Desistência numa prancha em que o aplicativo tenta de novo: quantos ms se esperou, e em quantas tentativas. */
+  /**
+   * Numa prancha em que o aplicativo tenta de novo. Na desistência: quantos ms se esperou, e em
+   * quantas tentativas. Na recusa por lotação: só as tentativas, que é o que diz que o pedido
+   * foi recusado mais de uma vez antes de se perder.
+   */
   after?: number
   tries?: number
 }

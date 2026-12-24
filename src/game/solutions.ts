@@ -295,6 +295,9 @@ export const SOLUTIONS: Record<string, (d: Draft) => void> = {
   'feed-1': (d) => feed(d, 1),
   'feed-2': (d) => feed(d, 2),
   'feed-3': (d) => feed(d, 3),
+  'api-1': (d) => api(d, 1),
+  'api-2': (d) => api(d, 2),
+  'api-3': (d) => api(d, 3),
 }
 
 /**
@@ -521,4 +524,57 @@ export function feed(d: Draft, step: number, o: FeedOptions = {}): void {
     d.wire(queue, worker).wire(worker, db)
     if (o.backup ?? step >= 3) for (const r of replicas) d.wire(worker, r)
   }
+}
+
+/**
+ * A API pública de pagamentos. Etapa 1: balanceador, três servidores e banco, com as cobranças
+ * indo direto à operadora do cartão. Etapa 2 (um cliente em laço): limitador na entrada, cache
+ * pras consultas que passaram a se repetir e mais um servidor, que a cota do cliente em laço
+ * também ocupa. Etapa 3 (a operadora engasga): disjuntor entre os servidores e a operadora, o
+ * aplicativo esperando cada vez mais entre as tentativas, e mais dois servidores: um pro
+ * movimento, que cresceu, e outro pra onda de cobranças que chega quando ela volta.
+ */
+export interface ApiOptions {
+  servers?: number
+  limiter?: boolean
+  cache?: boolean
+  breaker?: boolean
+  replica?: boolean
+  /** O que o aplicativo faz sem resposta. Na última etapa, espera cada vez mais. */
+  retry?: Choices['retry']
+}
+
+export function api(d: Draft, step: number, o: ApiOptions = {}): void {
+  const OPERATOR = 'partner-1'
+  // Em camadas, da esquerda pra direita: a entrada numa linha só, os servidores em duas colunas
+  // desencontradas, e o que eles chamam numa coluna (disjuntor, cache e banco).
+  const spots: [number, number][] = [[430, 60], [430, 240], [430, 420], [560, 150], [560, 330], [560, 480]]
+  const lb = d.add('lb', 300, 300)
+  const servers = spots.slice(0, o.servers ?? [3, 4, 6][step - 1]).map(([x, y]) => d.add('server', x, y))
+  const db = d.add('db', 760, 340)
+  let entry = USERS
+  if (o.limiter ?? step >= 2) {
+    const limiter = d.add('limiter', 170, 300)
+    d.wire(entry, limiter)
+    entry = limiter
+  }
+  d.wire(entry, lb)
+  // A cobrança depende da operadora: os servidores chamam direto ou, na última etapa, pelo disjuntor.
+  let pay = OPERATOR
+  if (o.breaker ?? step >= 3) {
+    pay = d.add('breaker', 760, 20)
+    d.wire(pay, OPERATOR)
+  }
+  for (const s of servers) d.wire(lb, s).wire(s, db).wire(s, pay)
+  if (o.cache ?? step >= 2) {
+    const cache = d.add('cache', 760, 180)
+    for (const s of servers) d.wire(s, cache)
+  }
+  if (o.replica) {
+    const replica = d.add('replica', 900, 440)
+    d.wire(db, replica)
+    for (const s of servers) d.wire(s, replica)
+  }
+  const retry = o.retry ?? (step >= 3 ? 'wait' : 'now')
+  if (retry !== 'now') d.choose(USERS, 'retry', retry)
 }

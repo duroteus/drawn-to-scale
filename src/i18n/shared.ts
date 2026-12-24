@@ -17,6 +17,16 @@ export const cap = (text: string): string => text.charAt(0).toUpperCase() + text
 export const WORKER_TASK_MS = Math.floor((SPECS.worker.jobMs + hopMs('queue', 'worker') + 2 * hopMs('worker', 'db') + SPECS.db.writeMs) / 500) * 500
 
 /**
+ * Quanto tempo um pedido prende a vaga de um servidor, nas pranchas de tamanho fixo, quando
+ * ninguém faz ele esperar: a parte do servidor, a ida e a volta de cada chamada e o trabalho de
+ * quem ele chama. A consulta vai ao banco. A cobrança passa antes pelo serviço de fora.
+ */
+export const SLOT_MS = {
+  read: SPECS.server.work + 2 * hopMs('server', 'db') + SPECS.db.readMs,
+  charge: SPECS.server.work + 2 * hopMs('server', 'partner') + SPECS.partner.work + 2 * hopMs('server', 'db') + SPECS.db.writeMs,
+} as const
+
+/**
  * Lê as contas da entrevista. O idioma decide casos ambíguos como "2.400".
  * O teclado do celular pode usar outro separador decimal que o idioma do jogo.
  */

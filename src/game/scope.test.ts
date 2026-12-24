@@ -49,6 +49,21 @@ describe('o que cada prancha põe na mão do jogador', () => {
     for (const level of ADVANCED) expect(scopeOf(level, level.preset).has('resize'), level.id).toBe('here')
   })
 
+  it('sabe quantas tentativas o aplicativo tem, onde a prancha deixa escolher o que ele faz sem resposta', () => {
+    for (const stage of CASES.api) expect(scopeOf(stage, stage.preset).tries, stage.id).toBe(3)
+    expect(scopeOf(levelById('resultado'), levelById('resultado').preset).tries).toBe(4)
+    // Onde não há essa escolha, o laudo não fala dela.
+    expect(scopeOf(levelById('parceiro-travou'), levelById('parceiro-travou').preset).tries).toBeUndefined()
+    expect(scopeOf(CASES.loja[2], CASES.loja[2].preset).tries).toBeUndefined()
+  })
+
+  it('sabe quando o serviço de fora fica lento no ensaio', () => {
+    const stalls = (id: string) => scopeOf(levelById(id), levelById(id).preset).stalls
+    expect(['parceiro-travou', 'loja-3', 'api-3'].map(stalls)).toEqual([true, true, true])
+    // O banco lento do modo avançado não é serviço de fora, e nas outras etapas da API a operadora não trava.
+    expect(['resultado', 'loja-1', 'api-1', 'api-2', 'no-ar'].map(stalls)).toEqual([false, false, false, false, false])
+  })
+
   it('sabe que tipos de pedido o ensaio manda', () => {
     const first = scopeOf(LEVELS[0], LEVELS[0].preset)
     expect(first.sends('read')).toBe(true)

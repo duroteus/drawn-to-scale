@@ -23,6 +23,10 @@ export interface Scope {
   flooded: boolean
   /** Ainda dá pra pôr mais uma peça deste tipo? Com o estoque todo na folha, "mais servidores" não é saída. */
   room(kind: PieceKind): boolean
+  /** A prancha deixa escolher o que o aplicativo faz sem resposta: quantas tentativas ele tem, contando a primeira. */
+  tries?: number
+  /** O serviço de fora fica lento no meio do ensaio: é quando um disjuntor faz sentido. */
+  stalls?: boolean
 }
 
 function offers(level: Level, drawn: Design, item: Remedy): boolean {
@@ -45,5 +49,7 @@ export function scopeOf(level: GameLevel, design: Design): Scope {
     machines: level.packets !== undefined,
     flooded: streams.some((s) => s.bot === true),
     room: (kind) => canAdd(design, level, kind),
+    ...(level.retry ? { tries: level.retry.tries } : {}),
+    stalls: level.events.some((e) => e.type === 'slow' && ('id' in e.target ? design.nodes.find((n) => n.id === (e.target as { id: string }).id)?.kind : e.target.kind) === 'partner'),
   }
 }

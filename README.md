@@ -68,7 +68,7 @@ Monthly costs for S, M and L are $100 / 220 / 500 per server, $200 / 440 / 1,000
 
 ## Interviews
 
-All five interviews are available from the sheet index. Build a design with the available parts and budget. Passing a step opens the next one with the same drawing and a new problem. Each simulated request stands for 50 real requests (`INTERVIEW_SCALE`).
+All six interviews are available from the sheet index. Build a design with the available parts and budget. Passing a step opens the next one with the same drawing and a new problem. Each simulated request stands for 50 real requests (`INTERVIEW_SCALE`).
 
 In the first step, **Do the math** opens an optional, ungraded exercise. Use the figures in the brief to estimate traffic and storage. **How do I work this out?** gives a hint. Enter one or more answers and choose **Check**. Anything from half to twice the reference value counts. Expand the feedback to see the calculation or choose **Review the math** to return later.
 
@@ -81,6 +81,7 @@ In the first step, **Do the math** opens an optional, ungraded exercise. Use the
 | Video upload | The basics (CDN to watch, queue to upload) · A video went viral (CDN and cache) · A server went down (room to lose one) |
 | Store on sale day | The basics (three requests, three paths) · The sale (cache for what repeats, queue for what takes long) · All at once (replica, rate limiter and circuit breaker: the last step needs all twelve kinds of part) |
 | Social feed | The basics (reads that do not repeat: replica, not cache) · Someone famous posts (queue for the deliveries, cache for the post everyone opens) · The database goes down mid-delivery (a second replica, and the workers connected to it) |
+| Public API | The basics (every charge holds a slot while it waits for the card network) · A customer stuck in a loop (the limiter as a quota per customer, a cache for the lookups that repeat) · The card network stalls (a breaker, and the app retrying with pauses that double) |
 
 ## Advanced mode
 
@@ -245,7 +246,7 @@ Sheet texts quote the parts' numbers straight from `SPECS`, so they never drift 
 
 - For an interview, add the case to `CASE_IDS`, the steps to `STAGE_IDS` and `CASES`, and the estimates to `ESTIMATES` in `src/game/levels.ts`. Include the `levels` and `cases` texts in both languages, reference solutions and gold targets for each step.
 - For an advanced challenge, add its ID to `ADVANCED_IDS` and its sheet to `ADVANCED`, including `packets` and `weights`. Write the `levels` and `advanced` texts in both languages, the reference solution and tests. See `src/game/points.test.ts` and `src/game/balance.test.ts`.
-- Choices that are not about the machine live in `CHOICES` (`src/engine/pieces.ts`). The load balancer's is open on every advanced challenge. The others only show up on the sheet that has their rule: `retry` for the app's attempts and `expires` for how long a cached copy is good for.
+- Choices that are not about the machine live in `CHOICES` (`src/engine/pieces.ts`). The load balancer's is open on every advanced challenge. The others only show up on the sheet that has their rule: `retry` for the app's attempts (also in the Public API interview) and `expires` for how long a cached copy is good for.
 
 ## Creating a part
 

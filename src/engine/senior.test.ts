@@ -217,6 +217,19 @@ describe('o serviço de fora e o disjuntor', () => {
     expect(run.frames.aux[frame(18, 'breaker-1')]).toBe(0)
   })
 
+  it('com o aplicativo tentando de novo, o servidor sem o fio do serviço devolve um erro que ele não repete', () => {
+    // Lotação e lentidão passam, e vale insistir. Não ter como chamar o serviço não passa.
+    const retry = { answer: 3, tries: 3, pause: 1, patience: 20 }
+    for (const how of ['now', 'wait'] as const) {
+      const drawn = { ...unlinked, nodes: unlinked.nodes.map((n) => (n.kind === 'client' ? { ...n, retry: how } : n)) }
+      const run = simulate(drawn, { ...sheet(TRAFFIC), retry })
+      const writes = run.reqs.filter((r) => r.kind === 'write')
+      expect(writes.length).toBeGreaterThan(5)
+      expect(writes.every((r) => r.reason === 'no-partner' && r.tries === 1), how).toBe(true)
+      expect(run.stats[at(drawn, 'client-1')].again ?? 0, how).toBe(0)
+    }
+  })
+
   it('disjuntor que não está ligado em serviço nenhum não deixa gravar', () => {
     const loose = design([node('client'), node('lb'), ...servers, node('db'), node('breaker'), node('partner')], [...base, ...servers.map((s): [string, string] => [s.id, 'breaker-1'])])
     const run = simulate(loose, sheet(TRAFFIC))
