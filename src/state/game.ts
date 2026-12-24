@@ -3,7 +3,7 @@ import { runTest } from '../engine/evaluate.ts'
 import { CHOICES, canResize, sizeOf } from '../engine/pieces.ts'
 import type { Room } from '../engine/design.ts'
 import type { ChoiceId, Choices, Design, MachineId, PieceKind, Requirement, SimResult, SimRun, Size, Verdict } from '../engine/types.ts'
-import { homeOf, presetOf, rearrange, type Layout } from '../game/layout.ts'
+import { WIDTHS, compact, homeOf, presetOf, rearrange, type Layout } from '../game/layout.ts'
 import { ADVANCED, CASES, CASE_IDS, LEVELS, SHEETS, designKey, levelById, trackOf } from '../game/levels.ts'
 import type { GameLevel } from '../game/levels.ts'
 import type { Measure, Notice } from '../i18n/types.ts'
@@ -333,6 +333,20 @@ game.subscribe(() => {
 
 export const levelOf = (s: GameState): GameLevel => levelById(s.levelId)
 export const designOf = (s: GameState): Design => s.designs[designKey(levelOf(s))]
+
+let drawn: { design: Design; layout: Layout; out: Design } | null = null
+
+/**
+ * O desenho como a folha mostra agora. No ensaio e no laudo, numa tela estreita, as peças
+ * ficam juntas na largura dela (ver `compact`): ali só se olha, e um desenho feito na tela
+ * larga caberia pela metade. No desenho, cada peça fica onde o jogador deixou.
+ */
+export function drawnOf(s: GameState): Design {
+  const design = designOf(s)
+  if (s.mode !== 'play' || layout === 'wide') return design
+  if (drawn?.design !== design || drawn.layout !== layout) drawn = { design, layout, out: compact(design, WIDTHS[layout]) }
+  return drawn.out
+}
 
 /** O desenho é o que está na folha? (As mesmas peças, ligações e escolhas; a posição não conta.) */
 export function isOnSheet(s: GameState, design: Design): boolean {

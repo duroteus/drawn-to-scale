@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { SHEET } from '../engine/design.ts'
 import type { Cause, Design, PieceNode } from '../engine/types.ts'
 import { useT } from '../i18n/index.ts'
-import { designOf, game, resultIsCurrent, shownVerdict } from '../state/game.ts'
+import { drawnOf, game, resultIsCurrent, shownVerdict } from '../state/game.ts'
 import { screenSize } from '../state/narrow.ts'
 import { useStore } from '../state/store.ts'
 import { CauseTip } from './CauseTip.tsx'
@@ -92,7 +92,7 @@ export function Markup() {
   const waiting = useStore(game, (s) => s.mode === 'play' && !s.revealed)
   const verdict = useStore(game, shownVerdict)
   const tested = useStore(game, (s) => s.resultDesign)
-  const design = useStore(game, designOf)
+  const design = useStore(game, drawnOf)
 
   // Durante a reprodução, o revisor só anota quando o ensaio termina.
   if (!visible || !verdict || !tested || waiting) return null

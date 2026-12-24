@@ -1,4 +1,4 @@
-import { SHEET } from '../engine/design.ts'
+import { PIECE, SHEET } from '../engine/design.ts'
 import type { Design, Level, PieceKind } from '../engine/types.ts'
 import { HOME } from './catalog.ts'
 
@@ -99,4 +99,33 @@ export function rearrange(design: Design, sheet: Sheet, layout: Layout): Design 
     if (other !== layout && sameDrawing(design, presetOf(sheet, other))) return next
   }
   return design
+}
+
+/** Peças com o x até esta distância uma da outra ficam na mesma coluna. */
+const SAME_COLUMN = PIECE.w * 0.6
+/** O mínimo entre duas colunas: abaixo disso, peças na mesma altura se cobrem. */
+const MIN_GAP = 110
+
+/**
+ * O desenho junto na largura `width`, só pra olhar. Um desenho feito na tela larga e aberto
+ * no celular fica com metade fora da tela, e no ensaio não dá pra arrastar peça. Aqui as
+ * peças viram colunas, na mesma ordem da esquerda pra direita e na mesma altura, espalhadas
+ * por igual na largura que cabe. Não muda o desenho guardado: as posições não entram no
+ * ensaio, e ao voltar pro desenho cada peça está onde o jogador deixou.
+ *
+ * Desenho que já cabe volta igual (o mesmo objeto). Com colunas demais, elas ficam a
+ * `MIN_GAP` uma da outra, e o desenho passa um pouco da largura: ainda bem menos que antes.
+ */
+export function compact(design: Design, width: number): Design {
+  if (!design.nodes.length || Math.max(...design.nodes.map((n) => n.x)) + PIECE.w <= width) return design
+  const xs = [...new Set(design.nodes.map((n) => n.x))].sort((a, b) => a - b)
+  const column = new Map<number, number>()
+  let current = 0
+  xs.forEach((x, i) => {
+    if (i > 0 && x - xs[i - 1] > SAME_COLUMN) current++
+    column.set(x, current)
+  })
+  const count = current + 1
+  const gap = count > 1 ? Math.max(MIN_GAP, (width - PIECE.w) / (count - 1)) : 0
+  return { nodes: design.nodes.map((n) => ({ ...n, x: Math.round(column.get(n.x)! * gap) })), wires: design.wires }
 }

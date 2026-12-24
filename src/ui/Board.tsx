@@ -6,7 +6,7 @@ import { KIND_ORDER } from '../game/catalog.ts'
 import { homeOf, WIDTHS } from '../game/layout.ts'
 import { useT } from '../i18n/index.ts'
 import { PROVIDERS, PROVIDER_NAME, PROVIDER_SHORT, aliasOf, chosenProvider, setProvider } from '../i18n/provider.ts'
-import { clearWireRefusal, connect, connectRest, designOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
+import { clearWireRefusal, connect, connectRest, designOf, drawnOf, disconnect, disconnectSimilar, game, keepRevision, leaveRevision, levelOf, pickEndpoint, redo, resetSheet, restOf, reviewOf, select, setLayout, similarTo, undo } from '../state/game.ts'
 import { useStore } from '../state/store.ts'
 import { drawingOnly, setDrawingOnly, spliceAt } from '../state/ui.ts'
 import { boardView, fitSheet } from './boardView.ts'
@@ -240,7 +240,7 @@ function gridStyle(fit: Fit): CSSProperties {
 const CROP = `M0 16V0H16M${SHEET.w - 16} 0H${SHEET.w}V16M${SHEET.w} ${SHEET.h - 16}V${SHEET.h}H${SHEET.w - 16}M16 ${SHEET.h}H0V${SHEET.h - 16}`
 
 export function Board() {
-  const design = useStore(game, designOf)
+  const design = useStore(game, drawnOf)
   const level = useStore(game, levelOf)
   const levelId = level.id
   const editing = useStore(game, (s) => s.mode === 'edit')
