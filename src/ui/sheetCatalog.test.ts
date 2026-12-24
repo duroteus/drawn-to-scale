@@ -32,11 +32,12 @@ describe('fichário de pranchas', () => {
     const cases = Array.from({ length: 30 }, (_, i) => ({ ...base, id: String(i) }))
     cases[0].status = 'started'
     cases[1].status = 'complete'
-    const pages = Array.from({ length: 6 }, (_, i) => interviewPage(cases, 'all', i))
+    const pages = Array.from({ length: 3 }, (_, i) => interviewPage(cases, 'all', i))
     expect(pages[0].groups).toHaveLength(PAGE_SIZE)
     expect(pages.flatMap((p) => p.groups)).toEqual(cases)
     expect(interviewPage(cases, 'started', 0).groups).toEqual([cases[0]])
-    expect(interviewPage(cases, 'new', 5)).toEqual({ groups: cases.slice(27), start: 25, total: 28 })
+    // Página além do fim: fica a última, com as 8 que sobram das 28 novas.
+    expect(interviewPage(cases, 'new', 5)).toEqual({ groups: cases.slice(22), start: 20, total: 28 })
     expect(interviewPage(cases, 'complete', 5)).toEqual({ groups: [cases[1]], start: 0, total: 1 })
   })
 
