@@ -6,6 +6,7 @@ import { placeOf, requestsOf } from './game.ts'
 import type { Game, Texts } from './game.ts'
 import { CAP } from './players.ts'
 import type { Difficulty } from './players.ts'
+import type { Moment, StatementCheck, StatementRow } from './enunciado.ts'
 import type { LaudoCheck } from './laudo.ts'
 import type { Basics, CauseMix, Measures, Tally } from './probes.ts'
 import { CAUSE_CLASSES, SHOWN, Sheet } from './sheet.ts'
@@ -475,7 +476,41 @@ function choiceLines(game: Game, texts: Texts, id: ChoiceId, on: string, level?:
   return [`${on} ${kind}, "${pick}":`, ...indent([...(level ? (facts?.(level) ?? []) : []), ...options.map((o) => `${pad(o, 10)}${names[o]}. ${does[o]}`), note])]
 }
 
-function reading(sheet: Sheet, texts: Texts, words: Record<'title' | 'ask' | 'story' | 'scenario' | 'phases' | 'needs' | 'score' | 'choice' | 'hints' | 'lesson' | 'vertical' | 'sums', string>): string[] {
+type ReadingWords = Record<'title' | 'ask' | 'story' | 'scenario' | 'phases' | 'needs' | 'score' | 'choice' | 'hints' | 'lesson' | 'vertical' | 'sums', string>
+
+const READING: Record<'pt' | 'en', ReadingWords> = {
+  pt: {
+    title: 'Título',
+    ask: 'Pedido',
+    story: 'História',
+    sums: 'Contas da entrevista (opcionais)',
+    scenario: 'O ensaio',
+    phases: 'Fases',
+    needs: 'O projeto precisa de',
+    score: 'Nota',
+    choice: 'Escolha no',
+    hints: 'Dicas (só quando ele pede)',
+    lesson: 'Lição (só depois de aprovar)',
+    vertical: 'Se aprovou sem balanceador',
+  },
+  en: {
+    title: 'Title',
+    ask: 'Ask',
+    story: 'Story',
+    sums: 'Interview estimates (optional)',
+    scenario: 'The test',
+    phases: 'Phases',
+    needs: 'The design needs',
+    score: 'Score',
+    choice: 'Choice on',
+    hints: 'Hints (only when asked for)',
+    lesson: 'Lesson (only after passing)',
+    vertical: 'If it passed without a load balancer',
+  },
+}
+
+/** O que o jogador lê numa prancha. `opening`: só o que está na tela antes do primeiro ensaio, sem dicas nem lição. */
+function reading(sheet: Sheet, texts: Texts, words: ReadingWords, opening = false): string[] {
   const { level, game } = sheet
   const text = texts.levels[level.id]
   const requests = requestsOf(texts, level)
@@ -495,6 +530,7 @@ function reading(sheet: Sheet, texts: Texts, words: Record<'title' | 'ask' | 'st
     if (limits) out.push(`${words.score}: ${texts.score.brief(level.weights.time, level.weights.cost, texts.format.seconds(limits.time), texts.format.money(limits.cost))}`)
   }
   for (const { id } of sheet.choices) if (!isRule(game, id)) out.push(...choiceLines(game, texts, id, words.choice, level))
+  if (opening) return out
   out.push(`${words.hints}:`, ...text.hints.map((hint, i) => `  ${i + 1}. ${hint}`))
   out.push(`${words.lesson}: ${text.lesson.title}`, `  ${text.lesson.body}`)
   if (text.lesson.vertical) out.push(`  ${words.vertical}: ${text.lesson.vertical}`)
@@ -529,67 +565,122 @@ function mismatched(game: Game, level: GameLevel): string[] {
   })
 }
 
+/** O que já está na folha e o que a lista de peças oferece, com o preço: o jogador vê isso antes de montar. */
+function paletteLines(sheet: Sheet): string[] {
+  const { level } = sheet
+  const pieces = Object.entries(level.inventory).map(([kind, n]) => `${pad(`${n} ${kind}`, 14)}${priceOf(sheet, kind as PieceKind)}`)
+  return [
+    `Já vem na folha: ${sheet.say(sheet.start) || 'só os usuários'}${sheet.start.some((p) => p.locked) ? ` (não trocam de máquina: ${sheet.say(sheet.start.filter((p) => p.locked))})` : ''}`,
+    `Dá pra acrescentar${sheet.advanced || level.resize ? '' : ' (sem escolher tamanho)'}:`,
+    ...indent(pieces.length ? pieces : ['nada']),
+  ]
+}
+
+/** No modo avançado, quanto pesa cada pedido. O jogo mostra isto numa tabela ao lado da história ("Os pacotes"). */
+function packetLines(sheet: Sheet): string[] {
+  const { level, game } = sheet
+  const mb = game.pt.format.number
+  if (!level.packets) return []
+  return [`Cada pedido: ${Object.entries(level.packets).map(([kind, p]) => `${kind} ${mb(p.mb)} MB, ocupando ${mb(p.mem)} MB de memória${p.scan ? ` (o banco lê ${mb(p.scan)} MB)` : ''}`).join(' · ')}`]
+}
+
 /** Tudo o que o jogador lê numa prancha, nos dois idiomas, e o que os dados dela dizem. */
 export function sheetLines(sheet: Sheet): string[] {
   const { game, level } = sheet
   const run = game.runTest(game.solve(level), level)
   const sent = new Map<string, number>()
   for (const r of run.reqs) sent.set(r.bot ? 'robô' : r.kind, (sent.get(r.bot ? 'robô' : r.kind) ?? 0) + 1)
-  const mb = game.pt.format.number
-  const pieces = Object.entries(level.inventory).map(([kind, n]) => `${pad(`${n} ${kind}`, 14)}${priceOf(sheet, kind as PieceKind)}`)
   const odd = mismatched(game, level)
   return [
     'O QUE O JOGADOR LÊ (português)',
-    ...indent(
-      reading(sheet, game.pt, {
-        title: 'Título',
-        ask: 'Pedido',
-        story: 'História',
-        sums: 'Contas da entrevista (opcionais)',
-        scenario: 'O ensaio',
-        phases: 'Fases',
-        needs: 'O projeto precisa de',
-        score: 'Nota',
-        choice: 'Escolha no',
-        hints: 'Dicas (só quando ele pede)',
-        lesson: 'Lição (só depois de aprovar)',
-        vertical: 'Se aprovou sem balanceador',
-      }),
-    ),
+    ...indent(reading(sheet, game.pt, READING.pt)),
     '',
     'WHAT THE PLAYER READS (English)',
-    ...indent(
-      reading(sheet, game.en, {
-        title: 'Title',
-        ask: 'Ask',
-        story: 'Story',
-        sums: 'Interview estimates (optional)',
-        scenario: 'The test',
-        phases: 'Phases',
-        needs: 'The design needs',
-        score: 'Score',
-        choice: 'Choice on',
-        hints: 'Hints (only when asked for)',
-        lesson: 'Lesson (only after passing)',
-        vertical: 'If it passed without a load balancer',
-      }),
-    ),
+    ...indent(reading(sheet, game.en, READING.en)),
     '',
     'O QUE OS DADOS DIZEM',
     ...indent([
       `Movimento durante ${level.duration} s, e mais ${level.drain} s pra terminar o que ficou:`,
       ...indent(Object.values(level.traffic).flat().map((s) => streamLine(game, game.pt, level, s))),
       `No total: ${[...sent].map(([kind, n]) => `${n} ${kind}`).join(', ')}`,
-      ...(level.packets ? [`Cada pedido: ${Object.entries(level.packets).map(([kind, p]) => `${kind} ${mb(p.mb)} MB, ocupando ${mb(p.mem)} MB de memória${p.scan ? ` (o banco lê ${mb(p.scan)} MB)` : ''}`).join(' · ')}`] : []),
+      ...packetLines(sheet),
       `Acidente: ${level.events.length ? level.events.map((e) => accident(sheet, e)).join('; ') : 'nenhum'}`,
-      `Já vem na folha: ${sheet.say(sheet.start) || 'só os usuários'}${sheet.start.some((p) => p.locked) ? ` (não trocam de máquina: ${sheet.say(sheet.start.filter((p) => p.locked))})` : ''}`,
-      `Dá pra acrescentar${sheet.advanced || level.resize ? '' : ' (sem escolher tamanho)'}:`,
-      ...indent(pieces.length ? pieces : ['nada']),
+      ...paletteLines(sheet),
     ]),
     '',
     'NÚMEROS QUE SÓ UM DOS IDIOMAS CITA',
     ...indent(odd.length ? odd : ['nenhum']),
   ]
+}
+
+// ───────────── enunciado ─────────────
+
+/**
+ * Só o que está na tela quando a prancha abre, antes do primeiro ensaio. As dicas, a lição e os
+ * dados ficam de fora de propósito: é pra quem confere ler como o jogador lê.
+ */
+export function openingLines(sheet: Sheet, locale: 'pt' | 'en'): string[] {
+  const texts = sheet.game[locale]
+  const sums = sheet.level.kind === 'case' && sheet.level.number === 1
+  const [packets, about] = [sheet.level.packets, texts.machines.packets]
+  return [
+    'ANTES DO PRIMEIRO ENSAIO (o que está na tela quando a prancha abre)',
+    ...indent(reading(sheet, texts, READING[locale], true)),
+    ...(sums ? ['  Em cada conta: a segunda linha é a ajuda de antes da resposta, e a terceira só aparece depois dela.'] : []),
+    ...(packets ? ['', 'A TABELA "OS PACOTES", QUE FICA AO LADO DA HISTÓRIA', ...indent([...packetLines(sheet), ...(about ? [[about.note, ...(Object.values(packets).some((p) => p.scan) ? [about.scan] : [])].join(' ')] : [])])] : []),
+    '',
+    'AS PEÇAS QUE ELE TEM',
+    ...indent(paletteLines(sheet)),
+    '',
+    'As dicas e a lição não estão aqui: quem mostra é o "ver".',
+  ]
+}
+
+const MOMENT: Record<Moment, string> = { opening: 'ao abrir', sums: 'se fizer as contas', asked: 'só se pedir', passed: 'depois de aprovar' }
+const listed = (items: string[]): string => items.join(', ') || '—'
+
+/** O que cada trecho do texto cita da montagem de referência. */
+export function statementLines(sheet: Sheet, c: StatementCheck): string[] {
+  const out = (kinds: PieceKind[]) => kinds.filter((kind) => !c.toAdd.includes(kind) && !c.there.includes(kind))
+  const rows = c.passages.map((p) => [p.name, MOMENT[p.moment], listed(p.cited.pieces.filter((kind) => c.toAdd.includes(kind))), listed(out(p.cited.pieces)), listed(p.cited.sizes.map((s) => `"${s}"`))])
+  const heads = ['trecho', 'o jogador lê', 'peças a pôr', 'peças de fora', 'tamanhos, quantidades e preços']
+  const widths = heads.map((head, i) => Math.max(head.length, ...rows.map((r) => r[i].length)) + 2)
+  const line = (cells: string[]) => cells.map((cell, i) => pad(cell, widths[i])).join('').trimEnd()
+  const odd = c.passages.flatMap((p) => (['pt', 'en'] as const).flatMap((locale) => (p.onlyIn[locale].length ? [`${p.name}: só o ${locale === 'pt' ? 'português' : 'inglês'} cita ${p.onlyIn[locale].join(', ')}`] : [])))
+  return [
+    'A MONTAGEM DE REFERÊNCIA (a do jogo; o "medir" acha as outras que passam)',
+    `  ${row(sheet, c.reference)}`,
+    `  ${c.previous ? 'Contando desde a folha em branco' : 'Partindo da folha como ela abre'}: ${listed(c.decisions)}`,
+    c.previous ? `  O jogador chega com o desenho da etapa anterior (${c.previous}). Peças a pôr nesta: ${listed(c.toAdd)} · já tem: ${listed(c.there)}` : `  Peças a pôr: ${listed(c.toAdd)} · já vêm na folha: ${listed(c.there)}`,
+    '',
+    'O QUE CADA TRECHO CITA (busca por palavras, nos dois idiomas)',
+    ...indent([line(heads), ...rows.map(line)]),
+    '',
+    'FRASES DE ANTES DO PRIMEIRO ENSAIO QUE CITAM PEÇA A PÔR, PEÇA DE FORA, TAMANHO OU PREÇO',
+    ...indent(c.sentences.length ? c.sentences.map((s) => `[${s.passage}] "${s.text}"  →  ${[...s.pieces, ...s.sizes.map((x) => `"${x}"`)].join(', ')}`) : ['nenhuma']),
+    '  (fora servidor e banco, que estão em quase toda história, e as peças que já vêm na folha)',
+    '',
+    'SÓ UM DOS IDIOMAS CITA',
+    ...indent(odd.length ? odd : ['nenhum']),
+  ]
+}
+
+const STATEMENT_NOTES = [
+  'decisões           quantas mudanças separam a folha como ela abre (numa entrevista, em branco) da montagem de referência',
+  'a pôr              as peças que a referência tem a mais que a folha (numa entrevista, que a etapa anterior), fora servidor e banco',
+  'o texto já cita    dessas, as que o pedido, a história ou a descrição do ensaio citam pelo nome',
+  'de fora            peças que esse mesmo texto cita e a referência não usa',
+  'tamanhos e preços  núcleos, quantidades de peça, máquinas e preços (fora o orçamento) nesse mesmo texto',
+  'sem dica           dessas peças a pôr, as que nenhuma dica cita',
+]
+
+/** Uma linha por prancha: onde vale a pena ler primeiro. É busca por palavras: quem julga é quem lê a frase. */
+export function statementTable(rows: StatementRow[]): string[] {
+  const cells = rows.map((r) => [r.id, String(r.decisions), listed(r.toAdd), listed(r.told), listed(r.outside), r.sizes.length ? `${r.sizes.length}: ${r.sizes.slice(0, 3).map((s) => `"${s}"`).join(', ')}${r.sizes.length > 3 ? '…' : ''}` : '—', listed(r.unhinted)])
+  const heads = ['prancha', 'decisões', 'a pôr', 'o texto já cita', 'de fora', 'tamanhos e preços', 'sem dica']
+  const widths = heads.map((head, i) => Math.max(head.length, ...cells.map((r) => r[i].length)) + 2)
+  const line = (list: string[]) => list.map((cell, i) => pad(cell, widths[i])).join('').trimEnd()
+  return ['TODAS JUNTAS (o texto de antes do primeiro ensaio: pedido, história e descrição do ensaio)', ...indent([line(heads), ...cells.map(line)]), '', ...indent(STATEMENT_NOTES)]
 }
 
 // ───────────── regras ─────────────

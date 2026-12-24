@@ -4,10 +4,11 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import type { Wire } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
 import { changes } from './changes.ts'
+import { statementCheck, statementRow } from './enunciado.ts'
 import { loadGame, placeOf, sheetById } from './game.ts'
 import type { Game } from './game.ts'
 import { laudoOf } from './laudo.ts'
-import { causeLines, curveLines, heading, laudoLines, laudoTable, measureLines, rehearsalLines, rulesLines, sheetLines } from './print.ts'
+import { causeLines, curveLines, heading, laudoLines, laudoTable, measureLines, openingLines, rehearsalLines, rulesLines, sheetLines, statementLines, statementTable } from './print.ts'
 import type { CauseRow, CurveRow, LaudoRow } from './print.ts'
 import { FULL, basics, causeMix, measure, passesWithOtherTraffic } from './probes.ts'
 import { Sheet } from './sheet.ts'
@@ -19,6 +20,8 @@ const HELP = `Mede o nivelamento das pranchas do Drawn to Scale. Não muda nenhu
   regras                      as peças, os preços e o que vale em todas as pranchas
   mudaram                     quais pranchas estão diferentes da versão publicada, e em quê
   ver <pranchas>              tudo o que o jogador lê, nos dois idiomas, e o que os dados dizem
+  enunciado <pranchas>        só o que está na tela antes do primeiro ensaio, sem dicas nem lição
+  entrega <pranchas>          o que cada trecho do texto cita da montagem que passa: peças, tamanhos e preços
   medir <pranchas>            as medidas de cada prancha: dificuldade, atalhos, quem cai, sorte e laudo
   curva <pranchas>            a dificuldade de várias pranchas lado a lado, na ordem do jogo
   causas <pranchas>           de que as reprovadas de cada prancha reprovam: a causa da primeira linha do laudo
@@ -38,7 +41,7 @@ escolhas que uma prancha tiver (o "ver" diz quais) vão do mesmo jeito, e com do
 Opções
   --jogo <pasta>              mede o jogo de outra pasta
   --base <versão>             em "mudaram", o que comparar no lugar de origin/main
-  --idioma en                 em "ensaiar", os textos em inglês
+  --idioma en                 em "ensaiar" e em "enunciado", os textos em inglês
   --queda <peça>              em "ensaiar", quem é atingido, no lugar da regra da prancha ("server-2")
   --sem-acidente              em "ensaiar", nada cai nem falha
   --sem-fio "<a>><b>"         em "ensaiar", tira uma ligação ("server-1>cache-1"); pode repetir
@@ -164,6 +167,8 @@ async function main(): Promise<void> {
       ])
     }
     case 'ver':
+    case 'enunciado':
+    case 'entrega':
     case 'medir':
     case 'curva':
       break
@@ -180,6 +185,12 @@ async function main(): Promise<void> {
   if (!levels.length) return print([`Nenhuma prancha está diferente de ${values.base}. Diga quais quer, ou "todas".`])
   if (levels.length > 1) print([`${levels.length} pranchas: ${levels.map((l) => l.id).join(', ')}`, ''])
   if (command === 'ver') return print(levels.flatMap((level) => [heading(game, level), ...sheetLines(new Sheet(game, level)), '']))
+  if (command === 'enunciado') return print(levels.flatMap((level) => [heading(game, level), ...openingLines(new Sheet(game, level), values.idioma === 'en' ? 'en' : 'pt'), '']))
+  if (command === 'entrega') {
+    const checks = levels.map((level) => ({ level, sheet: new Sheet(game, level) })).map(({ level, sheet }) => ({ level, sheet, check: statementCheck(sheet) }))
+    const blocks = checks.flatMap(({ level, sheet, check }) => [heading(game, level), ...statementLines(sheet, check), ''])
+    return print([...blocks, ...(checks.length > 1 ? [...statementTable(checks.map(({ level, check }) => statementRow(level.id, check))), ''] : []), 'Toda montagem citada roda de novo com: node scripts/nivelamento/cli.ts ensaiar <prancha> "<montagem>"'])
+  }
   const jobs = levels.map(({ id }) => ({ command, id }))
   if (command === 'curva') return print(curveLines(await inThreads<CurveRow>(game.root, jobs)))
   if (command === 'causas') return print(causeLines(await inThreads<CauseRow>(game.root, jobs)))

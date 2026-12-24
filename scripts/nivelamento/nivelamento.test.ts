@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Cause, SimResult } from '../../src/engine/types.ts'
 import type { GameLevel } from '../../src/game/levels.ts'
 import { differences } from './changes.ts'
+import { cites, statementCheck, statementRow } from './enunciado.ts'
 import { loadGame, sheetById } from './game.ts'
-import type { Game } from './game.ts'
+import type { Game, SheetText } from './game.ts'
 import { difficulty, understands } from './players.ts'
 import { laudoCheck } from './laudo.ts'
-import { laudoLines, laudoTable, numbersIn } from './print.ts'
+import { laudoLines, laudoTable, numbersIn, openingLines, statementLines, statementTable } from './print.ts'
 import { basics, causeMix, drawBuilds, reportCheck, whoFalls } from './probes.ts'
 import { Sheet } from './sheet.ts'
 
@@ -269,6 +270,82 @@ describe('defeitos plantados', () => {
     const blame = (causes: Cause[]) => causes.map((c): Cause => (c.node > 0 ? { ...c, waste: { kind: 'again', count: 9, of: 10 } } : c))
     const wrong = check(failures.map((t) => ({ ...t, result: { ...t.result, causes: blame(t.result.causes), shown: t.result.shown.map((line) => ({ ...line, cause: blame([line.cause])[0] })) } })))
     expect(wrong.count / wrong.of).toBeGreaterThan(0.4)
+  })
+})
+
+describe('a conferência do enunciado', () => {
+  /** O mesmo jogo, com outro texto numa prancha. */
+  const rewritten = (id: string, change: (text: SheetText) => Partial<SheetText>, locale: 'pt' | 'en' = 'pt'): Game => {
+    const texts = game[locale]
+    return { ...game, [locale]: { ...texts, levels: { ...texts.levels, [id]: { ...texts.levels[id], ...change(texts.levels[id]) } } } }
+  }
+  const checked = (from: Game, id: string) => {
+    const check = statementCheck(new Sheet(from, sheetById(from, id)))
+    return { check, row: statementRow(id, check) }
+  }
+  const SITUATION = { ask: 'Projete a venda de passagens.', story: ['Uma companhia aérea vende passagens. No pico são 400 buscas por segundo, e hoje tudo roda num servidor só.'], scenario: 'O movimento sobe até 400 buscas por segundo.' }
+
+  it('não acusa a história que só conta a situação', () => {
+    const { check, row } = checked(rewritten('embarque', () => SITUATION), 'embarque')
+    expect(row).toMatchObject({ told: [], outside: [], sizes: [] })
+    expect(check.sentences).toEqual([])
+  })
+
+  it('acha a história que dá a peça, o tamanho, a quantidade e o preço da saída', () => {
+    const told = rewritten('embarque', () => ({ ...SITUATION, story: [...SITUATION.story, 'O servidor se resolve com uma máquina de 2 núcleos. O banco C8 custa R$ 720, e o Cache resolve com dois servidores. A fila não ajuda.'] }))
+    const { check, row } = checked(told, 'embarque')
+    expect(row.told).toEqual(['cache'])
+    expect(row.outside).toEqual(['queue'])
+    expect(row.sizes).toEqual(expect.arrayContaining(['2 núcleos', 'C8', 'R$ 720', 'dois servidores']))
+    expect(check.sentences.map((s) => s.passage)).toEqual(['história', 'história', 'história'])
+    expect(statementLines(new Sheet(told, sheetById(told, 'embarque')), check).join('\n')).toContain('"O servidor se resolve com uma máquina de 2 núcleos."')
+  })
+
+  it('não conta o orçamento repetido, "um servidor" nem o 4 de "1,4 núcleo" como máquina de 4', () => {
+    const sheet = new Sheet(game, sheetById(game, 'embarque'))
+    const money = game.pt.format.money(sheet.budget)
+    expect(cites(`Custar até ${money} por mês, com um servidor só.`, 'pt', sheet).sizes).toEqual([])
+    expect(cites('O banco fica com 1,4 núcleo.', 'pt', sheet).sizes).toEqual(['1,4 núcleo'])
+    expect(cites('São 400 leituras por segundo e 5 MB por pedido.', 'pt', sheet).sizes).toEqual([])
+  })
+
+  it('lê o inglês do mesmo jeito', () => {
+    const sheet = new Sheet(game, sheetById(game, 'embarque'))
+    expect(cites('A 4-core database costs $720, and two servers behind a load balancer are enough.', 'en', sheet)).toEqual({ pieces: ['lb', 'server', 'db'], sizes: ['4-core', 'two servers', '$720'] })
+  })
+
+  it('avisa quando só um dos idiomas cita uma peça', () => {
+    const { check } = checked(rewritten('embarque', (t) => ({ hints: [`${t.hints[0]} A CDN would not help.`, ...t.hints.slice(1)] }), 'en'), 'embarque')
+    expect(check.passages.find((p) => p.name === 'dica 1')!.onlyIn).toEqual({ pt: [], en: ['cdn'] })
+  })
+
+  it('numa entrevista, só conta como peça a pôr a que a etapa anterior não tinha', () => {
+    const first = game.SHEETS.find((l) => l.kind === 'case' && l.number === 1)!
+    const second = game.trackOf(first)[1]
+    const had = new Set(game.solve(first).nodes.map((n) => n.kind))
+    const { check } = checked(game, second.id)
+    expect(check.previous).toBe(first.id)
+    // O que a etapa anterior já tinha só volta a ser "a pôr" se esta pedir mais do mesmo.
+    const count = (level: GameLevel, kind: string) => game.solve(level).nodes.filter((n) => n.kind === kind).length
+    for (const kind of check.toAdd) expect(!had.has(kind) || count(second, kind) > count(first, kind), kind).toBe(true)
+    expect(checked(game, first.id).check.previous).toBeNull()
+  })
+
+  it('mostra só o que está na tela antes do primeiro ensaio', () => {
+    for (const locale of ['pt', 'en'] as const) {
+      const level = sheetById(game, 'embarque')
+      const text = game[locale].levels[level.id]
+      const shown = openingLines(new Sheet(game, level), locale).join('\n')
+      expect(shown).toContain(text.story[0])
+      expect(shown).toContain(text.scenario)
+      for (const hidden of [...text.hints, text.lesson.body, text.lesson.title]) expect(shown).not.toContain(hidden)
+    }
+  })
+
+  it('roda em toda prancha, e a tabela tem uma linha pra cada', () => {
+    const rows = game.SHEETS.map((level) => statementRow(level.id, statementCheck(new Sheet(game, level))))
+    const table = statementTable(rows)
+    for (const level of game.SHEETS) expect(table.some((line) => line.trimStart().startsWith(`${level.id} `)), level.id).toBe(true)
   })
 })
 

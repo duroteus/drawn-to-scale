@@ -53,6 +53,8 @@ export interface Texts extends Record<ChoiceId, ChoiceText> {
   machines: {
     facts(kind: PieceKind, machine: Machine, packets: NonNullable<Level['packets']>): string[]
     sheet: { rules: string[]; managed: string; speed: Record<keyof typeof SPEED, string> }
+    /** Só existe nas versões do jogo que mostram a tabela dos pacotes. */
+    packets?: { note: string; scan: string }
   }
   event(event: SimEvent, design: Design, words: { phases: string[]; requests: Vocab }): string
   idle(pieces: Pick<PieceNode, 'kind' | 'tag'>[]): string
